@@ -1,0 +1,1502 @@
+extends RefCounted
+
+static var _missile_glb_cache: Dictionary = {}
+
+# Procedural high-detail faceted 3D warship builder for Aegis of the Starlight:
+# - Republic Light Cruiser (Style C: RANS Warspite)
+# - Republic Escort Destroyer (Style C + Shark-Mouth bow: RANS Spitfire & Gallant)
+# - Unidentified Raider Light Cruiser (Charcoal/Crimson split-prow)
+# - Unidentified Raider Fast-Attack Destroyer (Dagger-nose + forward blades + PD railguns)
+
+const EXHAUST_SHADER_CODE: String = """
+shader_type spatial;
+render_mode blend_add, depth_draw_opaque, cull_disabled, unshaded;
+
+uniform vec4 core_color : source_color = vec4(0.85, 0.96, 1.0, 1.0);
+uniform vec4 outer_color : source_color = vec4(0.18, 0.72, 1.0, 0.85);
+uniform float burn_intensity : hint_range(0.2, 3.0) = 1.0;
+
+void fragment() {
+	float v = UV.y; // 0 at nozzle, 1 at plume tip
+	float flicker = 0.88 + 0.12 * sin(TIME * 34.0 + v * 16.0) * cos(TIME * 21.0 - v * 9.0);
+	float axial_fade = pow(clamp(1.0 - v, 0.0, 1.0), 1.35);
+	float fresnel = pow(abs(dot(NORMAL, VIEW)), 0.7);
+	float shock = 0.78 + 0.22 * sin(v * 28.0 - TIME * 42.0);
+	float core_mask = smoothstep(0.45, 0.0, v) * fresnel;
+	vec3 col = mix(outer_color.rgb, core_color.rgb, core_mask) * (1.2 + burn_intensity * 0.9) * flicker * shock;
+	float alpha = clamp(axial_fade * fresnel * outer_color.a * (0.55 + 0.45 * burn_intensity), 0.0, 1.0);
+	ALBEDO = col;
+	ALPHA = alpha;
+}
+"""
+
+const SIDEWALL_SHADER_CODE: String = """
+shader_type spatial;
+render_mode blend_add, depth_draw_opaque, cull_disabled, unshaded;
+
+uniform vec4 shield_color : source_color = vec4(0.22, 0.82, 1.0, 0.45);
+uniform float impact_pulse : hint_range(0.0, 2.0) = 0.0;
+
+void fragment() {
+	vec2 p = (UV - vec2(0.5)) * 2.0;
+	float r = length(p);
+	float ellip = smoothstep(1.0, 0.35, r);
+	float ripple = 0.5 + 0.5 * sin(r * 22.0 - TIME * 14.0);
+	float pulse = clamp(impact_pulse * 0.65, 0.0, 1.0);
+	float alpha = clamp(ellip * (0.28 + 0.52 * ripple) * pulse, 0.0, 0.80);
+	ALBEDO = shield_color.rgb * (1.2 + impact_pulse * 1.4);
+	ALPHA = alpha;
+}
+"""
+
+
+static func build_republic_cruiser(hull_number: String = "CL-14") -> Dictionary:
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/warspite.glb",
+		18.5,
+		Color(0.88, 0.98, 1.0, 1.0),
+		Color(0.18, 0.74, 1.0, 0.92),
+		Color(0.45, 0.95, 1.0),
+		true,
+		[
+			Vector3(-7.95, 0.20, -2.42),
+			Vector3(-7.95, 0.20, 2.42),
+			Vector3(-7.98, -0.55, -2.82),
+			Vector3(-7.98, -0.55, 2.82)
+		],
+		0.36,
+		hull_number
+	)
+	if not glb_result.is_empty():
+		return glb_result
+
+	var root: Node3D = Node3D.new()
+	var hull_mat: StandardMaterial3D = _make_metal_mat(Color(0.24, 0.29, 0.36), 0.65, 0.32)
+	var trim_mat: StandardMaterial3D = _make_metal_mat(Color(0.55, 0.63, 0.72), 0.72, 0.26)
+	var dark_mat: StandardMaterial3D = _make_metal_mat(Color(0.11, 0.14, 0.19), 0.55, 0.45)
+	var glow_mat: StandardMaterial3D = _make_emissive_mat(Color(0.25, 0.88, 1.0), 3.0)
+	var win_mat: StandardMaterial3D = _make_emissive_mat(Color(0.75, 0.94, 1.0), 2.2)
+
+	# Main sculpted faceted stealth-wedge hull (+X bow, -X broad stern)
+	var main_hull: MeshInstance3D = MeshInstance3D.new()
+	main_hull.mesh = _build_faceted_wedge_hull(
+		[
+			{"x": 6.4, "w": 0.14, "h_top": 0.10, "h_bot": 0.08},
+			{"x": 4.2, "w": 0.95, "h_top": 0.42, "h_bot": 0.36},
+			{"x": 1.2, "w": 1.65, "h_top": 0.68, "h_bot": 0.55},
+			{"x": -2.4, "w": 2.05, "h_top": 0.74, "h_bot": 0.62},
+			{"x": -4.6, "w": 2.35, "h_top": 0.68, "h_bot": 0.58},
+			{"x": -5.4, "w": 1.95, "h_top": 0.52, "h_bot": 0.48}
+		],
+		hull_mat
+	)
+	root.add_child(main_hull)
+
+	# Flared stealth twin-wing stern nacelles
+	for z_sign in [-1.0, 1.0]:
+		var wing: MeshInstance3D = _add_box(
+			root, Vector3(3.4, 0.34, 1.65), Vector3(-3.3, 0.02, z_sign * 2.25), trim_mat
+		)
+		wing.rotation_degrees = Vector3(0.0, z_sign * -14.0, z_sign * -6.0)
+		_add_box(root, Vector3(2.8, 0.08, 0.14), Vector3(-3.2, 0.22, z_sign * 2.3), glow_mat)
+
+	# Recessed dorsal VLS missile deck + cyan trim strips
+	_add_box(root, Vector3(3.6, 0.14, 1.25), Vector3(1.1, 0.68, 0.0), dark_mat)
+	for i in range(6):
+		for z_off in [-0.34, 0.34]:
+			_add_box(root, Vector3(0.36, 0.08, 0.28), Vector3(2.4 - float(i) * 0.52, 0.76, z_off), trim_mat)
+	for z_sign in [-1.0, 1.0]:
+		_add_box(root, Vector3(7.4, 0.09, 0.09), Vector3(-0.4, 0.44, z_sign * 1.45), glow_mat)
+
+	# Swept-back tiered bridge superstructure with lit viewports & sensor mast
+	var bridge_base: MeshInstance3D = _add_box(root, Vector3(2.6, 0.68, 1.25), Vector3(-1.8, 0.98, 0.0), hull_mat)
+	bridge_base.rotation_degrees = Vector3(0.0, 0.0, 8.0)
+	var bridge_top: MeshInstance3D = _add_box(root, Vector3(1.5, 0.52, 0.85), Vector3(-2.2, 1.48, 0.0), trim_mat)
+	bridge_top.rotation_degrees = Vector3(0.0, 0.0, 10.0)
+	_add_box(root, Vector3(0.12, 0.14, 0.72), Vector3(-1.44, 1.56, 0.0), win_mat)
+	_add_box(root, Vector3(0.08, 1.35, 0.08), Vector3(-2.6, 2.25, 0.0), trim_mat)
+	_add_box(root, Vector3(0.06, 0.06, 0.65), Vector3(-2.6, 2.65, 0.0), glow_mat)
+
+	# Republic Star-Aegis insignia & hull ID number (dorsal deck + port/starboard flanks)
+	_apply_republic_hull_markings(
+		root,
+		hull_number,
+		Vector3(3.15, 0.56, 0.0),
+		Vector2(1.85, 0.68),
+		Vector3(0.4, 0.14, 1.88),
+		Vector2(2.4, 0.72)
+	)
+
+	# 4 articulated PD railgun turrets
+	var pd_turrets: Array[Node3D] = []
+	var turret_mounts: Array[Vector3] = [
+		Vector3(3.1, 0.62, -0.78),
+		Vector3(3.1, 0.62, 0.78),
+		Vector3(-0.6, 0.78, -1.35),
+		Vector3(-0.6, 0.78, 1.35)
+	]
+	for mount in turret_mounts:
+		pd_turrets.append(_create_pd_railgun_turret(root, mount, trim_mat, dark_mat, Color(0.45, 0.95, 1.0)))
+
+	# 4 main glowing cyan plasma engine bells + animated exhaust flare cones
+	var plumes: Array[Node3D] = []
+	var exhaust_mat: ShaderMaterial = _make_exhaust_shader_mat(
+		Color(0.88, 0.98, 1.0, 1.0),
+		Color(0.18, 0.74, 1.0, 0.92)
+	)
+	var nozzle_positions: Array[Vector3] = [
+		Vector3(-5.4, 0.18, -1.05),
+		Vector3(-5.4, 0.18, 1.05),
+		Vector3(-5.2, -0.05, -2.35),
+		Vector3(-5.2, -0.05, 2.35)
+	]
+	for n_pos in nozzle_positions:
+		plumes.append(_add_engine_bell_and_plume(root, n_pos, 0.44, 5.2, dark_mat, glow_mat, exhaust_mat))
+
+	return {
+		"root": root,
+		"plumes": plumes,
+		"exhaust_mat": exhaust_mat,
+		"pd_turrets": pd_turrets
+	}
+
+
+static func build_republic_destroyer(hull_number: String = "DD-42") -> Dictionary:
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/republic_destroyer.glb",
+		6.2,
+		Color(0.88, 0.98, 1.0, 1.0),
+		Color(0.22, 0.82, 1.0, 0.92),
+		Color(0.45, 0.95, 1.0),
+		false,
+		[
+			Vector3(-3.04, -0.19, -0.58),
+			Vector3(-3.04, -0.19, 0.58),
+			Vector3(-3.04, -0.60, -0.58),
+			Vector3(-3.04, -0.60, 0.58)
+		],
+		0.17,
+		hull_number
+	)
+	if not glb_result.is_empty():
+		return glb_result
+
+	var root: Node3D = Node3D.new()
+	var hull_mat: StandardMaterial3D = _make_metal_mat(Color(0.26, 0.31, 0.39), 0.62, 0.34)
+	var trim_mat: StandardMaterial3D = _make_metal_mat(Color(0.58, 0.66, 0.76), 0.70, 0.28)
+	var dark_mat: StandardMaterial3D = _make_metal_mat(Color(0.11, 0.14, 0.19), 0.55, 0.45)
+	var glow_mat: StandardMaterial3D = _make_emissive_mat(Color(0.30, 0.92, 1.0), 3.0)
+	var win_mat: StandardMaterial3D = _make_emissive_mat(Color(0.78, 0.95, 1.0), 2.2)
+
+	# Sleek, fuller-prow stealth destroyer hull (+X bow, -X stern)
+	var main_hull: MeshInstance3D = MeshInstance3D.new()
+	main_hull.mesh = _build_faceted_wedge_hull(
+		[
+			{"x": 4.2, "w": 0.16, "h_top": 0.14, "h_bot": 0.12},
+			{"x": 2.4, "w": 0.72, "h_top": 0.42, "h_bot": 0.36},
+			{"x": 0.4, "w": 1.08, "h_top": 0.48, "h_bot": 0.42},
+			{"x": -2.2, "w": 1.32, "h_top": 0.52, "h_bot": 0.44},
+			{"x": -3.4, "w": 1.18, "h_top": 0.40, "h_bot": 0.36}
+		],
+		hull_mat
+	)
+	root.add_child(main_hull)
+
+	# Predatory SHARK-MOUTH nose art plates on port & starboard forward bow cheeks!
+	var shark_tex: ImageTexture = _create_shark_mouth_texture()
+	var shark_mat: StandardMaterial3D = StandardMaterial3D.new()
+	shark_mat.albedo_texture = shark_tex
+	shark_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	shark_mat.roughness = 0.42
+	shark_mat.metallic = 0.25
+	shark_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for z_sign in [-1.0, 1.0]:
+		var plate: MeshInstance3D = MeshInstance3D.new()
+		var quad: QuadMesh = QuadMesh.new()
+		quad.size = Vector2(2.15, 0.62)
+		quad.material = shark_mat
+		plate.mesh = quad
+		plate.position = Vector3(2.85, 0.0, z_sign * 0.62)
+		plate.rotation_degrees = Vector3(0.0, z_sign * 18.0 if z_sign > 0.0 else 180.0 - 18.0, 0.0)
+		root.add_child(plate)
+
+	# Flared twin-wing stern stabilizers
+	for z_sign in [-1.0, 1.0]:
+		var wing: MeshInstance3D = _add_box(
+			root, Vector3(2.1, 0.22, 1.25), Vector3(-2.2, 0.0, z_sign * 1.45), trim_mat
+		)
+		wing.rotation_degrees = Vector3(0.0, z_sign * -18.0, z_sign * -8.0)
+		_add_box(root, Vector3(1.7, 0.06, 0.10), Vector3(-2.2, 0.14, z_sign * 1.5), glow_mat)
+
+	# Dorsal VLS counter-missile deck
+	_add_box(root, Vector3(1.8, 0.12, 0.78), Vector3(0.7, 0.48, 0.0), dark_mat)
+
+	# Compact swept-back bridge + tall sensor mast
+	var bridge: MeshInstance3D = _add_box(root, Vector3(1.45, 0.48, 0.72), Vector3(-1.1, 0.72, 0.0), trim_mat)
+	bridge.rotation_degrees = Vector3(0.0, 0.0, 12.0)
+	_add_box(root, Vector3(0.08, 0.11, 0.54), Vector3(-0.36, 0.78, 0.0), win_mat)
+	_add_box(root, Vector3(0.06, 1.15, 0.06), Vector3(-1.45, 1.45, 0.0), trim_mat)
+	_add_box(root, Vector3(0.05, 0.05, 0.48), Vector3(-1.45, 1.82, 0.0), glow_mat)
+
+	# Republic Star-Aegis insignia & hull ID number (dorsal deck + aft flanks behind shark mouth)
+	_apply_republic_hull_markings(
+		root,
+		hull_number,
+		Vector3(-0.35, 0.52, 0.0),
+		Vector2(1.35, 0.50),
+		Vector3(-0.95, 0.08, 1.24),
+		Vector2(1.75, 0.52)
+	)
+
+	# 2 articulated PD railgun turrets
+	var pd_turrets: Array[Node3D] = []
+	pd_turrets.append(_create_pd_railgun_turret(root, Vector3(1.7, 0.50, 0.0), trim_mat, dark_mat, Color(0.45, 0.95, 1.0)))
+	pd_turrets.append(_create_pd_railgun_turret(root, Vector3(-0.3, 0.56, 0.0), trim_mat, dark_mat, Color(0.45, 0.95, 1.0)))
+
+	# 2 large glowing cyan plasma thrusters
+	var plumes: Array[Node3D] = []
+	var exhaust_mat: ShaderMaterial = _make_exhaust_shader_mat(
+		Color(0.88, 0.98, 1.0, 1.0),
+		Color(0.22, 0.82, 1.0, 0.92)
+	)
+	for z_sign in [-1.0, 1.0]:
+		plumes.append(_add_engine_bell_and_plume(root, Vector3(-3.4, 0.0, z_sign * 0.78), 0.34, 3.8, dark_mat, glow_mat, exhaust_mat))
+
+	return {
+		"root": root,
+		"plumes": plumes,
+		"exhaust_mat": exhaust_mat,
+		"pd_turrets": pd_turrets
+	}
+
+
+static func build_raider_cruiser() -> Dictionary:
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/raider_cruiser.glb",
+		18.5,
+		Color(1.0, 0.92, 0.72, 1.0),
+		Color(1.0, 0.34, 0.12, 0.95),
+		Color(1.0, 0.42, 0.22),
+		true,
+		[
+			Vector3(-8.85, 0.52, -1.65),
+			Vector3(-8.85, 0.52, 1.65),
+			Vector3(-8.85, -0.45, -1.65),
+			Vector3(-8.85, -0.45, 1.65)
+		],
+		0.40,
+		"",
+		true
+	)
+	if not glb_result.is_empty():
+		return glb_result
+
+	var root: Node3D = Node3D.new()
+	var hull_mat: StandardMaterial3D = _make_metal_mat(Color(0.18, 0.16, 0.18), 0.55, 0.44)
+	var crimson_mat: StandardMaterial3D = _make_metal_mat(Color(0.44, 0.13, 0.14), 0.45, 0.42)
+	var dark_mat: StandardMaterial3D = _make_metal_mat(Color(0.09, 0.09, 0.11), 0.50, 0.50)
+	var glow_mat: StandardMaterial3D = _make_emissive_mat(Color(1.0, 0.32, 0.16), 3.2)
+
+	var main_hull: MeshInstance3D = MeshInstance3D.new()
+	main_hull.mesh = _build_faceted_wedge_hull(
+		[
+			{"x": 4.4, "w": 0.90, "h_top": 0.36, "h_bot": 0.32},
+			{"x": 1.6, "w": 1.75, "h_top": 0.72, "h_bot": 0.60},
+			{"x": -2.2, "w": 2.25, "h_top": 0.80, "h_bot": 0.68},
+			{"x": -4.8, "w": 2.45, "h_top": 0.74, "h_bot": 0.64},
+			{"x": -5.5, "w": 2.05, "h_top": 0.58, "h_bot": 0.52}
+		],
+		hull_mat
+	)
+	root.add_child(main_hull)
+
+	# Aggressive split-prow twin armored bow prongs
+	for z_sign in [-1.0, 1.0]:
+		var prong: MeshInstance3D = _add_box(root, Vector3(2.8, 0.42, 0.58), Vector3(5.0, 0.0, z_sign * 0.72), crimson_mat)
+		prong.rotation_degrees = Vector3(0.0, z_sign * 7.0, 0.0)
+		# Heavy broadside missile pods
+		_add_box(root, Vector3(3.4, 0.58, 0.72), Vector3(-0.4, 0.04, z_sign * 2.25), crimson_mat)
+		_add_box(root, Vector3(3.1, 0.10, 0.12), Vector3(-0.4, 0.36, z_sign * 2.3), glow_mat)
+
+	# Rugged angular red-optic dorsal command bridge
+	_add_box(root, Vector3(2.4, 0.82, 1.35), Vector3(-1.9, 1.08, 0.0), hull_mat)
+	_add_box(root, Vector3(1.4, 0.52, 0.95), Vector3(-2.1, 1.62, 0.0), crimson_mat)
+	_add_box(root, Vector3(0.12, 0.14, 0.78), Vector3(-1.38, 1.64, 0.0), glow_mat)
+
+	# 4 articulated PD railgun turrets
+	var pd_turrets: Array[Node3D] = []
+	for mount in [
+		Vector3(2.6, 0.68, -0.95),
+		Vector3(2.6, 0.68, 0.95),
+		Vector3(-0.6, 0.84, -1.45),
+		Vector3(-0.6, 0.84, 1.45)
+	]:
+		pd_turrets.append(_create_pd_railgun_turret(root, mount, crimson_mat, dark_mat, Color(1.0, 0.42, 0.22)))
+
+	# 4 roaring orange-red main thrusters
+	var plumes: Array[Node3D] = []
+	var exhaust_mat: ShaderMaterial = _make_exhaust_shader_mat(
+		Color(1.0, 0.92, 0.72, 1.0),
+		Color(1.0, 0.34, 0.12, 0.95)
+	)
+	for n_pos in [
+		Vector3(-5.5, 0.22, -1.1),
+		Vector3(-5.5, 0.22, 1.1),
+		Vector3(-5.5, -0.22, -0.55),
+		Vector3(-5.5, -0.22, 0.55)
+	]:
+		plumes.append(_add_engine_bell_and_plume(root, n_pos, 0.46, 5.4, dark_mat, glow_mat, exhaust_mat))
+
+	return {
+		"root": root,
+		"plumes": plumes,
+		"exhaust_mat": exhaust_mat,
+		"pd_turrets": pd_turrets
+	}
+
+
+static func build_raider_destroyer() -> Dictionary:
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/raider_destroyer.glb",
+		6.2,
+		Color(1.0, 0.92, 0.72, 1.0),
+		Color(1.0, 0.32, 0.12, 0.95),
+		Color(1.0, 0.42, 0.22),
+		false,
+		[
+			Vector3(-2.89, -0.25, 0.18),
+			Vector3(-2.85, -0.28, 0.89),
+			Vector3(-2.85, -0.30, -0.69)
+		],
+		0.18
+	)
+	if not glb_result.is_empty():
+		return glb_result
+
+	var root: Node3D = Node3D.new()
+	var hull_mat: StandardMaterial3D = _make_metal_mat(Color(0.16, 0.15, 0.17), 0.55, 0.45)
+	var crimson_mat: StandardMaterial3D = _make_metal_mat(Color(0.46, 0.12, 0.13), 0.45, 0.42)
+	var dark_mat: StandardMaterial3D = _make_metal_mat(Color(0.08, 0.08, 0.10), 0.50, 0.50)
+	var glow_mat: StandardMaterial3D = _make_emissive_mat(Color(1.0, 0.30, 0.14), 3.2)
+
+	# Lean dagger-nose fast-attack hull
+	var main_hull: MeshInstance3D = MeshInstance3D.new()
+	main_hull.mesh = _build_faceted_wedge_hull(
+		[
+			{"x": 4.4, "w": 0.08, "h_top": 0.08, "h_bot": 0.06},
+			{"x": 2.2, "w": 0.52, "h_top": 0.28, "h_bot": 0.24},
+			{"x": 0.0, "w": 0.95, "h_top": 0.42, "h_bot": 0.36},
+			{"x": -2.4, "w": 1.38, "h_top": 0.48, "h_bot": 0.40},
+			{"x": -3.3, "w": 1.25, "h_top": 0.38, "h_bot": 0.34}
+		],
+		hull_mat
+	)
+	root.add_child(main_hull)
+
+	# Twin forward-swept armored sensor blades + bolted-on external flank missile racks
+	for z_sign in [-1.0, 1.0]:
+		var blade: MeshInstance3D = _add_box(root, Vector3(2.4, 0.14, 0.42), Vector3(1.6, 0.0, z_sign * 0.92), crimson_mat)
+		blade.rotation_degrees = Vector3(0.0, z_sign * 16.0, z_sign * 10.0)
+		_add_box(root, Vector3(1.6, 0.36, 0.46), Vector3(-1.2, 0.04, z_sign * 1.45), dark_mat)
+		_add_box(root, Vector3(1.3, 0.08, 0.08), Vector3(-1.2, 0.25, z_sign * 1.45), glow_mat)
+
+	# Low hunched armored dorsal bridge with glowing red slit visor
+	_add_box(root, Vector3(1.5, 0.38, 0.74), Vector3(-1.2, 0.62, 0.0), crimson_mat)
+	_add_box(root, Vector3(0.10, 0.09, 0.58), Vector3(-0.44, 0.66, 0.0), glow_mat)
+
+	# 2 articulated PD railgun turrets (just like all other ships!)
+	var pd_turrets: Array[Node3D] = []
+	pd_turrets.append(_create_pd_railgun_turret(root, Vector3(1.1, 0.38, 0.0), crimson_mat, dark_mat, Color(1.0, 0.42, 0.22)))
+	pd_turrets.append(_create_pd_railgun_turret(root, Vector3(-2.1, 0.50, 0.0), crimson_mat, dark_mat, Color(1.0, 0.42, 0.22)))
+
+	# 3 roaring orange-red plasma thrusters at the angular stern
+	var plumes: Array[Node3D] = []
+	var exhaust_mat: ShaderMaterial = _make_exhaust_shader_mat(
+		Color(1.0, 0.92, 0.72, 1.0),
+		Color(1.0, 0.32, 0.12, 0.95)
+	)
+	for n_pos in [
+		Vector3(-3.3, 0.14, 0.0),
+		Vector3(-3.3, -0.06, -0.78),
+		Vector3(-3.3, -0.06, 0.78)
+	]:
+		plumes.append(_add_engine_bell_and_plume(root, n_pos, 0.30, 3.9, dark_mat, glow_mat, exhaust_mat))
+
+	return {
+		"root": root,
+		"plumes": plumes,
+		"exhaust_mat": exhaust_mat,
+		"pd_turrets": pd_turrets
+	}
+
+
+static func create_sidewall_shield(offset: Vector3) -> MeshInstance3D:
+	var shield: MeshInstance3D = MeshInstance3D.new()
+	var quad: QuadMesh = QuadMesh.new()
+	quad.size = Vector2(20.5, 5.8)
+	var mat: ShaderMaterial = ShaderMaterial.new()
+	var shader: Shader = Shader.new()
+	shader.code = SIDEWALL_SHADER_CODE
+	mat.shader = shader
+	quad.material = mat
+	shield.mesh = quad
+	shield.position = offset
+	return shield
+
+
+static func _create_pd_railgun_turret(
+	parent: Node3D,
+	mount_pos: Vector3,
+	armor_mat: Material,
+	barrel_mat: Material,
+	accent_color: Color
+) -> Node3D:
+	var turret: Node3D = Node3D.new()
+	turret.position = mount_pos
+	parent.add_child(turret)
+
+	var base: MeshInstance3D = MeshInstance3D.new()
+	var cyl: CylinderMesh = CylinderMesh.new()
+	cyl.top_radius = 0.20
+	cyl.bottom_radius = 0.26
+	cyl.height = 0.18
+	cyl.material = armor_mat
+	base.mesh = cyl
+	turret.add_child(base)
+
+	var housing: MeshInstance3D = _add_box(turret, Vector3(0.36, 0.16, 0.28), Vector3(0.0, 0.14, 0.0), armor_mat)
+	housing.name = "Housing"
+
+	# Twin railgun barrels pointing along +X (local forward)
+	for z_off in [-0.08, 0.08]:
+		_add_box(turret, Vector3(0.68, 0.055, 0.055), Vector3(0.42, 0.15, z_off), barrel_mat)
+
+	# Muzzle flash glow node (toggled on when firing!)
+	var flash: MeshInstance3D = MeshInstance3D.new()
+	flash.name = "MuzzleFlash"
+	var fm: SphereMesh = SphereMesh.new()
+	fm.radius = 0.18
+	fm.height = 0.36
+	fm.material = _make_emissive_mat(accent_color, 6.0)
+	flash.mesh = fm
+	flash.position = Vector3(0.82, 0.15, 0.0)
+	flash.visible = false
+	turret.add_child(flash)
+
+	return turret
+
+
+static func _add_engine_bell_and_plume(
+	parent: Node3D,
+	pos: Vector3,
+	radius: float,
+	plume_length: float,
+	bell_mat: Material,
+	core_mat: Material,
+	exhaust_mat: ShaderMaterial
+) -> Node3D:
+	var bell: MeshInstance3D = MeshInstance3D.new()
+	var bell_mesh: CylinderMesh = CylinderMesh.new()
+	bell_mesh.top_radius = radius * 0.72
+	bell_mesh.bottom_radius = radius
+	bell_mesh.height = radius * 1.4
+	bell_mesh.material = bell_mat
+	bell.mesh = bell_mesh
+	bell.rotation_degrees = Vector3(0.0, 0.0, -90.0)
+	bell.position = pos
+	parent.add_child(bell)
+
+	var core: MeshInstance3D = MeshInstance3D.new()
+	var core_mesh: SphereMesh = SphereMesh.new()
+	core_mesh.radius = radius * 0.68
+	core_mesh.height = radius * 1.36
+	core_mesh.material = core_mat
+	core.mesh = core_mesh
+	core.position = pos - Vector3(radius * 0.4, 0.0, 0.0)
+	parent.add_child(core)
+
+	var plume_pivot: Node3D = Node3D.new()
+	plume_pivot.position = pos - Vector3(radius * 0.55, 0.0, 0.0)
+	parent.add_child(plume_pivot)
+
+	var plume: MeshInstance3D = MeshInstance3D.new()
+	var cone: CylinderMesh = CylinderMesh.new()
+	cone.top_radius = radius * 0.82
+	cone.bottom_radius = 0.04
+	cone.height = plume_length
+	cone.radial_segments = 16
+	cone.rings = 4
+	cone.material = exhaust_mat
+	plume.mesh = cone
+	plume.rotation_degrees = Vector3(0.0, 0.0, -90.0)
+	plume.position = Vector3(-plume_length * 0.5, 0.0, 0.0)
+	plume_pivot.add_child(plume)
+	return plume_pivot
+
+
+static func _build_faceted_wedge_hull(sections: Array[Dictionary], mat: Material) -> ArrayMesh:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(sections.size() - 1):
+		var a: Array[Vector3] = _section_ring(sections[i])
+		var b: Array[Vector3] = _section_ring(sections[i + 1])
+		for k in range(a.size()):
+			var kn: int = (k + 1) % a.size()
+			st.add_vertex(a[k])
+			st.add_vertex(b[k])
+			st.add_vertex(b[kn])
+			st.add_vertex(a[k])
+			st.add_vertex(b[kn])
+			st.add_vertex(a[kn])
+	# Cap bow and stern
+	var first_ring: Array[Vector3] = _section_ring(sections[0])
+	var bow_center: Vector3 = Vector3(sections[0]["x"], 0.0, 0.0)
+	for k in range(first_ring.size()):
+		var kn: int = (k + 1) % first_ring.size()
+		st.add_vertex(bow_center)
+		st.add_vertex(first_ring[kn])
+		st.add_vertex(first_ring[k])
+	var last_sec: Dictionary = sections[sections.size() - 1]
+	var last_ring: Array[Vector3] = _section_ring(last_sec)
+	var stern_center: Vector3 = Vector3(last_sec["x"], 0.0, 0.0)
+	for k in range(last_ring.size()):
+		var kn: int = (k + 1) % last_ring.size()
+		st.add_vertex(stern_center)
+		st.add_vertex(last_ring[k])
+		st.add_vertex(last_ring[kn])
+	st.generate_normals()
+	var mesh: ArrayMesh = st.commit()
+	mesh.surface_set_material(0, mat)
+	return mesh
+
+
+static func _section_ring(sec: Dictionary) -> Array[Vector3]:
+	var x: float = sec["x"]
+	var w: float = sec["w"]
+	var ht: float = sec["h_top"]
+	var hb: float = sec["h_bot"]
+	return [
+		Vector3(x, ht, -w * 0.45),
+		Vector3(x, ht, w * 0.45),
+		Vector3(x, ht * 0.25, w),
+		Vector3(x, -hb * 0.25, w),
+		Vector3(x, -hb, w * 0.45),
+		Vector3(x, -hb, -w * 0.45),
+		Vector3(x, -hb * 0.25, -w),
+		Vector3(x, ht * 0.25, -w)
+	]
+
+
+static func _apply_republic_hull_markings(
+	root: Node3D,
+	hull_number: String,
+	dorsal_pos: Vector3,
+	dorsal_size: Vector2,
+	flank_pos: Vector3,
+	flank_size: Vector2
+) -> void:
+	var tex: ImageTexture = _create_hull_marking_texture(hull_number)
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	mat.albedo_texture = tex
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.roughness = 0.35
+	mat.metallic = 0.20
+	mat.emission_enabled = true
+	mat.emission_texture = tex
+	mat.emission_energy_multiplier = 0.35
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	# Dorsal deck insignia + hull number
+	var dorsal_plate: MeshInstance3D = MeshInstance3D.new()
+	var dorsal_quad: QuadMesh = QuadMesh.new()
+	dorsal_quad.size = dorsal_size
+	dorsal_quad.material = mat
+	dorsal_plate.mesh = dorsal_quad
+	dorsal_plate.position = dorsal_pos
+	dorsal_plate.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	root.add_child(dorsal_plate)
+
+	# Port & Starboard flank markings
+	for z_sign in [-1.0, 1.0]:
+		var flank_plate: MeshInstance3D = MeshInstance3D.new()
+		var flank_quad: QuadMesh = QuadMesh.new()
+		flank_quad.size = flank_size
+		flank_quad.material = mat
+		flank_plate.mesh = flank_quad
+		flank_plate.position = Vector3(flank_pos.x, flank_pos.y, z_sign * flank_pos.z)
+		flank_plate.rotation_degrees = Vector3(0.0, 0.0 if z_sign > 0.0 else 180.0, 0.0)
+		root.add_child(flank_plate)
+
+
+static func _create_hull_marking_texture(hull_number: String) -> ImageTexture:
+	var w: int = 320
+	var h: int = 96
+	var img: Image = Image.create(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+
+	# 1. Draw Republic Star-Aegis Insignia (shield chevron + 4-point star) on the left
+	var cx: int = 48
+	var cy: int = 48
+	var shield_col: Color = Color(0.22, 0.84, 1.0, 0.96)
+	var star_col: Color = Color(0.95, 0.98, 1.0, 1.0)
+	for x in range(12, 84):
+		for y in range(12, 84):
+			var dx: float = absf(float(x - cx))
+			var dy: float = float(y - cy)
+			# Pointed Aegis shield outline
+			var half_w: float = 28.0 if dy < 4.0 else maxf(0.0, 28.0 * (1.0 - (dy - 4.0) / 30.0))
+			var inside_shield: bool = dy >= -26.0 and dy <= 34.0 and dx <= half_w
+			var on_border: bool = inside_shield and (
+				dx >= half_w - 4.5 or dy <= -21.5 or (dy > 4.0 and dx >= half_w - 5.5)
+			)
+			if on_border:
+				img.set_pixel(x, y, shield_col)
+			elif inside_shield:
+				img.set_pixel(x, y, Color(0.06, 0.16, 0.28, 0.82))
+			# Crisp 4-pointed starlight emblem in the center of the shield
+			var star_dist: float = (dx * 0.85 + absf(dy) * 0.85)
+			var cross_spike: bool = (dx <= 3.0 and absf(dy) <= 17.0) or (absf(dy) <= 3.0 and dx <= 17.0)
+			if inside_shield and (star_dist <= 9.0 or cross_spike):
+				img.set_pixel(x, y, star_col)
+
+	# 2. Draw crisp naval hull pennant ID (e.g. "CL-14", "DD-42", "DD-47")
+	var glyphs: Dictionary = {
+		"C": ["01110", "10001", "10000", "10000", "10000", "10001", "01110"],
+		"D": ["11110", "10001", "10001", "10001", "10001", "10001", "11110"],
+		"L": ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
+		"-": ["00000", "00000", "00000", "11111", "00000", "00000", "00000"],
+		"0": ["01110", "10001", "10011", "10101", "11001", "10001", "01110"],
+		"1": ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
+		"2": ["01110", "10001", "00001", "00110", "01000", "10000", "11111"],
+		"3": ["11110", "00001", "00001", "01110", "00001", "00001", "11110"],
+		"4": ["00010", "00110", "01010", "10010", "11111", "00010", "00010"],
+		"5": ["11111", "10000", "11110", "00001", "00001", "10001", "01110"],
+		"6": ["01110", "10000", "11110", "10001", "10001", "10001", "01110"],
+		"7": ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
+		"8": ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
+		"9": ["01110", "10001", "10001", "01111", "00001", "00001", "01110"]
+	}
+	var cursor_x: int = 96
+	var start_y: int = 24
+	var scale: int = 7
+	var text_col: Color = Color(0.92, 0.96, 1.0, 0.96)
+	for idx in range(hull_number.length()):
+		var ch: String = hull_number.substr(idx, 1).to_upper()
+		if not glyphs.has(ch):
+			cursor_x += 4 * scale
+			continue
+		var rows: Array = glyphs[ch]
+		for r in range(rows.size()):
+			var row_str: String = rows[r]
+			for c in range(row_str.length()):
+				if row_str.substr(c, 1) == "1":
+					for sx in range(scale):
+						for sy in range(scale):
+							var px: int = cursor_x + c * scale + sx
+							var py: int = start_y + r * scale + sy
+							if px >= 0 and px < w and py >= 0 and py < h:
+								img.set_pixel(px, py, text_col)
+		cursor_x += 6 * scale
+
+	return ImageTexture.create_from_image(img)
+
+
+static func _create_shark_mouth_texture() -> ImageTexture:
+	var w: int = 256
+	var h: int = 96
+	var img: Image = Image.create(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+
+	# Draw crimson inner shark grin tapering toward the rear (+X is bow on right)
+	for x in range(28, 240):
+		var t: float = float(x - 28) / 212.0
+		var half_h: float = sin(t * PI) * 24.0 * (0.45 + 0.55 * t)
+		var y_center: float = 56.0 - t * 6.0
+		var y_min: int = clampi(int(y_center - half_h), 0, h - 1)
+		var y_max: int = clampi(int(y_center + half_h), 0, h - 1)
+		for y in range(y_min, y_max + 1):
+			img.set_pixel(x, y, Color(0.76, 0.10, 0.12, 0.96))
+		# Crisp white upper & lower jagged teeth along the grin!
+		var tooth_phase: float = fmod(float(x - 28), 18.0) / 18.0
+		var tooth_depth: int = int((1.0 - absf(tooth_phase * 2.0 - 1.0)) * minf(12.0, half_h * 0.85))
+		for dy in range(tooth_depth):
+			if y_min + dy < h:
+				img.set_pixel(x, y_min + dy, Color(0.96, 0.98, 1.0, 1.0))
+			if y_max - dy >= 0:
+				img.set_pixel(x, y_max - dy, Color(0.96, 0.98, 1.0, 1.0))
+
+	# Fierce painted shark eye above & behind the grin
+	var eye_cx: int = 165
+	var eye_cy: int = 22
+	for x in range(eye_cx - 14, eye_cx + 15):
+		for y in range(eye_cy - 8, eye_cy + 9):
+			var dx: float = float(x - eye_cx) / 14.0
+			var dy: float = float(y - eye_cy) / 8.0
+			var d2: float = dx * dx + dy * dy
+			if d2 <= 1.0:
+				if d2 <= 0.28:
+					img.set_pixel(x, y, Color(0.05, 0.05, 0.08, 1.0))
+				else:
+					img.set_pixel(x, y, Color(0.96, 0.98, 1.0, 1.0))
+
+	return ImageTexture.create_from_image(img)
+
+
+static func _add_box(
+	parent: Node3D,
+	box_size: Vector3,
+	pos: Vector3,
+	mat: Material
+) -> MeshInstance3D:
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	var bm: BoxMesh = BoxMesh.new()
+	bm.size = box_size
+	bm.material = mat
+	mi.mesh = bm
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+
+static func _try_load_glb_ship(
+	res_path: String,
+	target_length: float,
+	exhaust_core: Color,
+	exhaust_outer: Color,
+	pd_color: Color,
+	is_cruiser: bool,
+	custom_nozzles: Array = [],
+	plume_radius: float = 0.0,
+	hull_number: String = "",
+	keep_largest_island: bool = false
+) -> Dictionary:
+	var model_instance: Node = null
+	if ResourceLoader.exists(res_path):
+		var scene_res: Resource = ResourceLoader.load(res_path)
+		if scene_res != null and scene_res is PackedScene:
+			model_instance = (scene_res as PackedScene).instantiate()
+	if model_instance == null:
+		var abs_path: String = ProjectSettings.globalize_path(res_path)
+		if not FileAccess.file_exists(abs_path):
+			return {}
+		var gltf_doc: GLTFDocument = GLTFDocument.new()
+		var gltf_state: GLTFState = GLTFState.new()
+		if gltf_doc.append_from_file(abs_path, gltf_state) != OK:
+			return {}
+		model_instance = gltf_doc.generate_scene(gltf_state)
+	if model_instance == null or not (model_instance is Node3D):
+		return {}
+
+	var root: Node3D = Node3D.new()
+	var model_3d: Node3D = model_instance as Node3D
+	if keep_largest_island:
+		_keep_largest_mesh_island(model_3d)
+	root.add_child(model_3d)
+
+	# Auto-normalize model scale & center based on its combined mesh AABB
+	var aabb: AABB = _compute_combined_aabb(model_3d)
+	var max_axis: float = maxf(aabb.size.x, maxf(aabb.size.y, aabb.size.z))
+	if max_axis > 1.0e-4:
+		var scale_factor: float = target_length / max_axis
+		model_3d.scale = Vector3(scale_factor, scale_factor, scale_factor)
+		# Meshy image-to-3D hulls align bow toward -X; rotate 180 deg so bow faces +X and stern meets exhausts at -X
+		var yaw_deg: float = 180.0
+		if aabb.size.z > aabb.size.x * 1.15:
+			yaw_deg = -90.0
+		model_3d.rotation_degrees = Vector3(0.0, yaw_deg, 0.0)
+		var rotated_center: Vector3 = Basis(Vector3.UP, deg_to_rad(yaw_deg)) * (aabb.get_center() * scale_factor)
+		model_3d.position = -rotated_center
+
+	var exhaust_mat: ShaderMaterial = _make_exhaust_shader_mat(exhaust_core, exhaust_outer)
+
+	# Compute scaled AABB height/width so exhausts & invisible PD muzzle hardpoints sit flush on the GLB hull
+	var scaled_size: Vector3 = aabb.size * (target_length / maxf(max_axis, 1.0e-4))
+	var half_l: float = scaled_size.x * 0.5
+	var half_h: float = scaled_size.y * 0.5
+	var half_w: float = scaled_size.z * 0.5
+
+	# Volumetric plasma exhaust plumes only (aligned directly to each GLB's sculpted engine bells!)
+	var plumes: Array[Node3D] = []
+	var stern_x: float = -half_l * 0.94
+	var nozzle_offsets: Array = custom_nozzles if not custom_nozzles.is_empty() else (
+		[
+			Vector3(stern_x, half_h * 0.12, -half_w * 0.36),
+			Vector3(stern_x, half_h * 0.12, half_w * 0.36),
+			Vector3(stern_x, -half_h * 0.10, -half_w * 0.18),
+			Vector3(stern_x, -half_h * 0.10, half_w * 0.18)
+		]
+		if is_cruiser
+		else [
+			Vector3(stern_x, 0.0, -half_w * 0.28),
+			Vector3(stern_x, 0.0, half_w * 0.28)
+		]
+	)
+	var p_rad: float = plume_radius if plume_radius > 0.0 else target_length * (0.028 if is_cruiser else 0.032)
+	for n_pos in nozzle_offsets:
+		plumes.append(
+			_add_plume_only(
+				root,
+				n_pos,
+				p_rad,
+				target_length * 0.34,
+				exhaust_mat
+			)
+		)
+
+	# Invisible PD hardpoints flush on the GLB hull's own PD turret positions (muzzle flash + tracers only)
+	var pd_turrets: Array[Node3D] = []
+	var mounts: Array = (
+		[
+			Vector3(half_l * 0.34, half_h * 0.42, -half_w * 0.32),
+			Vector3(half_l * 0.34, half_h * 0.42, half_w * 0.32),
+			Vector3(-half_l * 0.08, half_h * 0.52, -half_w * 0.42),
+			Vector3(-half_l * 0.08, half_h * 0.52, half_w * 0.42)
+		]
+		if is_cruiser
+		else [
+			Vector3(half_l * 0.28, half_h * 0.38, -half_w * 0.22),
+			Vector3(half_l * 0.28, half_h * 0.38, half_w * 0.22)
+		]
+	)
+	for mount in mounts:
+		pd_turrets.append(_create_invisible_pd_hardpoint(root, mount, pd_color))
+
+	if not hull_number.is_empty():
+		_apply_republic_glb_decals(root, hull_number, is_cruiser)
+
+	return {
+		"root": root,
+		"plumes": plumes,
+		"exhaust_mat": exhaust_mat,
+		"pd_turrets": pd_turrets
+	}
+
+
+static func _apply_republic_glb_decals(
+	root: Node3D,
+	hull_number: String,
+	is_cruiser: bool
+) -> void:
+	var tex: ImageTexture = _create_hull_marking_texture(hull_number)
+
+	# Dorsal foredeck marking (projects straight down -Y onto the GLB armor plates)
+	var dorsal: Decal = Decal.new()
+	dorsal.texture_albedo = tex
+	dorsal.texture_emission = tex
+	dorsal.emission_energy = 0.75
+	dorsal.upper_fade = 0.12
+	dorsal.lower_fade = 0.12
+	dorsal.normal_fade = 0.55
+	if is_cruiser:
+		dorsal.size = Vector3(3.4, 2.4, 1.05)
+		dorsal.position = Vector3(3.4, 0.65, 0.0)
+	else:
+		dorsal.size = Vector3(1.55, 1.4, 0.48)
+		dorsal.position = Vector3(0.85, 0.25, 0.0)
+	root.add_child(dorsal)
+
+
+static func _add_plume_only(
+	parent: Node3D,
+	pos: Vector3,
+	radius: float,
+	plume_length: float,
+	exhaust_mat: ShaderMaterial
+) -> Node3D:
+	var plume_pivot: Node3D = Node3D.new()
+	plume_pivot.position = pos
+	parent.add_child(plume_pivot)
+
+	var plume: MeshInstance3D = MeshInstance3D.new()
+	var cone: CylinderMesh = CylinderMesh.new()
+	cone.top_radius = radius * 0.85
+	cone.bottom_radius = 0.04
+	cone.height = plume_length
+	cone.radial_segments = 16
+	cone.rings = 4
+	cone.material = exhaust_mat
+	plume.mesh = cone
+	plume.rotation_degrees = Vector3(0.0, 0.0, -90.0)
+	plume.position = Vector3(-plume_length * 0.5, 0.0, 0.0)
+	plume_pivot.add_child(plume)
+	return plume_pivot
+
+
+static func _create_invisible_pd_hardpoint(
+	parent: Node3D,
+	mount_pos: Vector3,
+	accent_color: Color
+) -> Node3D:
+	var hardpoint: Node3D = Node3D.new()
+	hardpoint.position = mount_pos
+	parent.add_child(hardpoint)
+
+	var flash: MeshInstance3D = MeshInstance3D.new()
+	flash.name = "MuzzleFlash"
+	var fm: SphereMesh = SphereMesh.new()
+	fm.radius = 0.10
+	fm.height = 0.20
+	fm.material = _make_emissive_mat(accent_color, 4.2)
+	flash.mesh = fm
+	flash.visible = false
+	hardpoint.add_child(flash)
+	return hardpoint
+
+
+static func _compute_combined_aabb(node: Node3D) -> AABB:
+	var combined: AABB = AABB()
+	var has_any: bool = false
+	for child in node.get_children():
+		if child is MeshInstance3D:
+			var mi: MeshInstance3D = child as MeshInstance3D
+			var local_aabb: AABB = mi.get_aabb()
+			var transformed: AABB = mi.transform * local_aabb
+			combined = transformed if not has_any else combined.merge(transformed)
+			has_any = true
+		elif child is Node3D:
+			var sub: AABB = _compute_combined_aabb(child as Node3D)
+			if sub.size.length_squared() > 0.0:
+				var transformed: AABB = (child as Node3D).transform * sub
+				combined = transformed if not has_any else combined.merge(transformed)
+				has_any = true
+	return combined
+
+
+static func _make_metal_mat(color: Color, metallic: float, roughness: float) -> StandardMaterial3D:
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.metallic = metallic
+	mat.roughness = roughness
+	return mat
+
+
+static func _make_emissive_mat(color: Color, energy: float) -> StandardMaterial3D:
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.emission_enabled = true
+	mat.emission = color
+	mat.emission_energy_multiplier = energy
+	return mat
+
+
+static func _make_exhaust_shader_mat(core: Color, outer: Color) -> ShaderMaterial:
+	var mat: ShaderMaterial = ShaderMaterial.new()
+	var shader: Shader = Shader.new()
+	shader.code = EXHAUST_SHADER_CODE
+	mat.shader = shader
+	mat.set_shader_parameter("core_color", core)
+	mat.set_shader_parameter("outer_color", outer)
+	mat.set_shader_parameter("burn_intensity", 0.6)
+	return mat
+
+
+static func build_3d_missile(variant: String = "RAIDER") -> Node3D:
+	# High-detail Meshy PBR 3D space combat missile oriented nose-forward along +X, drive bell at -X.
+	# Variants: "RAIDER" (crimson/charcoal anti-ship), "REPUBLIC_STRIKE" (naval white/cyan), "COUNTER_MISSILE" (compact amber-gold).
+	var glb_missile: Node3D = _try_load_glb_missile(variant)
+	if glb_missile != null:
+		return glb_missile
+
+	var root: Node3D = Node3D.new()
+	var is_cm: bool = (variant == "COUNTER_MISSILE")
+	var is_raider: bool = (variant == "RAIDER")
+
+	var body_len: float = 1.45 if is_cm else 2.25
+	var body_rad: float = 0.11 if is_cm else 0.16
+	var plume_len: float = 2.4 if is_cm else 3.8
+
+	var body_mat: StandardMaterial3D = (
+		_make_metal_mat(Color(0.18, 0.16, 0.19), 0.62, 0.36) if is_raider
+		else (
+			_make_metal_mat(Color(0.28, 0.32, 0.38), 0.68, 0.30) if is_cm
+			else _make_metal_mat(Color(0.68, 0.74, 0.80), 0.65, 0.28)
+		)
+	)
+	var trim_mat: StandardMaterial3D = (
+		_make_metal_mat(Color(0.58, 0.14, 0.14), 0.45, 0.40) if is_raider
+		else (
+			_make_metal_mat(Color(0.86, 0.62, 0.16), 0.55, 0.34) if is_cm
+			else _make_metal_mat(Color(0.16, 0.48, 0.68), 0.55, 0.32)
+		)
+	)
+	var dark_mat: StandardMaterial3D = _make_metal_mat(Color(0.08, 0.09, 0.11), 0.55, 0.45)
+
+	var seeker_color: Color = (
+		Color(1.0, 0.24, 0.14) if is_raider
+		else (Color(1.0, 0.80, 0.25) if is_cm else Color(0.28, 0.94, 1.0))
+	)
+	var seeker_mat: StandardMaterial3D = _make_emissive_mat(seeker_color, 4.5)
+
+	var exhaust_core: Color = (
+		Color(1.0, 0.94, 0.72, 1.0) if is_raider
+		else (Color(1.0, 0.98, 0.82, 1.0) if is_cm else Color(0.90, 0.98, 1.0, 1.0))
+	)
+	var exhaust_outer: Color = (
+		Color(1.0, 0.30, 0.10, 0.96) if is_raider
+		else (Color(1.0, 0.68, 0.16, 0.95) if is_cm else Color(0.18, 0.78, 1.0, 0.95))
+	)
+	var exhaust_mat: ShaderMaterial = _make_exhaust_shader_mat(exhaust_core, exhaust_outer)
+	exhaust_mat.set_shader_parameter("burn_intensity", 2.2)
+
+	# 1. Main cylindrical multi-stage fuselage (oriented along X)
+	var body: MeshInstance3D = MeshInstance3D.new()
+	var cyl: CylinderMesh = CylinderMesh.new()
+	cyl.top_radius = body_rad
+	cyl.bottom_radius = body_rad * 1.05
+	cyl.height = body_len
+	cyl.radial_segments = 16
+	cyl.material = body_mat
+	body.mesh = cyl
+	body.rotation_degrees = Vector3(0.0, 0.0, -90.0)
+	root.add_child(body)
+
+	# 2. Pointed ogive seeker nosecone (+X)
+	var nose_len: float = body_len * 0.36
+	var nose: MeshInstance3D = MeshInstance3D.new()
+	var nose_mesh: CylinderMesh = CylinderMesh.new()
+	nose_mesh.top_radius = 0.012
+	nose_mesh.bottom_radius = body_rad
+	nose_mesh.height = nose_len
+	nose_mesh.radial_segments = 16
+	nose_mesh.material = dark_mat
+	nose.mesh = nose_mesh
+	nose.rotation_degrees = Vector3(0.0, 0.0, -90.0)
+	nose.position = Vector3(body_len * 0.5 + nose_len * 0.5, 0.0, 0.0)
+	root.add_child(nose)
+
+	# 3. Glowing laser/gravitic seeker optic ring & faction warhead band
+	var optic: MeshInstance3D = MeshInstance3D.new()
+	var optic_mesh: CylinderMesh = CylinderMesh.new()
+	optic_mesh.top_radius = body_rad * 0.88
+	optic_mesh.bottom_radius = body_rad * 0.98
+	optic_mesh.height = nose_len * 0.22
+	optic_mesh.radial_segments = 16
+	optic_mesh.material = seeker_mat
+	optic.mesh = optic_mesh
+	optic.rotation_degrees = Vector3(0.0, 0.0, -90.0)
+	optic.position = Vector3(body_len * 0.5 + nose_len * 0.14, 0.0, 0.0)
+	root.add_child(optic)
+
+	var stripe: MeshInstance3D = MeshInstance3D.new()
+	var stripe_mesh: CylinderMesh = CylinderMesh.new()
+	stripe_mesh.top_radius = body_rad * 1.04
+	stripe_mesh.bottom_radius = body_rad * 1.04
+	stripe_mesh.height = body_len * 0.20
+	stripe_mesh.radial_segments = 16
+	stripe_mesh.material = trim_mat
+	stripe.mesh = stripe_mesh
+	stripe.rotation_degrees = Vector3(0.0, 0.0, -90.0)
+	stripe.position = Vector3(body_len * 0.16, 0.0, 0.0)
+	root.add_child(stripe)
+
+	# 4. Cruciform X-wing aft stabilizer fins + forward RCS canards (45-deg canted)
+	for fin_idx in range(4):
+		var angle_rad: float = deg_to_rad(45.0 + float(fin_idx) * 90.0)
+		var fin_pivot: Node3D = Node3D.new()
+		fin_pivot.rotation = Vector3(angle_rad, 0.0, 0.0)
+		root.add_child(fin_pivot)
+
+		var aft_fin: MeshInstance3D = _add_box(
+			fin_pivot,
+			Vector3(body_len * 0.28, body_rad * 1.95, 0.032),
+			Vector3(-body_len * 0.34, body_rad * 1.45, 0.0),
+			trim_mat
+		)
+		aft_fin.rotation_degrees = Vector3(0.0, 0.0, 24.0)
+
+		var canard: MeshInstance3D = _add_box(
+			fin_pivot,
+			Vector3(body_len * 0.13, body_rad * 0.95, 0.024),
+			Vector3(body_len * 0.36, body_rad * 1.10, 0.0),
+			dark_mat
+		)
+		canard.rotation_degrees = Vector3(0.0, 0.0, 28.0)
+
+	# 5. Sculpted aft drive nozzle bell + glowing thruster throat + volumetric plasma exhaust plume
+	var bell: MeshInstance3D = MeshInstance3D.new()
+	var bell_mesh: CylinderMesh = CylinderMesh.new()
+	bell_mesh.top_radius = body_rad * 0.85
+	bell_mesh.bottom_radius = body_rad * 1.18
+	bell_mesh.height = body_rad * 1.9
+	bell_mesh.radial_segments = 16
+	bell_mesh.material = dark_mat
+	bell.mesh = bell_mesh
+	bell.rotation_degrees = Vector3(0.0, 0.0, -90.0)
+	bell.position = Vector3(-body_len * 0.5 - body_rad * 0.75, 0.0, 0.0)
+	root.add_child(bell)
+
+	var core: MeshInstance3D = MeshInstance3D.new()
+	var core_mesh: SphereMesh = SphereMesh.new()
+	core_mesh.radius = body_rad * 0.80
+	core_mesh.height = body_rad * 1.60
+	core_mesh.material = seeker_mat
+	core.mesh = core_mesh
+	core.position = Vector3(-body_len * 0.5 - body_rad * 1.35, 0.0, 0.0)
+	root.add_child(core)
+
+	_add_plume_only(
+		root,
+		Vector3(-body_len * 0.5 - body_rad * 1.5, 0.0, 0.0),
+		body_rad * 1.05,
+		plume_len,
+		exhaust_mat
+	)
+
+	return root
+
+
+static func _try_load_glb_missile(variant: String) -> Node3D:
+	var is_cm: bool = (variant == "COUNTER_MISSILE")
+	var is_raider: bool = (variant == "RAIDER")
+	var res_path: String = (
+		"res://assets/models/missile_raider.glb" if is_raider
+		else (
+			"res://assets/models/missile_republic_cm.glb" if is_cm
+			else "res://assets/models/missile_republic_strike.glb"
+		)
+	)
+	var target_len: float = 1.95 if is_cm else 2.65
+	var plume_len: float = 2.6 if is_cm else 4.0
+	var plume_rad: float = 0.14 if is_cm else 0.19
+
+	var template: Node3D = _missile_glb_cache.get(res_path, null)
+	if template == null or not is_instance_valid(template):
+		var loaded: Node = null
+		if ResourceLoader.exists(res_path):
+			var scene_res: Resource = ResourceLoader.load(res_path)
+			if scene_res != null and scene_res is PackedScene:
+				loaded = (scene_res as PackedScene).instantiate()
+		if loaded == null:
+			var abs_path: String = ProjectSettings.globalize_path(res_path)
+			if not FileAccess.file_exists(abs_path):
+				return null
+			var gltf_doc: GLTFDocument = GLTFDocument.new()
+			var gltf_state: GLTFState = GLTFState.new()
+			if gltf_doc.append_from_file(abs_path, gltf_state) != OK:
+				return null
+			loaded = gltf_doc.generate_scene(gltf_state)
+		if loaded == null or not (loaded is Node3D):
+			return null
+		template = loaded as Node3D
+		var aabb: AABB = _compute_combined_aabb(template)
+		var max_axis: float = maxf(aabb.size.x, maxf(aabb.size.y, aabb.size.z))
+		if max_axis > 1.0e-4:
+			var sf: float = target_len / max_axis
+			template.scale = Vector3(sf, sf, sf)
+			# Meshy missiles align nose at -X; rotate 180 deg so nose points +X and thruster bell sits at -X
+			template.rotation_degrees = Vector3(0.0, 180.0, 0.0)
+			var rot_center: Vector3 = Basis(Vector3.UP, PI) * (aabb.get_center() * sf)
+			template.position = -rot_center
+		_missile_glb_cache[res_path] = template
+
+	var root: Node3D = Node3D.new()
+	var model_copy: Node3D = template.duplicate() as Node3D
+	root.add_child(model_copy)
+
+	var exhaust_core: Color = (
+		Color(1.0, 0.94, 0.72, 1.0) if is_raider
+		else (Color(1.0, 0.98, 0.82, 1.0) if is_cm else Color(0.90, 0.98, 1.0, 1.0))
+	)
+	var exhaust_outer: Color = (
+		Color(1.0, 0.30, 0.10, 0.96) if is_raider
+		else (Color(1.0, 0.68, 0.16, 0.95) if is_cm else Color(0.18, 0.78, 1.0, 0.95))
+	)
+	var exhaust_mat: ShaderMaterial = _make_exhaust_shader_mat(exhaust_core, exhaust_outer)
+	exhaust_mat.set_shader_parameter("burn_intensity", 2.3)
+
+	_add_plume_only(
+		root,
+		Vector3(-target_len * 0.48, 0.0, 0.0),
+		plume_rad,
+		plume_len,
+		exhaust_mat
+	)
+	return root
+
+
+static func build_shattered_glb_wreckage(
+	source_ship: Node3D,
+	piece_count: int = 12,
+	rng: RandomNumberGenerator = null
+) -> Array[Dictionary]:
+	# Shatters the actual high-poly 2K PBR GLB hull mesh into jagged Voronoi wreckage pieces
+	# sharing the original vertex/UV buffers and PBR texture for full detail with zero stutter.
+	var results: Array[Dictionary] = []
+	if source_ship == null or not is_instance_valid(source_ship):
+		return results
+	if rng == null:
+		rng = RandomNumberGenerator.new()
+		rng.seed = 4242
+
+	var meshes: Array[MeshInstance3D] = []
+	_collect_glb_meshes(source_ship, meshes)
+	if meshes.is_empty():
+		return results
+
+	# Pick the main hull mesh (largest vertex count)
+	var hull_mi: MeshInstance3D = meshes[0]
+	var best_vcount: int = 0
+	for mi in meshes:
+		if mi.mesh != null and mi.mesh.get_surface_count() > 0:
+			var va: PackedVector3Array = mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+			if va.size() > best_vcount:
+				best_vcount = va.size()
+				hull_mi = mi
+	if hull_mi.mesh == null or hull_mi.mesh.get_surface_count() == 0:
+		return results
+
+	var surf_arrays: Array = hull_mi.mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = surf_arrays[Mesh.ARRAY_VERTEX]
+	if verts.is_empty():
+		return results
+	var indices: PackedInt32Array = surf_arrays[Mesh.ARRAY_INDEX]
+	var has_indices: bool = not indices.is_empty()
+	var tri_count: int = indices.size() / 3 if has_indices else verts.size() / 3
+	if tri_count < 12:
+		return results
+
+	var mesh_aabb: AABB = hull_mi.get_aabb()
+	var seeds: Array[Vector3] = []
+	for _s in range(piece_count):
+		seeds.append(Vector3(
+			rng.randf_range(mesh_aabb.position.x, mesh_aabb.end.x),
+			rng.randf_range(mesh_aabb.position.y, mesh_aabb.end.y),
+			rng.randf_range(mesh_aabb.position.z, mesh_aabb.end.z)
+		))
+
+	var buckets: Array[PackedInt32Array] = []
+	var centroid_sums: Array[Vector3] = []
+	var centroid_counts: Array[int] = []
+	for _b in range(piece_count):
+		buckets.append(PackedInt32Array())
+		centroid_sums.append(Vector3.ZERO)
+		centroid_counts.append(0)
+
+	for t in range(tri_count):
+		var i0: int = indices[t * 3] if has_indices else (t * 3)
+		var i1: int = indices[t * 3 + 1] if has_indices else (t * 3 + 1)
+		var i2: int = indices[t * 3 + 2] if has_indices else (t * 3 + 2)
+		var c: Vector3 = (verts[i0] + verts[i1] + verts[i2]) * 0.333333
+		var best_idx: int = 0
+		var best_d2: float = c.distance_squared_to(seeds[0])
+		for s_idx in range(1, piece_count):
+			var d2: float = c.distance_squared_to(seeds[s_idx])
+			if d2 < best_d2:
+				best_d2 = d2
+				best_idx = s_idx
+		var b: PackedInt32Array = buckets[best_idx]
+		b.append(i0)
+		b.append(i1)
+		b.append(i2)
+		buckets[best_idx] = b
+		centroid_sums[best_idx] += c
+		centroid_counts[best_idx] += 1
+
+	# Scorched 2-sided clone of the ship's real 2K PBR material so hollow torn hull interiors render cleanly
+	var base_mat: Material = hull_mi.get_active_material(0)
+	var scorched_mat: Material = null
+	if base_mat != null:
+		scorched_mat = base_mat.duplicate()
+		if scorched_mat is StandardMaterial3D:
+			var sm: StandardMaterial3D = scorched_mat as StandardMaterial3D
+			sm.cull_mode = BaseMaterial3D.CULL_DISABLED
+			sm.albedo_color = sm.albedo_color.darkened(0.28)
+			sm.roughness = minf(1.0, sm.roughness + 0.18)
+
+	var ember_mat: StandardMaterial3D = _make_emissive_mat(Color(1.0, 0.38, 0.08), 3.6)
+	var mesh_world_xf: Transform3D = hull_mi.global_transform
+	var ship_center: Vector3 = source_ship.global_position
+
+	for b_idx in range(piece_count):
+		var idx_arr: PackedInt32Array = buckets[b_idx]
+		if idx_arr.size() < 9 or centroid_counts[b_idx] <= 0:
+			continue
+		var local_centroid: Vector3 = centroid_sums[b_idx] / float(centroid_counts[b_idx])
+		var world_centroid: Vector3 = mesh_world_xf * local_centroid
+
+		var chunk_arrays: Array = surf_arrays.duplicate()
+		chunk_arrays[Mesh.ARRAY_INDEX] = idx_arr
+		var chunk_mesh: ArrayMesh = ArrayMesh.new()
+		chunk_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, chunk_arrays)
+		if scorched_mat != null:
+			chunk_mesh.surface_set_material(0, scorched_mat)
+
+		var pivot: Node3D = Node3D.new()
+		pivot.position = world_centroid
+
+		var mi_chunk: MeshInstance3D = MeshInstance3D.new()
+		mi_chunk.mesh = chunk_mesh
+		# Keep exact world orientation & scale of the original GLB hull while pivoting around fragment centroid
+		mi_chunk.transform = Transform3D(mesh_world_xf.basis, mesh_world_xf.origin - world_centroid)
+		pivot.add_child(mi_chunk)
+
+		# Small glowing molten breach ember nestled inside the torn hull section
+		if b_idx % 2 == 0:
+			var ember: MeshInstance3D = MeshInstance3D.new()
+			var es: SphereMesh = SphereMesh.new()
+			es.radius = rng.randf_range(0.14, 0.30)
+			es.height = es.radius * 2.0
+			es.material = ember_mat
+			ember.mesh = es
+			pivot.add_child(ember)
+
+		var out_dir: Vector3 = world_centroid - ship_center
+		if out_dir.length_squared() < 0.01:
+			out_dir = Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0))
+		out_dir = out_dir.normalized()
+
+		results.append({
+			"node": pivot,
+			"vel": out_dir * rng.randf_range(1.4, 4.6),
+			"rot_vel": Vector3(
+				rng.randf_range(-0.9, 0.9),
+				rng.randf_range(-0.9, 0.9),
+				rng.randf_range(-0.9, 0.9)
+			)
+		})
+
+	return results
+
+
+static func _collect_glb_meshes(node: Node, out: Array[MeshInstance3D]) -> void:
+	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+		var mi: MeshInstance3D = node as MeshInstance3D
+		# Ignore small muzzle flash spheres or procedural exhaust cones
+		if mi.name != "MuzzleFlash" and not (mi.mesh is CylinderMesh) and not (mi.mesh is SphereMesh) and not (mi.mesh is QuadMesh):
+			out.append(mi)
+	for child in node.get_children():
+		_collect_glb_meshes(child, out)
+
+
+static func _keep_largest_mesh_island(model_root: Node3D) -> void:
+	# Strips secondary disconnected ship meshes baked into a multi-ship concept GLB (e.g. raider_cruiser.glb)
+	var meshes: Array[MeshInstance3D] = []
+	_collect_glb_meshes(model_root, meshes)
+	for mi in meshes:
+		if mi.mesh == null or mi.mesh.get_surface_count() == 0:
+			continue
+		var arr: Array = mi.mesh.surface_get_arrays(0)
+		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var indices: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		if verts.is_empty() or indices.size() < 9:
+			continue
+		var pos_to_rep: Dictionary = {}
+		var parent: PackedInt32Array = PackedInt32Array()
+		parent.resize(verts.size())
+		for i in range(verts.size()):
+			var v: Vector3 = verts[i]
+			var key: Vector3i = Vector3i(roundi(v.x * 500.0), roundi(v.y * 500.0), roundi(v.z * 500.0))
+			if pos_to_rep.has(key):
+				parent[i] = pos_to_rep[key]
+			else:
+				pos_to_rep[key] = i
+				parent[i] = i
+		for t in range(0, indices.size(), 3):
+			_uf_union(parent, indices[t], indices[t + 1])
+			_uf_union(parent, indices[t + 1], indices[t + 2])
+		var comp_counts: Dictionary = {}
+		var best_root: int = -1
+		var best_count: int = -1
+		for t in range(0, indices.size(), 3):
+			var r: int = _uf_find(parent, indices[t])
+			var c: int = comp_counts.get(r, 0) + 1
+			comp_counts[r] = c
+			if c > best_count:
+				best_count = c
+				best_root = r
+		if comp_counts.size() <= 1:
+			continue
+		var filtered_idx: PackedInt32Array = PackedInt32Array()
+		for t in range(0, indices.size(), 3):
+			if _uf_find(parent, indices[t]) == best_root:
+				filtered_idx.append(indices[t])
+				filtered_idx.append(indices[t + 1])
+				filtered_idx.append(indices[t + 2])
+		var new_arr: Array = arr.duplicate()
+		new_arr[Mesh.ARRAY_INDEX] = filtered_idx
+		var mat: Material = mi.get_active_material(0)
+		var clean_mesh: ArrayMesh = ArrayMesh.new()
+		clean_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, new_arr)
+		if mat != null:
+			clean_mesh.surface_set_material(0, mat)
+		mi.mesh = clean_mesh
+
+
+static func _uf_find(p: PackedInt32Array, x: int) -> int:
+	while p[x] != x:
+		p[x] = p[p[x]]
+		x = p[x]
+	return x
+
+
+static func _uf_union(p: PackedInt32Array, a: int, b: int) -> void:
+	var ra: int = _uf_find(p, a)
+	var rb: int = _uf_find(p, b)
+	if ra != rb:
+		p[rb] = ra
+
+
+static func build_marine_boarding_shuttle() -> Dictionary:
+	# Republic Navy Marine Boarding Pinnace ("RANS Talon-1") — auto-loads Meshy GLB once generated
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/marine_shuttle.glb",
+		3.6,
+		Color(0.88, 0.98, 1.0, 1.0),
+		Color(0.22, 0.84, 1.0, 0.92),
+		Color(0.45, 0.95, 1.0),
+		false
+	)
+	if not glb_result.is_empty():
+		return glb_result
+
+	var root: Node3D = Node3D.new()
+	var hull_mat: StandardMaterial3D = _make_metal_mat(Color(0.25, 0.30, 0.38), 0.65, 0.32)
+	var white_mat: StandardMaterial3D = _make_metal_mat(Color(0.72, 0.78, 0.85), 0.55, 0.30)
+	var dark_mat: StandardMaterial3D = _make_metal_mat(Color(0.10, 0.13, 0.18), 0.55, 0.45)
+	var glow_mat: StandardMaterial3D = _make_emissive_mat(Color(0.28, 0.92, 1.0), 3.4)
+
+	# Armored faceted marine troop bay & cockpit prow (+X forward)
+	_add_box(root, Vector3(2.5, 0.85, 1.35), Vector3(-0.1, 0.0, 0.0), hull_mat)
+	_add_box(root, Vector3(1.5, 0.52, 1.15), Vector3(0.45, 0.28, 0.0), white_mat)
+	_add_box(root, Vector3(0.42, 0.16, 0.78), Vector3(1.05, 0.34, 0.0), glow_mat)
+
+	# Prominent forward circular magnetic breaching / docking airlock collar
+	var collar: MeshInstance3D = MeshInstance3D.new()
+	var cm: CylinderMesh = CylinderMesh.new()
+	cm.top_radius = 0.42
+	cm.bottom_radius = 0.48
+	cm.height = 0.45
+	cm.radial_segments = 16
+	cm.material = dark_mat
+	collar.mesh = cm
+	collar.rotation_degrees = Vector3(0.0, 0.0, -90.0)
+	collar.position = Vector3(1.38, -0.04, 0.0)
+	root.add_child(collar)
+
+	var lock_ring: MeshInstance3D = MeshInstance3D.new()
+	var lm: TorusMesh = TorusMesh.new()
+	lm.inner_radius = 0.32
+	lm.outer_radius = 0.42
+	lm.material = glow_mat
+	lock_ring.mesh = lm
+	lock_ring.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+	lock_ring.position = Vector3(1.62, -0.04, 0.0)
+	root.add_child(lock_ring)
+
+	# Downward-canted armored twin thruster nacelles + cyan plasma plumes
+	var plumes: Array[Node3D] = []
+	var exhaust_mat: ShaderMaterial = _make_exhaust_shader_mat(
+		Color(0.88, 0.98, 1.0, 1.0),
+		Color(0.22, 0.84, 1.0, 0.92)
+	)
+	for z_sign in [-1.0, 1.0]:
+		var pod: MeshInstance3D = _add_box(root, Vector3(1.45, 0.44, 0.52), Vector3(-0.55, -0.18, z_sign * 0.95), white_mat)
+		pod.rotation_degrees = Vector3(z_sign * 14.0, 0.0, 0.0)
+		plumes.append(_add_plume_only(root, Vector3(-1.32, -0.22, z_sign * 0.95), 0.16, 1.8, exhaust_mat))
+
+	return {
+		"root": root,
+		"plumes": plumes,
+		"exhaust_mat": exhaust_mat,
+		"pd_turrets": []
+	}

@@ -1,0 +1,313 @@
+# Aegis of the Starlight - Roadmap Progress
+
+## Status
+
+Working roadmap notes based on [GDD_Aegis_of_the_Starlight.md](GDD_Aegis_of_the_Starlight.md). This is a planning aid, not a locked schedule or final scope.
+
+## Implementation checkpoint
+
+- Added a minimal Godot project with double-precision 2D math helpers using `PackedFloat64Array`.
+- Added headless tests for Newtonian movement, time-step subdivision, light delay and coordinate precision, delayed-track prediction, missile lead solutions, bounded proportional navigation, and EW hit-probability effects.
+- Added a fixed-step simulation manager and bounded per-entity snapshot history with interpolation.
+- Added a Mission 01 timing integration test for pre-mission history, delayed contacts, the friendly attack window, and the incoming salvo.
+- Added a runnable 2D debug scene with historical Ghosts, predicted contacts and uncertainty rings, missile lead tracks, simulation status, and time controls.
+- Added modular Godot `Resource` data classes (`ShipData`, `MissileData`, `MissionData`) and generalized Mission 01 bridge state from single missiles to multi-missile salvos (default 4 incoming cruiser missiles, 4 *Spitfire* counter-missiles, 2 *Gallant* strike missiles; validated up to 120 simultaneous guided missiles).
+- Upgraded the bridge UI to `1920×1080` (`1.25x` canvas_items scale), refactored into a station-driven command console (`ASTROGATOR`, `TACTICAL`, `EW`, `FLAG COMMS`, `ENGINEERING`) with live status badges, collision-avoiding holotank labels with leader lines, directional missile chevrons with flight paths, unified `TG 14.2 [PD SCREEN]` indicator, and interactive hover tooltip cards.
+- Added staged Mission 01 enemy AI waves (`WAVE_1`, conditional `FLANK` destroyer salvo prevented if forward wing is defeated before `T+20:00`, and `WAVE_2` at `T+24:00`), finite salvo magazines with `02:00` reload timers and live Tactical tube readouts, spoiler-free diplomatic briefing & after-action debriefing/replay overlays, Astrogator curve-following cruiser intercepts (`DIRECT`, `BROADSIDE`, `STAND-OFF`) with distinct velocity/thrust vectors and live ETAs, always-available `HYPER OUT` escape (contested normal time vs. `60x` auto-warp clear escape), *RANS Warspite* broadside salvos & close-range lasers (`<= 1.5 lm`), enemy cruiser outcomes (`DESTROYED`, `SURRENDERED`, `HYPERED_OUT`), and the **Plot Orbit: Caledon Prime** diplomatic delivery victory objective (`180x` auto-warp), and promoted `scenes/bridge_ui_mockup.tscn` to the default playable main scene in `project.godot`.
+- Added enemy commander morale personalities (`CAUTIOUS`, `BALANCED`, `FANATICAL` with seeded threshold variance revealed at debriefing), Flag Comms light-speed contact hailing (personality taunts or radio silence), and a standalone **3D Optical / Drone Action Window** (`scripts/cinematic_action_window.gd`, native second-monitor `Window` toggled via `3D CAM: ON/OFF`) with an automatic cinematic director covering Task Force cruise, escort screen maneuvering, engine ignition, missile launches, mid-space counter-missile intercepts, strike impacts, and PD laser defense.
+- Validation: the tactical math, Mission 01 timing, and bridge command-state tests pass in Godot 4.8 headless; the bridge scene (with the 3D action window wired) starts headlessly without errors. The math constants and models are still prototype assumptions, not final balance.
+
+## Current assessment
+
+Phases 0, 1, 2, and 3 (the **Mission 01 Combat Vertical Slice**) are complete. The game is now playable from briefing through multi-wave combat and after-action debriefing/replay, with all core tactical layers represented and verified in Godot 4.8 headless tests.
+
+Next up is **Phase 4 (Expand fleet and campaign systems)** — or polishing/playtesting Mission 01 balance and Engineering station actions before expanding into additional ship classes and missions.
+
+## Mission 01: "Diplomatic Immunity"
+
+- **Location:** Caledon System, Allied Independent Republic.
+- **Objective:** Escort the diplomatic envoy aboard *RANS Warspite* to orbit above Caledon Prime and defeat a surprise ambush.
+- **Starting state:** Cruise Condition; the mission teaches Battle Stations, sidewall orientation, and emergency maneuvering.
+- **Friendly force:** Task Group 14.2 - the light cruiser *RANS Warspite* (Vanguard class), escorted by destroyers *RANS Spitfire* (counter-missile screen) and *RANS Gallant* (active sensor support).
+- **Enemy force:** An unidentified raiding squadron of two light cruisers (CL) and four destroyers, using long-range salvos and flanking wings.
+- **Approach:** At elevated time compression, EW detects anomalous gravity-wedge activity near an outer gas giant, first appearing as uncertain Ghost tracks.
+- **Ambush:** Two enemy destroyers reveal themselves ahead while the enemy cruisers launch from the flank. The player raises the alert, plots an evasive burn, and assigns the destroyers to screen the flagship.
+- **Counterplay:** Use the faster friendly destroyers to engage one enemy destroyer wing before the cruiser missile salvo arrives, splitting the ambush into more manageable local fights.
+
+### Scope note
+
+This is a strong campaign-opening mission, but the full 3-friendly-versus-6-enemy engagement is larger than the first simulation prototype needs to prove. Prototype its essential decisions first: a delayed/uncertain contact, an alert transition, a defensive order, and one timed missile-interception opportunity. The production mission can then scale up to the full force and staged phases after those mechanics work.
+
+## Provisional ambush timeline
+
+The following is a first-pass timing scaffold, not a balance commitment or final physics model. Times are simulation time; time compression changes wall-clock duration, not event ordering.
+
+| Simulation time | Event | Provisional assumptions |
+| :--- | :--- | :--- |
+| T+0 | Mission begins in Cruise Condition. Passive sensors report anomalous, flickering Ghost tracks. | The reported observation is about 6 minutes old. The enemy cruisers are estimated about 8 light-minutes away; track uncertainty is visibly high. |
+| T+0 to T+6 min | Player can investigate, change alert state, and choose whether to use the active sensor pod. | Use this quiet interval to learn the bridge and sensor display. Do not require a specific sensor choice to survive. |
+| T+6 min | Two enemy destroyers reveal ahead at about 2 light-minutes. The enemy cruisers launch a first salvo from about 8 light-minutes. | Reveal and launch are separate events in the simulation, even if they happen close together. |
+| T+8 min | The destroyer reveal is observed by the task force. | Approximately 2 minutes of one-way light delay from the forward wing. Player orders can now respond to the reveal. |
+| T+14 min | The cruiser launch is observed; the incoming salvo is confirmed. | Approximately 8 minutes of one-way light delay from the cruisers. This is the intended auto-pause/tutorial cue. |
+| T+26 min | The first salvo reaches the task force unless intercepted or otherwise defeated. | A provisional 20-minute missile flight from 8 light-minutes implies an average closing speed of 0.4c. This is only a timing placeholder pending the missile model. |
+| By T+24 min | Friendly destroyers should have a chance to disrupt or defeat one enemy destroyer wing. | From the observed reveal at T+8, this allows 16 minutes for orders, maneuver, and engagement, while the first salvo remains a separate defensive problem. |
+
+### Timing check
+
+- Salvo warning arrives at T+14 and impact is at T+26: **12 minutes of response time** after the launch is observed.
+- Destroyer reveal is observed at T+8 and the target window is T+24: **16 minutes to act** before the intended wing outcome.
+- At 10x compression, those windows are about 72 and 96 seconds of real time respectively. A confirmed-salvo auto-pause is advisable for the tutorial.
+
+### Movement and engagement consistency
+
+The proposed 2-light-minute destroyer separation creates a 2-minute sensor delay, but it does not by itself make a physical ship-to-ship intercept achievable in the 16-minute window. From zero relative velocity, covering 2 light-minutes in 16 minutes requires an average closing speed of 0.125c; constant acceleration from rest would require roughly 8,000g. The ships could already have substantial relative velocity, but the GDD does not define it yet.
+
+For the first prototype, keep the 2-light-minute reveal distance and interpret the friendly destroyers' initial response as a **missile engagement against the predicted destroyer-wing track**, rather than assuming they physically reach it. At a provisional 0.4c missile closing speed, that shot takes about 5 minutes over 2 light-minutes. Allowing 1 minute for the weapons officer to resolve and transmit the order puts the shot's arrival around T+14, well before the first enemy salvo's T+26 impact. This demonstrates sensor-lag prediction and timely engagement without requiring unsupported ship acceleration values.
+
+This is a timing check, not a claim that one shot automatically destroys the wing. Target motion, solution uncertainty, EW, and hit probability still need rules. If direct maneuver interception is essential to the mission beat, first define initial velocities and acceleration limits, then re-check the geometry.
+
+The timeline remains provisional and depends on sensor detection rules, order execution time, and the final missile trajectory model. The integration harness should test these dependencies rather than treating 0.4c as a settled missile speed.
+
+## Completed milestone: time-stepped simulation harness
+
+The math helpers are now exercised together without rendering:
+
+- The simulation manager advances entity state in fixed 0.5-second simulation steps; presentation time compression feeds an accumulator rather than changing the math.
+- Each entity has a bounded snapshot ring buffer with interpolated historical position, velocity, and acceleration.
+- The Mission 01 integration test seeds eight minutes of pre-mission history and checks the 6-minute-old anomaly report, 2-minute destroyer reveal delay, 8-minute cruiser launch delay, friendly attack arrival, and incoming salvo time-to-impact.
+- Ship movement, missile attack timing, and hit outcomes remain distinct; the missile counterattack is not a physical ship intercept or guaranteed kill.
+
+**Result:** Deterministic headless scenario tests pass at 1x and 10x presentation compression.
+
+## Completed milestone: 2D debug view
+
+- Added `scenes/math_sandbox.tscn` as the project's runnable scene and `scripts/math_sandbox.gd` as its debug renderer.
+- Display the friendly group, historical contacts, extrapolated positions and uncertainty, range rings, missile lead paths, mission time, and next event.
+- Space pauses; `1`, `4`, and `0` select 1x, 4x, and 10x simulation speed.
+- World state remains in double-precision arrays; conversion to canvas coordinates happens only while drawing.
+- Missile tracks visualize constant-speed lead solutions; missile guidance, hits, and damage are not yet simulated.
+
+**Result:** Godot 4.8 loads the debug scene headlessly without errors; both math and Mission 01 timing test suites pass.
+
+## Completed milestone: bridge UI and first command loop
+
+- The bridge layout was reviewed and accepted as easy to use; the math sandbox remains the default project scene.
+- The mockup now uses Mission 01 simulation state for its clock, delayed contact reports, holotank, alert state, pause, and time compression.
+- The Ghost is available at T+0, the destroyer report at T+8 minutes, and the cruiser launch report at T+14 minutes.
+- The escort-screen order requires Battle Stations, resolves after 60 simulated seconds, and then moves both escorts toward formation slots using bounded acceleration. The acceleration cap (5,000 m/s²), speed cap (0.01c), response time, and slot positions are provisional tuning assumptions.
+- Escort positions are drawn on the holotank; the status changes from maneuvering to formation established when both ships are within the position and relative-speed tolerances.
+- The escort-screen order currently changes formation only; it has no direct defensive or combat effect.
+- Active sensor requests and bridge-station actions remain placeholders.
+
+**Result:** The first bridge order now produces deterministic, visible movement at 1x and 10x. The command-state tests cover delivery delay, movement, and formation arrival.
+
+## Completed milestone: probabilistic single-missile interception
+
+- One enemy missile launches at T+6 from a provisional 8-light-minute range at 0.4c; absent an interception, it reaches the task group at T+26.
+- Its launch report appears at T+14. The player must raise Battle Stations and issue a counter-missile order; after a 60-second transmission delay, *Spitfire* fires one counter-missile at a provisional 0.4c.
+- Both missile paths use constant-velocity simulation and the existing intercept solver. A reachable solution is not a guaranteed kill: hit chance is the provisional 0.8 weapon baseline multiplied by `8 / (8 + 2 + 1 + 1)` for sensor, jammer, decoy, and background-noise strengths (about 53%).
+- A mission-seeded random roll resolves the shot at its intercept time, making each mission replay and its 1x/10x time-compression tests reproducible. A miss leaves the incoming missile on course to impact at T+26.
+- Missile tracks, provisional hit chance, intercept/miss result, and the explicit "damage not modeled" status are shown in the bridge UI. Guided flight, changing EW conditions, damage, and multiple missiles are not yet modeled.
+
+**Result:** Tests cover report gating, Battle Stations, duplicate orders, transmission/intercept timing, EW-adjusted probability, both seeded outcomes, unopposed impact, and time-compression invariance.
+
+## Completed milestone: interactive EW and active sensors
+
+- Replaced the fixed EW constants in `scripts/mission_01_bridge_state.gd` with mutable scenario state (`sensor_strength`, `enemy_jammer_strength`, `enemy_decoy_strength`, `background_noise`) and explicit emission/counter-EW flags.
+- Added a toggleable **Active / Passive Sensor Mode** order (available even in Cruise Condition, with a 60-second order resolution delay). Active mode boosts friendly sensor strength (`8 -> 16`, tightening contact uncertainty by 50% without altering historical Ghost positions and raising pre-fire counter-missile hit chance from ~53% to 64%), while flagging task-group emissions as exposed.
+- After a 2-minute light-speed delay from first active emission, enemy counter-EW activates (`+4` jamming), degrading track quality and making returning to passive sensors while exposed worse (~40%) than remaining stealthy (~53%).
+- Replaced the placeholder active-scan button in `scripts/bridge_ui_mockup.gd` with live sensor-mode controls, emission/counter-EW status indicators, and a pre-fire `S / J / D / N -> Q / CM%` EW breakdown.
+
+**Result:** All three headless test suites pass in Godot 4.8, covering active/passive order delay, unchanged historical Ghost positions, tightened uncertainty, light-delayed enemy counter-EW, monotonic degradation under higher jamming/decoy strength, pre-fire UI probability display, and 1x/10x time-compression invariance.
+
+## Completed milestone: layered defense, damage model, and auto-pause
+
+- Replaced the `"DAMAGE NOT MODELED"` placeholder in `scripts/mission_01_bridge_state.gd` with layered impact resolution at T+26:00:
+  - **Point Defense (PD):** 25% base intercept chance from *Warspite*, boosted to **60%** (`+35%`) when *Spitfire* and *Gallant* have established the escort screen formation.
+  - **Directional Sidewalls & Throats:** *Warspite* begins bow-on (`FORE` unshielded throat exposed) and can execute a Battle Stations **Present Port / Starboard Sidewall** roll order (60-second transmission delay). Intact sidewalls (`100` HP each) absorb the provisional `65` warhead damage cleanly; unshielded `FORE`/`AFT` throat hits apply damage directly to Hull HP (`100` max), with `0` hull triggering Mission Defeat.
+- Added a toggleable **Auto-Pause on Salvo Warning** (`T+14:00`), enabled by default so players running at 10x compression automatically pause when the cruiser launch report arrives.
+- Updated `scripts/bridge_ui_mockup.gd` with an `AUTO: ON/OFF` header toggle, live Hull/Sidewall/Aspect/PD telemetry, a Port/Starboard sidewall presentation button, a holotank aspect/shield arc indicator on *TG 14.2*, and clear Mission 01 salvo outcome reporting.
+
+**Result:** All three headless test suites pass in Godot 4.8, covering T+14:00 auto-pause, Battle Stations gating and 60s delay for sidewall rolls, sidewall absorption vs. unshielded throat damage, lethal hull defeat, escort screen PD bonus, seeded PD intercept vs. impact outcomes, and 1x/10x time-compression invariance.
+
+## Completed milestone: guided flight and destroyer wing counterplay
+
+- Wired `TacticalMath.proportional_navigation_acceleration` (`N = 3`, bounded lateral acceleration) into `_before_simulation_step()` in `scripts/mission_01_bridge_state.gd` for both in-flight counter-missiles and offensive missiles.
+- Added the Mission 01 offensive counterplay beat: once the forward destroyer wing report arrives at `T+08:00` and Battle Stations is raised, the player can order *RANS Gallant* to launch a `0.4c` guided strike (`fire_offensive_salvo()`, 60-second order delay) aimed via delayed-track extrapolation.
+- The strike arrives well before the `T+24:00` window closes (~5-minute flight over 2 light-minutes). Defeating the forward destroyer wing reduces enemy jamming (`-1.0`), directly improving counter-missile hit probability against the incoming `T+26:00` cruiser salvo.
+- Updated `scripts/bridge_ui_mockup.gd` with an **ENGAGE DESTROYER WING** control, live pre-fire hit probability and ETA readout, an `OFFENSIVE` holotank track, and defeated-contact rendering.
+
+**Result:** All three headless test suites pass in Godot 4.8, covering T+08:00 / Battle Stations gating, 60s transmission delay, bounded PN guidance, pre-T+24:00 arrival, seeded hit/miss outcomes, jamming reduction on destroyer defeat, and 1x/10x time-compression invariance.
+
+## Completed milestone: data-driven resources, multi-missile salvos, and station-driven bridge UI
+
+- Extracted ship, missile, and mission configuration into modular Godot `Resource` scripts in `scripts/resources/`:
+  - `ship_data.gd` (`ShipData`), `missile_data.gd` (`MissileData`), and `mission_data.gd` (`MissionData` with `create_mission_01_default()`).
+- Refactored `scripts/mission_01_bridge_state.gd` to initialize from `MissionData` and simulate multi-missile salvo arrays (`_enemy_missiles`, `_counter_missiles`, `_offensive_missiles`) with per-missile PN guidance, intercept/PD/impact accounting, and aggregated `get_salvo_summary()` telemetry.
+- Tuned escort-screen offsets (`0.015 lm × ±0.02 lm`) and acceleration so reactive escort screen orders issued at `T+14:00` establish formation before `T+26:00`.
+- Upgraded `scripts/bridge_ui_mockup.gd` to a station-driven command console (`ASTROGATOR`, `TACTICAL`, `EW`, `FLAG COMMS`, `ENGINEERING`) with live station badges, smart non-overlapping holotank labels with leader lines, directional missile chevrons with flight paths, grouped salvo labels (`INBOUND MSL ×4`, `COUNTER MSL ×4`, `STRIKE MSL ×2`), and interactive hover tooltip cards (plus `1920×1080` at `1.25x` UI scale in `project.godot`).
+
+**Result:** All three headless test suites pass in Godot 4.8, including a 120-missile salvo scale test (60 incoming + 60 counter-missiles) and reactive `T+14:00` escort screen validation; `scenes/bridge_ui_mockup.tscn` boots cleanly headlessly.
+
+## Completed milestone: Mission 01 vertical slice (staged AI, magazines, briefing & debriefing)
+
+- Added staged Mission 01 enemy AI state machine (`APPROACH → AMBUSH_WAVE_1 → WAVE_2_COMMITTED → FLANK_STRIKE → RETREATING`) in `scripts/mission_01_bridge_state.gd` driven by `MissionData`:
+  - **Wave 1** (4 cruiser missiles, launched `T+06:00`, reported `T+14:00` with auto-pause, impact `T+26:00`).
+  - **Conditional Flanking Salvo** (2 forward destroyer missiles, launched `T+20:00`, reported `T+22:00` with auto-pause, impact `T+25:00`) — **prevented** if the player defeats the forward destroyer wing beforehand.
+  - **Wave 2** (4 cruiser missiles, launched `T+16:00`, reported `T+24:00` with auto-pause, impact `T+36:00`), with light-speed report gating so counter-missiles never target unreported waves.
+- Added finite salvo magazines (`2` Counter-Missile salvos on *Spitfire*, `2` Strike salvos on *Gallant*) with a `02:00` tube reload timer and live `MAG X/Y` / reload readouts in the Tactical station.
+- Added a **Tactical Briefing** overlay on launch (pauses until `BEGIN MISSION`) and an **After-Action Debriefing** overlay on victory/defeat with full hull/sidewall, destroyer-wing, salvo, and magazine breakdowns, plus **Inspect Holotank** and **Replay Mission** controls.
+- Promoted `scenes/bridge_ui_mockup.tscn` to `run/main_scene` (`Aegis of the Starlight`) in `project.godot`.
+
+**Result:** All three headless test suites pass in Godot 4.8, covering staged wave auto-pauses, flanking salvo launch vs. prevention, magazine expenditure and reload cooldowns, Wave 2 counter-salvo engagement, and debriefing totals; `scenes/bridge_ui_mockup.tscn` boots cleanly headlessly.
+
+## Immediate next step: Phase 4 planning & Engineering / playtest polish
+
+- Playtest the complete Mission 01 vertical slice in Godot and tune warhead damage, EW values, reload timers, and wave timing based on feel.
+- Wire up **Engineering** station actions (damage control / sidewall recharge or reactor overdrive) so all 5 bridge stations have active decisions.
+- Begin **Phase 4**: additional ship classes, division formations, and Mission 02 / between-mission campaign loop.
+
+## Core simulation math: sandbox v0 proposal
+
+These are deliberately simple starting rules for a 2D prototype. They are not final balance values. Use simulation seconds and meters internally, with double-precision state as intended by the GDD. Keep time compression outside the equations: it changes how quickly simulation steps are requested, not the simulated result.
+
+### Newtonian movement
+
+For constant acceleration during a simulation step `dt`:
+
+```text
+p_next = p + v * dt + 0.5 * a * dt^2
+v_next = v + a * dt
+```
+
+Clamp commanded acceleration to the ship's `a_max`. This gives an explicit flip-and-burn maneuver: rotate the thrust vector against the velocity vector to reduce speed; the ship does not stop or turn instantaneously.
+
+### Light-delay tracks
+
+For sensor-to-target distance `d` and light speed `c = 299,792,458 m/s`:
+
+```text
+delay = d / c
+observed_state = target_snapshot(current_sim_time - delay)
+predicted_position = observed_position + observed_velocity * delay
+                     + 0.5 * estimated_acceleration * delay^2
+uncertainty_radius = base_uncertainty + velocity_error * delay
+                     + 0.5 * acceleration_error * delay^2
+```
+
+The holotank can render the historical observation as the Ghost and the extrapolated estimate with its uncertainty radius. EW can reduce track quality and widen uncertainty; it should not silently rewrite the historical observation.
+
+### Missile intercept
+
+For a first-pass lead solution, treat the missile as having constant effective speed `s` relative to its launch platform and the target as having constant velocity during the prediction. Let `r = target_position - missile_position` and `u = target_velocity - inherited_missile_velocity`. Solve for the smallest positive `t`:
+
+```text
+(dot(u, u) - s^2) * t^2 + 2 * dot(r, u) * t + dot(r, r) = 0
+aim_point = target_position + target_velocity * t
+```
+
+No positive real solution means there is no intercept at that speed under the current constant-velocity assumptions; handle the near-linear case when the quadratic coefficient is approximately zero. The lead point initializes the shot. Later target updates are handled by guidance, not by teleporting the missile's aimpoint. For the timing example only, `s = 0.4c` gives a nominal 20-minute flight over 8 light-minutes and 5 minutes over 2 light-minutes. It remains a placeholder, not a chosen weapon statistic.
+
+Use the lead point to initialize the shot, then use a bounded proportional-navigation command in flight. With `r = target_position - missile_position`, `v_rel = target_velocity - missile_velocity`, closing speed `V_c = max(0, -dot(r, v_rel) / |r|)`, and line-of-sight rate `los_rate = cross_2d(r, v_rel) / |r|^2`:
+
+```text
+a_lateral = min(N * V_c * abs(los_rate), max_lateral_acceleration)
+a_command = sign(los_rate) * perpendicular(normalize(missile_velocity)) * a_lateral
+```
+
+Start with navigation constant `N = 3` as a tunable prototype value. Handle near-zero range/speed explicitly, and integrate with the same bounded-acceleration movement model. This guidance law changes the trajectory; it does not guarantee a hit.
+
+### Electronic warfare
+
+Use a normalized track-quality score as the first abstraction:
+
+```text
+track_quality = sensor_strength
+                / (sensor_strength + jammer_strength
+                   + decoy_strength + background_noise)
+hit_probability = weapon_baseline_probability * track_quality
+```
+
+Clamp probabilities to `[0, 1]`; define non-negative strengths and a non-zero background-noise floor. Increasing jamming or decoy strength must not improve the attacker's track quality. Keep active-sensor emission/reveal as a separate consequence, so better detection has a tactical cost.
+
+### Sandbox checks
+
+- At 8 light-minutes, one-way sensor delay is 8 minutes; at 2 light-minutes, it is 2 minutes.
+- The lead solver returns the 20-minute / 5-minute nominal missile ETAs for the static-target timing cases above.
+- Proportional navigation turns toward a crossing target with bounded lateral acceleration; a non-maneuvering target on the lead point does not cause unbounded steering.
+- A non-interceptable target trajectory returns no positive intercept time; a reachable crossing trajectory returns a positive time and lead point.
+- Larger jamming or decoy strength lowers track quality and cannot increase hit probability.
+- Increasing time compression leaves simulated positions, event order, and intercept results unchanged for the same simulation-time inputs.
+- Before coding at meter-scale, verify that the Godot build uses double-precision simulation state; otherwise use a deliberate local-origin scheme instead of relying on default vector precision.
+
+## Proposed roadmap
+
+### 0. De-risk the design *(Completed)*
+
+- Prototype simplified formulas and units for light delay, missile interception, and EW.
+- Sketch and review the bridge screen and map the primary command interactions.
+- Agree on the initial playable scope and a measurable performance target.
+
+**Exit:** Met. First-pass rules, reviewed bridge-screen prototype, Mission 01 vertical-slice scope, and 3v6 / 60 FPS target are all confirmed.
+
+### 1. Build the simulation prototype *(Completed)*
+
+- Implement Newtonian movement and simulation-time controls.
+- Add historical sensor tracks and delayed contact rendering.
+- Prototype missile interception and validate it with debug visualization and focused tests, using a bounded encounter inspired by Mission 01.
+- Check that the planned destroyer response can engage a flanking wing before the cruiser salvo arrives.
+
+**Exit:** Met. Deterministic 2D simulation demonstrates Newtonian movement, light-delay tracks, guided multi-missile salvos, defensive orders, and destroyer-wing counterplay at 1x and 10x compression.
+
+### 2. Prove the command experience *(Completed)*
+
+- Implement the holotank’s essential interactions, time controls, and basic bridge orders.
+- Represent order execution and communication delays.
+- Keep the 3D bridge and optical/PiP feed minimal until the core loop is clear.
+
+**Exit:** Met. Station-driven bridge UI (`ASTROGATOR`, `TACTICAL`, `EW`, `FLAG COMMS`, `ENGINEERING`) with live status badges, non-overlapping holotank labels, directional missile paths, hover tooltips, `T+14:00` auto-pause, and 60-second order execution delays is playable and verified at `1920×1080` (`1.25x` UI scale).
+
+### 3. Deliver a combat vertical slice *(Completed)*
+
+- Add simplified EW, counter-missiles, point defense, sidewalls, and a basic enemy.
+- Build one complete mission using the core command and combat loop.
+- Check that the interface communicates contact uncertainty and incoming threats.
+
+**Exit:** Met. Mission 01 ("Diplomatic Immunity") is playable from Tactical Briefing through multi-wave combat and After-Action Debriefing/Replay, with interactive EW, guided multi-missile salvos, finite magazines/reloads, escort PD screen, directional sidewalls, and hull integrity all represented and verified.
+
+### 4. Expand fleet and campaign systems
+
+- Add ship classes, formations/divisions, and fleet/loadout setup.
+- Add mission variety and the between-mission campaign loop.
+- Introduce officer progression and additional bridge/visual presentation where they support the core loop.
+
+**Exit:** The campaign can progress across multiple missions with meaningful fleet and crew choices.
+
+### 5. Validate scale and prepare for release
+
+- Test against the agreed engagement-size and performance targets, including large missile/LAC counts if they remain in scope.
+- Improve usability, accessibility, stability, and presentation.
+- Run end-to-end playtesting and fix issues that prevent mission completion or tactical comprehension.
+
+**Exit:** The agreed release scope is stable and performs acceptably on the target PC configuration.
+
+## Confirmed scope & design decisions
+
+- **First playable release target:** One complete playable mission — the **Mission 01 ("Diplomatic Immunity") vertical slice** from start through victory/defeat.
+- **Initial engagement scale & performance target:** Small squadron scale (**3v6 ships, ~50–150 active missiles**) running at **60 FPS on a mid-range PC**. Larger fleet/LAC engagements (50+ ships) remain a Phase 5 validation target.
+- **Essential features for the first slice:** 2D Holotank bridge UI, interactive EW / active sensors, layered defense (counter-missiles, point defense, directional sidewalls, hull HP), and Mission 01 win/loss states.
+- **Deferred to later phases:** 3D flagship bridge shell & dynamic alert lighting, 3D optical / PiP action camera, crew XP/stress, and between-mission campaign/loadout screens.
+- **Mission 01 enemy cruisers:** **2 Light Cruisers (CL)**.
+- **Step 1 (Interactive EW) model:** Toggleable **Active / Passive sensor mode** with a 60-second order resolution delay. Active mode boosts friendly `sensor_strength` (improving track quality and counter-missile hit probability) while raising an emission/exposed flag that lets enemy counter-EW and targeting improve after light-speed delay.
+- **Step 2 (Layered Defense & Damage) model:** Surviving missiles resolve through **Point Defense** (boosted when *Spitfire* is established in screen formation) → **Directional Sidewalls** (Port/Starboard shields, unshielded Fore/Aft throats) → **Hull HP**, leading to Mission 01 outcome states.
+
+## Remaining open details (to refine during implementation)
+
+- Exact numerical tuning for active-sensor strength, enemy counter-EW response magnitude, PD interception probabilities, sidewall capacity, and hull HP.
+- Whether direct ship-to-ship intercept velocities/accelerations will be added later or if the Mission 01 forward destroyer engagement remains missile-based.
+
+## Planning notes
+
+- Treat the 50+ ship and LAC-scale engagement as a performance target to validate, not an assumption that the initial architecture will already meet it.
+- Establish acceptance criteria for each phase before adding content.
+- Revisit sequencing and estimates after the math prototype and UI wireframe are reviewed.

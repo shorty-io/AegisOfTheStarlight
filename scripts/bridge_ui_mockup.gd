@@ -1,0 +1,2645 @@
+extends Control
+
+const Mission01BridgeState = preload("res://scripts/mission_01_bridge_state.gd")
+const CinematicActionWindow = preload("res://scripts/cinematic_action_window.gd")
+
+const COLOR_BACKGROUND: Color = Color(0.018, 0.035, 0.065)
+const COLOR_PANEL: Color = Color(0.035, 0.065, 0.10)
+const COLOR_PANEL_EDGE: Color = Color(0.13, 0.24, 0.34)
+const COLOR_TEXT: Color = Color(0.82, 0.91, 1.0)
+const COLOR_MUTED: Color = Color(0.55, 0.68, 0.80)
+const COLOR_FRIENDLY: Color = Color(0.30, 0.80, 1.0)
+const COLOR_GHOST: Color = Color(0.35, 0.95, 0.85)
+const COLOR_ENEMY: Color = Color(1.0, 0.40, 0.34)
+const COLOR_PREDICTION: Color = Color(1.0, 0.80, 0.28)
+const COLOR_ALERT: Color = Color(1.0, 0.38, 0.30)
+
+class HolotankView extends Control:
+	signal contact_clicked(contact_id: String)
+	signal intercept_option_clicked(course: int)
+
+	var _picture: Dictionary = {}
+	var _show_intercept_preview: bool = false
+	var _highlighted_intercept_id: String = ""
+	var _hover_pos: Vector2 = Vector2(-1.0, -1.0)
+	var _hover_active: bool = false
+	var _hover_targets: Array[Dictionary] = []
+
+
+	func set_tactical_picture(picture: Dictionary) -> void:
+		_picture = picture
+		queue_redraw()
+
+
+	func set_intercept_preview(show_preview: bool, highlighted_id: String = "") -> void:
+		_show_intercept_preview = show_preview
+		_highlighted_intercept_id = highlighted_id
+		queue_redraw()
+
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseMotion:
+			_hover_pos = event.position
+			_hover_active = true
+			queue_redraw()
+		elif (
+			event is InputEventMouseButton
+			and event.pressed
+			and event.button_index == MOUSE_BUTTON_LEFT
+		):
+			var hovered: Dictionary = _find_hovered_target(event.position)
+			if not hovered.is_empty():
+				if hovered.has("intercept_course"):
+					intercept_option_clicked.emit(hovered["intercept_course"])
+				elif hovered.has("contact_id"):
+					contact_clicked.emit(hovered["contact_id"])
+
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_MOUSE_EXIT:
+			_hover_active = false
+			queue_redraw()
+
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.012, 0.025, 0.047), true)
+		_hover_targets.clear()
+		_draw_range_rings()
+		_draw_tactical_contacts()
+		if _hover_active:
+			_draw_hover_tooltip()
+
+
+	func _draw_range_rings() -> void:
+		var center: Vector2 = Vector2(size.x * 0.30, size.y * 0.54)
+		var light_minute_scale: float = minf(size.x * 0.052, size.y * 0.13)
+		for range_minutes in [2.0, 4.0, 6.0]:
+			var radius: float = range_minutes * light_minute_scale
+			draw_arc(
+				center,
+				radius,
+				0.0,
+				TAU,
+				72,
+				Color(COLOR_PANEL_EDGE, 0.70),
+				1.0
+			)
+			draw_string(
+				ThemeDB.fallback_font,
+				center + Vector2(-12.0, -radius - 4.0),
+				"%d lm" % int(range_minutes),
+				HORIZONTAL_ALIGNMENT_LEFT,
+				-1.0,
+				10,
+				COLOR_MUTED
+			)
+
+
+	func _draw_tactical_contacts() -> void:
+		var center: Vector2 = Vector2(size.x * 0.30, size.y * 0.54)
+		var light_minute_scale: float = minf(size.x * 0.052, size.y * 0.13)
+		var tracks: Dictionary = _picture.get("tracks", {})
+		var task_group: Vector2 = center
+		var ghost_track: Dictionary = tracks.get("ghost", {})
+		var ghost_position: Vector2 = _to_screen(
+			ghost_track.get("ghost_position_lm", Vector2(6.0, 0.0)),
+			center,
+			light_minute_scale
+		)
+		var predicted_position: Vector2 = _to_screen(
+			ghost_track.get("predicted_position_lm", Vector2(6.2, 0.1)),
+			center,
+			light_minute_scale
+		)
+		var destroyer_track: Dictionary = tracks.get("destroyers", {})
+		var destroyer_position: Vector2 = _to_screen(
+			destroyer_track.get("ghost_position_lm", Vector2(2.0, 0.8)),
+			center,
+			light_minute_scale
+		)
+		var planet_position: Vector2 = _to_screen(
+			_picture.get("planet_position_lm", Vector2(10.0, 0.0)),
+			center,
+			light_minute_scale
+		)
+
+		var label_requests: Array[Dictionary] = []
+		var obstacle_rects: Array[Rect2] = []
+
+		var origin_offset_lm: Vector2 = _picture.get("flagship_origin_offset_lm", Vector2.ZERO)
+		if origin_offset_lm.length_squared() > 1.0e-6:
+			var origin_screen: Vector2 = _to_screen(origin_offset_lm, center, light_minute_scale)
+			draw_line(origin_screen, task_group, Color(COLOR_FRIENDLY, 0.55), 1.8)
+			draw_circle(origin_screen, 3.0, Color(COLOR_FRIENDLY, 0.70))
+
+		var vel_c: Vector2 = _picture.get("flagship_velocity_c", Vector2.ZERO)
+		var speed_c: float = vel_c.length()
+		var accel_vec: Vector2 = _picture.get("flagship_accel_vec", Vector2.ZERO)
+		var accel_mps2: float = _picture.get("flagship_accel_mps2", 0.0)
+
+		var vel_dir: Vector2 = Vector2.RIGHT
+		if speed_c > 1.0e-6:
+			vel_dir = Vector2(vel_c.x, -vel_c.y).normalized()
+		elif _picture.get("hyper_out_active", false):
+			vel_dir = Vector2.LEFT
+
+		var thrust_dir: Vector2 = vel_dir
+		var is_thrusting: bool = accel_mps2 > 10.0 and accel_vec.length_squared() > 1.0
+		if is_thrusting:
+			thrust_dir = Vector2(accel_vec.x, -accel_vec.y).normalized()
+
+		# 1. Velocity Vector (bright white arrow — always tangent to actual flight path)
+		if speed_c > 1.0e-6:
+			var vel_side: Vector2 = Vector2(-vel_dir.y, vel_dir.x)
+			var vector_len: float = clampf(44.0 + speed_c * 2400.0, 44.0, 92.0)
+			var arrow_tip: Vector2 = task_group + vel_dir * vector_len
+			draw_line(task_group + vel_dir * 9.0, arrow_tip, Color.WHITE, 2.5)
+			draw_colored_polygon(
+				PackedVector2Array([
+					arrow_tip + vel_dir * 4.0,
+					arrow_tip - vel_dir * 8.0 + vel_side * 5.5,
+					arrow_tip - vel_dir * 8.0 - vel_side * 5.5
+				]),
+				Color.WHITE
+			)
+		else:
+			_draw_dashed_line(
+				task_group + vel_dir * 14.0,
+				task_group + vel_dir * 42.0,
+				Color(COLOR_FRIENDLY, 0.55)
+			)
+
+		# 2. Thrust Vector & Engine Plume (amber — shows where engines push to bend the curve)
+		var ship_side: Vector2 = Vector2(-thrust_dir.y, thrust_dir.x)
+		if is_thrusting:
+			var thrust_tip: Vector2 = task_group + thrust_dir * 34.0
+			draw_line(task_group + thrust_dir * 9.0, thrust_tip, COLOR_PREDICTION, 2.0)
+			var plume_base: Vector2 = task_group - thrust_dir * 9.0
+			var plume_tip: Vector2 = task_group - thrust_dir * 26.0
+			draw_colored_polygon(
+				PackedVector2Array([
+					plume_tip,
+					plume_base + ship_side * 4.0,
+					plume_base - ship_side * 4.0
+				]),
+				COLOR_PREDICTION
+			)
+
+		# 3. Directional flagship chevron oriented along thrust/heading vector
+		draw_colored_polygon(
+			PackedVector2Array([
+				task_group + thrust_dir * 9.5,
+				task_group - thrust_dir * 6.5 + ship_side * 6.0,
+				task_group - thrust_dir * 3.5,
+				task_group - thrust_dir * 6.5 - ship_side * 6.0
+			]),
+			COLOR_FRIENDLY
+		)
+		obstacle_rects.append(Rect2(task_group - Vector2(14.0, 14.0), Vector2(28.0, 28.0)))
+		var aspect: String = _picture.get("presented_aspect", "FORE")
+		if aspect == "PORT" or aspect == "STARBOARD":
+			draw_arc(
+				task_group,
+				12.0,
+				-PI * 0.35,
+				PI * 0.35,
+				20,
+				COLOR_FRIENDLY,
+				2.5
+			)
+		else:
+			draw_arc(
+				task_group,
+				12.0,
+				-PI * 0.25,
+				PI * 0.25,
+				14,
+				COLOR_ALERT,
+				1.8
+			)
+
+		var screen_established: bool = _picture.get("screen_formation_established", false)
+		var screen_status: String = _picture.get("screen_order_status", "NOT_ISSUED")
+		if screen_established:
+			draw_arc(
+				task_group,
+				20.0,
+				-PI * 0.45,
+				PI * 0.45,
+				24,
+				COLOR_GHOST,
+				2.0
+			)
+			draw_circle(task_group + Vector2(16.0, -11.0), 3.0, COLOR_GHOST)
+			draw_circle(task_group + Vector2(16.0, 11.0), 3.0, COLOR_GHOST)
+		elif screen_status == "ACTIVE":
+			draw_arc(
+				task_group,
+				20.0,
+				-PI * 0.45,
+				PI * 0.45,
+				18,
+				Color(COLOR_PREDICTION, 0.65),
+				1.5
+			)
+
+		var tg_label: String = "TG 14.2  [PD SCREEN]" if screen_established else "TG 14.2"
+		label_requests.append({
+			"anchor": task_group,
+			"text": tg_label,
+			"font_size": 11,
+			"color": COLOR_FRIENDLY,
+			"priority": 100,
+			"radius": 22.0 if screen_established else 15.0,
+			"preferred_dir": Vector2(-0.4, 1.0)
+		})
+		var screen_summary: String = (
+			"Established (+35% PD)"
+			if screen_established
+			else ("Maneuvering" if screen_status == "ACTIVE" else "Standby")
+		)
+		_hover_targets.append({
+			"position": task_group,
+			"hit_radius": 24.0,
+			"title": "TASK GROUP 14.2",
+			"accent": COLOR_FRIENDLY,
+			"lines": [
+				"IFF: Allied Independent Republic (Verified)",
+				"• RANS Warspite — Light Cruiser (CL, Vanguard-class)",
+				"   Hull %.0f%%  ·  Port SW %.0f%%  ·  Stbd SW %.0f%%" % [
+					_picture.get("hull_hp", 100.0),
+					_picture.get("port_sidewall_hp", 100.0),
+					_picture.get("starboard_sidewall_hp", 100.0)
+				],
+				"• RANS Spitfire — Destroyer (DD)  ·  CM / PD Screen",
+				"• RANS Gallant — Destroyer (DD)  ·  Strike / Active EW",
+				"Aspect: %s  ·  PD: %.0f%%  ·  Screen: %s" % [
+					aspect,
+					_picture.get("pd_probability", 0.25) * 100.0,
+					screen_summary
+				],
+				"Velocity: %.4fc  ·  Burn: %.1f km/s²  ·  Course: %s" % [
+					_picture.get("flagship_speed_c", 0.0),
+					_picture.get("flagship_accel_mps2", 0.0) / 1000.0,
+					_picture.get("intercept_course", "NONE")
+				]
+			]
+		})
+
+		var missile_tracks: Array = _picture.get("missile_tracks", [])
+		var salvo_groups: Dictionary = {}
+		for missile_track in missile_tracks:
+			var kind: String = missile_track["kind"]
+			var missile_position: Vector2 = _to_screen(
+				missile_track["position_lm"],
+				center,
+				light_minute_scale
+			)
+			var origin_position: Vector2 = _to_screen(
+				missile_track.get("origin_lm", Vector2.ZERO),
+				center,
+				light_minute_scale
+			)
+			var target_position: Vector2 = _to_screen(
+				missile_track.get("target_lm", missile_track["position_lm"]),
+				center,
+				light_minute_scale
+			)
+			var missile_color: Color = COLOR_PREDICTION
+			if kind == "INBOUND":
+				missile_color = COLOR_ENEMY
+			elif kind == "OFFENSIVE":
+				missile_color = COLOR_GHOST
+			elif kind == "BROADSIDE":
+				missile_color = COLOR_FRIENDLY
+
+			draw_line(
+				origin_position,
+				missile_position,
+				Color(missile_color, 0.35),
+				1.2
+			)
+			_draw_dashed_line(
+				missile_position,
+				target_position,
+				Color(missile_color, 0.25)
+			)
+
+			var travel_dir: Vector2 = (target_position - origin_position)
+			if travel_dir.length_squared() <= 1.0e-6:
+				travel_dir = Vector2.RIGHT
+			else:
+				travel_dir = travel_dir.normalized()
+			_draw_missile_chevron(missile_position, travel_dir, missile_color)
+
+			if not salvo_groups.has(kind):
+				salvo_groups[kind] = {
+					"count": 0,
+					"pos_sum": Vector2.ZERO,
+					"eta_seconds": missile_track.get("eta_seconds", 0.0),
+					"hit_probability": missile_track.get("hit_probability", -1.0),
+					"color": missile_color
+				}
+			var grp: Dictionary = salvo_groups[kind]
+			grp["count"] += 1
+			grp["pos_sum"] += missile_position
+			grp["eta_seconds"] = minf(grp["eta_seconds"], missile_track.get("eta_seconds", 0.0))
+
+		for kind in salvo_groups:
+			var grp: Dictionary = salvo_groups[kind]
+			var count: int = grp["count"]
+			var centroid: Vector2 = grp["pos_sum"] / float(count)
+			var missile_color: Color = grp["color"]
+			var base_name: String = "COUNTER MSL"
+			if kind == "INBOUND":
+				base_name = "INBOUND MSL"
+			elif kind == "OFFENSIVE":
+				base_name = "STRIKE MSL"
+			elif kind == "BROADSIDE":
+				base_name = "BROADSIDE MSL"
+			var salvo_label: String = (
+				"%s ×%d" % [base_name, count] if count > 1 else base_name
+			)
+			obstacle_rects.append(Rect2(centroid - Vector2(8.0, 8.0), Vector2(16.0, 16.0)))
+			label_requests.append({
+				"anchor": centroid,
+				"text": salvo_label,
+				"font_size": 9,
+				"color": missile_color,
+				"priority": 95,
+				"radius": 10.0,
+				"preferred_dir": Vector2(0.0, -1.0)
+			})
+			var eta_sec: float = grp["eta_seconds"]
+			var eta_text: String = "%02d:%02d" % [int(eta_sec) / 60, int(eta_sec) % 60]
+			var msl_lines: Array[String] = []
+			if kind == "INBOUND":
+				msl_lines = [
+					"Salvo: %d active anti-ship missiles" % count,
+					"Origin: Hostile Light Cruisers (8.0 lm)  ·  Speed: 0.4c",
+					"Target: Task Group 14.2  ·  Time to impact: " + eta_text
+				]
+			elif kind == "COUNTER":
+				msl_lines = [
+					"Salvo: %d active counter-missiles (PN Guided)" % count,
+					"Launcher: RANS Spitfire (DD)  ·  Speed: 0.4c",
+					"Intercept ETA: %s  ·  Per-missile P=%.0f%%" % [
+						eta_text,
+						grp["hit_probability"] * 100.0
+					]
+				]
+			elif kind == "BROADSIDE":
+				msl_lines = [
+					"Salvo: %d active broadside missiles (PN Guided)" % count,
+					"Launcher: RANS Warspite (CL)  ·  Speed: 0.4c",
+					"Target: Hostile Light Cruisers  ·  ETA %s (P=%.0f%%)" % [
+						eta_text,
+						grp["hit_probability"] * 100.0
+					]
+				]
+			else:
+				msl_lines = [
+					"Salvo: %d active strike missiles (PN Guided)" % count,
+					"Launcher: RANS Gallant (DD)  ·  Speed: 0.4c",
+					"Target: Forward Destroyer Wing  ·  ETA %s (P=%.0f%%)" % [
+						eta_text,
+						grp["hit_probability"] * 100.0
+					]
+				]
+			_hover_targets.append({
+				"position": centroid,
+				"hit_radius": 20.0,
+				"title": salvo_label,
+				"accent": missile_color,
+				"lines": msl_lines
+			})
+
+		if _picture.has("intercept_position_lm"):
+			var intercept_position: Vector2 = _to_screen(
+				_picture["intercept_position_lm"],
+				center,
+				light_minute_scale
+			)
+			draw_arc(
+				intercept_position,
+				9.0,
+				0.0,
+				TAU,
+				28,
+				COLOR_PREDICTION,
+				2.0
+			)
+			draw_line(
+				intercept_position + Vector2(-5.0, 0.0),
+				intercept_position + Vector2(5.0, 0.0),
+				COLOR_PREDICTION,
+				1.5
+			)
+			draw_line(
+				intercept_position + Vector2(0.0, -5.0),
+				intercept_position + Vector2(0.0, 5.0),
+				COLOR_PREDICTION,
+				1.5
+			)
+
+		if not ghost_track.is_empty():
+			var uncertainty_radius: float = maxf(
+				4.0,
+				ghost_track["uncertainty_light_minutes"] * light_minute_scale
+			)
+			draw_arc(
+				ghost_position,
+				7.0,
+				0.0,
+				TAU,
+				28,
+				Color(COLOR_GHOST, 0.65),
+				1.5
+			)
+			_draw_dashed_line(ghost_position, predicted_position, COLOR_GHOST)
+			draw_arc(
+				predicted_position,
+				uncertainty_radius,
+				0.0,
+				TAU,
+				36,
+				COLOR_PREDICTION,
+				1.2
+			)
+			draw_line(
+				predicted_position + Vector2(-5.0, 0.0),
+				predicted_position + Vector2(5.0, 0.0),
+				COLOR_PREDICTION,
+				1.5
+			)
+			draw_line(
+				predicted_position + Vector2(0.0, -5.0),
+				predicted_position + Vector2(0.0, 5.0),
+				COLOR_PREDICTION,
+				1.5
+			)
+			obstacle_rects.append(Rect2(ghost_position - Vector2(8.0, 8.0), Vector2(16.0, 16.0)))
+			label_requests.append({
+				"anchor": ghost_position,
+				"text": "GHOST",
+				"font_size": 10,
+				"color": COLOR_GHOST,
+				"priority": 70,
+				"radius": 10.0,
+				"preferred_dir": Vector2(0.0, -1.0)
+			})
+			_hover_targets.append({
+				"position": ghost_position,
+				"hit_radius": 20.0,
+				"contact_id": "ghost",
+				"title": "ANOMALOUS GHOST",
+				"accent": COLOR_GHOST,
+				"lines": [
+					"Transponder: NONE  ·  Origin: Unknown",
+					"Signature: Flickering gravity-wedge near gas giant",
+					"Range: %.1f lm  ·  Signal age: 06:00" % ghost_track["range_light_minutes"],
+					"Predicted uncertainty: ±%.2f lm" % ghost_track["uncertainty_light_minutes"]
+				]
+			})
+
+		if not destroyer_track.is_empty():
+			var defeated: bool = _picture.get("forward_wing_defeated", false)
+			var destroyer_color: Color = COLOR_MUTED if defeated else COLOR_ENEMY
+			draw_circle(destroyer_position, 5.0, destroyer_color)
+			obstacle_rects.append(Rect2(destroyer_position - Vector2(7.0, 7.0), Vector2(14.0, 14.0)))
+			label_requests.append({
+				"anchor": destroyer_position,
+				"text": "DEFEATED" if defeated else "DESTROYERS",
+				"font_size": 10,
+				"color": destroyer_color,
+				"priority": 85,
+				"radius": 8.0,
+				"preferred_dir": Vector2(0.0, 1.0)
+			})
+			_hover_targets.append({
+				"position": destroyer_position,
+				"hit_radius": 20.0,
+				"contact_id": "destroyers",
+				"title": "FORWARD DESTROYER WING" + ("  [DEFEATED]" if defeated else ""),
+				"accent": destroyer_color,
+				"lines": [
+					"Transponder: OFF / SPOOFED  ·  Origin: Unidentified Raider",
+					"Composition: 2x Destroyers (DD) — Forward Flanking Wing",
+					"Range: %.1f lm  ·  Signal age: 02:00" % destroyer_track["range_light_minutes"],
+					(
+						"Status: NEUTRALIZED BY RANS GALLANT (Enemy jamming -1)"
+						if defeated
+						else "Status: ACTIVE HOSTILE — EW & flanking threat"
+					)
+				]
+			})
+
+		var cruiser_track: Dictionary = tracks.get("cruisers", {})
+		if not cruiser_track.is_empty():
+			var cruiser_state_name: String = _picture.get("cruiser_group_state", "ACTIVE")
+			var cruisers_gone: bool = cruiser_state_name == "HYPERED_OUT"
+			var cruisers_neutral: bool = _picture.get("cruisers_neutralized", false)
+			var cruiser_position: Vector2 = _to_screen(
+				cruiser_track["ghost_position_lm"],
+				center,
+				light_minute_scale
+			)
+			var cruiser_color: Color = COLOR_MUTED if cruisers_neutral else COLOR_ENEMY
+			if not cruisers_gone:
+				draw_circle(cruiser_position, 6.0, cruiser_color)
+			else:
+				draw_arc(cruiser_position, 6.0, 0.0, TAU, 20, COLOR_MUTED, 1.5)
+			if _picture.get("energy_weapons_firing", false) and not cruisers_neutral:
+				draw_line(task_group, cruiser_position, Color(0.45, 0.95, 1.0, 0.9), 2.2)
+			obstacle_rects.append(Rect2(cruiser_position - Vector2(8.0, 8.0), Vector2(16.0, 16.0)))
+			var cruiser_label: String = (
+				"CRUISERS [%s]" % cruiser_state_name
+				if cruiser_state_name != "ACTIVE"
+				else "CRUISERS"
+			)
+			label_requests.append({
+				"anchor": cruiser_position,
+				"text": cruiser_label,
+				"font_size": 10,
+				"color": cruiser_color,
+				"priority": 80,
+				"radius": 9.0,
+				"preferred_dir": Vector2(0.0, 1.0)
+			})
+			var intel_ok: bool = _picture.get("intel_captured", false)
+			_hover_targets.append({
+				"position": cruiser_position,
+				"hit_radius": 20.0,
+				"contact_id": "cruisers",
+				"title": (
+					"VAELOR HEGEMONY CRUISERS  [%s]" % cruiser_state_name
+					if intel_ok
+					else "HOSTILE MISSILE CRUISERS  [%s]" % cruiser_state_name
+				),
+				"accent": cruiser_color,
+				"lines": [
+					(
+						"IFF: The Vaelor Hegemony (Captured Nav-Cores)  ·  3rd Raider Sqdn"
+						if intel_ok
+						else "Transponder: OFF  ·  Origin: Unidentified Raider"
+					),
+					(
+						"Ships: VHCS Iron Talon & VHCS Black Spire (2x Battlecruisers)"
+						if intel_ok
+						else "Composition: 2x Light Battlecruisers — Salvo Group"
+					),
+					"Live range: %.2f lm  ·  Signal age: 08:00" % _picture.get("cruiser_live_range_lm", 8.0),
+					"Integrity: Hull %.0f%%  ·  Sidewalls %.0f%%" % [
+						_picture.get("cruiser_group_hull_hp", 100.0),
+						_picture.get("cruiser_group_sidewall_hp", 100.0)
+					]
+				]
+			})
+
+		if _picture.get("caledon_orbit_active", false):
+			draw_line(task_group, planet_position, COLOR_FRIENDLY, 2.2)
+			var orbit_eta: float = _picture.get("caledon_orbit_eta_seconds", 0.0)
+			var mid_orbit: Vector2 = (task_group + planet_position) * 0.5
+			label_requests.append({
+				"anchor": mid_orbit,
+				"text": "CALEDON ORBIT  ·  ETA %02d:%02d" % [int(orbit_eta) / 60, int(orbit_eta) % 60],
+				"font_size": 10,
+				"color": COLOR_FRIENDLY,
+				"priority": 92,
+				"radius": 6.0,
+				"preferred_dir": Vector2(0.0, -1.0)
+			})
+
+		draw_circle(planet_position, 13.0, Color(0.15, 0.34, 0.54))
+		draw_arc(planet_position, 18.0, 0.0, TAU, 40, Color(0.35, 0.65, 0.9), 1.0)
+		obstacle_rects.append(Rect2(planet_position - Vector2(18.0, 18.0), Vector2(36.0, 36.0)))
+		label_requests.append({
+			"anchor": planet_position,
+			"text": "CALEDON PRIME",
+			"font_size": 10,
+			"color": Color(0.62, 0.78, 0.92),
+			"priority": 60,
+			"radius": 20.0,
+			"preferred_dir": Vector2(0.0, -1.0)
+		})
+		_hover_targets.append({
+			"position": planet_position,
+			"hit_radius": 24.0,
+			"title": "CALEDON PRIME",
+			"accent": Color(0.62, 0.78, 0.92),
+			"lines": [
+				"Jurisdiction: Allied Independent Republic (Caledon System)",
+				"Range: 10.0 lm from Task Group 14.2",
+				"Objective: Escort diplomatic envoy aboard RANS Warspite"
+			]
+		})
+
+		_draw_hyper_limit_boundary(center, light_minute_scale)
+		_draw_intercept_options(center, light_minute_scale, label_requests, obstacle_rects)
+		_draw_smart_labels(label_requests, obstacle_rects)
+
+
+	func _draw_hyper_limit_boundary(center: Vector2, light_minute_scale: float) -> void:
+		var hyper_active: bool = _picture.get("hyper_out_active", false)
+		var show_hyper: bool = _show_intercept_preview or hyper_active or _highlighted_intercept_id == "HYPER_OUT"
+		if not show_hyper:
+			return
+		var limit_x_lm: float = _picture.get("hyper_limit_x_lm", -2.5)
+		var limit_screen_x: float = _to_screen(Vector2(limit_x_lm, 0.0), center, light_minute_scale).x
+		var clamped_x: float = clampf(limit_screen_x, 12.0, size.x - 12.0)
+		var border_color: Color = Color(COLOR_PREDICTION, 0.85 if hyper_active else 0.45)
+		_draw_dashed_line(Vector2(clamped_x, 12.0), Vector2(clamped_x, size.y - 12.0), border_color)
+		draw_string(
+			ThemeDB.fallback_font,
+			Vector2(clamped_x + 6.0, 24.0),
+			"HYPER-LIMIT",
+			HORIZONTAL_ALIGNMENT_LEFT,
+			-1.0,
+			10,
+			border_color
+		)
+		var target_pt: Vector2 = Vector2(clamped_x, center.y)
+		if hyper_active or _highlighted_intercept_id == "HYPER_OUT":
+			draw_line(center, target_pt, border_color, 2.2)
+			if hyper_active:
+				var hyper_eta: float = _picture.get("hyper_eta_seconds", 0.0)
+				var mid_pt: Vector2 = (center + target_pt) * 0.5
+				var eta_label: String = "HYPER OUT  ·  ETA %02d:%02d" % [
+					int(hyper_eta) / 60,
+					int(hyper_eta) % 60
+				]
+				draw_string(
+					ThemeDB.fallback_font,
+					mid_pt + Vector2(-58.0, -8.0),
+					eta_label,
+					HORIZONTAL_ALIGNMENT_LEFT,
+					-1.0,
+					10,
+					border_color
+				)
+		else:
+			_draw_dashed_line(center, target_pt, Color(COLOR_PREDICTION, 0.35))
+
+
+	func _draw_intercept_options(
+		center: Vector2,
+		light_minute_scale: float,
+		label_requests: Array[Dictionary],
+		obstacle_rects: Array[Rect2]
+	) -> void:
+		var options: Array = _picture.get("intercept_options", [])
+		if options.is_empty():
+			return
+		var active_course_id: String = _picture.get("intercept_course", "NONE")
+		if not _show_intercept_preview and active_course_id == "NONE":
+			return
+
+		for opt in options:
+			var opt_id: String = opt["id"]
+			var is_selected: bool = opt.get("selected", false)
+			var is_highlighted: bool = (opt_id == _highlighted_intercept_id)
+			if not _show_intercept_preview and not is_selected:
+				continue
+
+			var base_color: Color = COLOR_MUTED
+			if opt_id == "FLANK_INTERCEPT":
+				base_color = COLOR_ALERT
+			elif opt_id == "BROADSIDE_CLOSURE":
+				base_color = COLOR_GHOST
+			elif opt_id == "HOLD_COURSE":
+				base_color = COLOR_FRIENDLY
+
+			var alpha: float = 0.92 if (is_selected or is_highlighted) else 0.48
+			var line_color: Color = Color(base_color, alpha)
+			var waypoints: Array = opt["waypoints_lm"]
+			var screen_pts: Array[Vector2] = []
+			for pt in waypoints:
+				screen_pts.append(_to_screen(pt, center, light_minute_scale))
+
+			for idx in range(screen_pts.size() - 1):
+				if is_selected or is_highlighted:
+					draw_line(screen_pts[idx], screen_pts[idx + 1], line_color, 2.2)
+				else:
+					_draw_dashed_line(screen_pts[idx], screen_pts[idx + 1], line_color)
+
+			var end_pt: Vector2 = screen_pts[screen_pts.size() - 1]
+			draw_arc(end_pt, 6.0 if is_selected else 4.5, 0.0, TAU, 20, line_color, 1.8)
+			obstacle_rects.append(Rect2(end_pt - Vector2(7.0, 7.0), Vector2(14.0, 14.0)))
+			var eta_sec: float = opt["eta_seconds"]
+			var eta_str: String = "%02d:%02d" % [int(eta_sec) / 60, int(eta_sec) % 60]
+			var tag: String = (
+				"%s  ·  ETA %s" % [opt["short_label"], eta_str]
+				if is_selected
+				else opt["short_label"]
+			)
+			label_requests.append({
+				"anchor": end_pt,
+				"text": tag,
+				"font_size": 9,
+				"color": line_color,
+				"priority": 88 if is_selected else 55,
+				"radius": 9.0,
+				"preferred_dir": Vector2(0.0, -1.0) if opt_id != "HOLD_COURSE" else Vector2(-0.5, 1.0)
+			})
+			if is_selected and screen_pts.size() >= 2:
+				var mid_idx: int = screen_pts.size() / 2
+				var mid_anchor: Vector2 = (screen_pts[mid_idx - 1] + screen_pts[mid_idx]) * 0.5
+				label_requests.append({
+					"anchor": mid_anchor,
+					"text": "INTERCEPT ETA " + eta_str,
+					"font_size": 9,
+					"color": line_color,
+					"priority": 90,
+					"radius": 6.0,
+					"preferred_dir": Vector2(0.0, -1.0)
+				})
+			_hover_targets.append({
+				"position": end_pt,
+				"hit_radius": 18.0,
+				"intercept_course": opt["course"],
+				"title": opt["title"] + ("  [ACTIVE]" if is_selected else ""),
+				"accent": base_color,
+				"lines": [
+					"Time to intercept: " + eta_str,
+					opt["tradeoff"],
+					"Click marker or use Astrogator station to execute (60s delay)."
+				]
+			})
+
+
+	func _draw_smart_labels(
+		requests: Array[Dictionary],
+		obstacle_rects: Array[Rect2]
+	) -> void:
+		requests.sort_custom(
+			func(a: Dictionary, b: Dictionary) -> bool:
+				return a["priority"] > b["priority"]
+		)
+		var occupied: Array[Rect2] = obstacle_rects.duplicate()
+		var font: Font = ThemeDB.fallback_font
+		var bounds: Rect2 = Rect2(Vector2(6.0, 6.0), Vector2(maxf(20.0, size.x - 12.0), maxf(20.0, size.y - 12.0)))
+		var directions: Array[Vector2] = [
+			Vector2(0.0, -1.0),
+			Vector2(0.0, 1.0),
+			Vector2(1.0, -0.7),
+			Vector2(1.0, 0.7),
+			Vector2(-1.0, -0.7),
+			Vector2(-1.0, 0.7),
+			Vector2(1.0, 0.0),
+			Vector2(-1.0, 0.0)
+		]
+
+		for req in requests:
+			var anchor: Vector2 = req["anchor"]
+			var text: String = req["text"]
+			var font_size: int = req["font_size"]
+			var color: Color = req["color"]
+			var radius: float = req["radius"]
+			var preferred_dir: Vector2 = req.get("preferred_dir", Vector2(0.0, -1.0))
+			var text_size: Vector2 = font.get_string_size(
+				text,
+				HORIZONTAL_ALIGNMENT_LEFT,
+				-1.0,
+				font_size
+			)
+			var box_size: Vector2 = Vector2(text_size.x + 8.0, float(font_size) + 6.0)
+
+			var ordered_dirs: Array[Vector2] = [preferred_dir.normalized()]
+			for dir in directions:
+				ordered_dirs.append(dir.normalized())
+
+			var best_rect: Rect2 = Rect2(anchor, box_size)
+			var best_score: float = INF
+			var placed_cleanly: bool = false
+
+			for dist_offset in [6.0, 20.0, 38.0, 58.0, 80.0]:
+				for dir in ordered_dirs:
+					var center_pos: Vector2 = anchor + dir * (radius + dist_offset + box_size.y * 0.5)
+					var candidate: Rect2 = Rect2(center_pos - box_size * 0.5, box_size)
+					candidate.position.x = clampf(
+						candidate.position.x,
+						bounds.position.x,
+						maxf(bounds.position.x, bounds.end.x - box_size.x)
+					)
+					candidate.position.y = clampf(
+						candidate.position.y,
+						bounds.position.y,
+						maxf(bounds.position.y, bounds.end.y - box_size.y)
+					)
+					var overlap_area: float = _total_overlap_area(candidate, occupied)
+					if overlap_area <= 0.0:
+						best_rect = candidate
+						placed_cleanly = true
+						break
+					var dist_penalty: float = candidate.get_center().distance_to(anchor) * 0.05
+					var score: float = overlap_area + dist_penalty
+					if score < best_score:
+						best_score = score
+						best_rect = candidate
+				if placed_cleanly:
+					break
+
+			occupied.append(best_rect.grow(2.0))
+			var label_center: Vector2 = best_rect.get_center()
+			var anchor_distance: float = label_center.distance_to(anchor)
+			if anchor_distance > radius + box_size.y * 0.75 + 8.0:
+				var to_label: Vector2 = (label_center - anchor).normalized()
+				var line_start: Vector2 = anchor + to_label * radius
+				var line_end: Vector2 = Vector2(
+					clampf(anchor.x, best_rect.position.x, best_rect.end.x),
+					clampf(anchor.y, best_rect.position.y, best_rect.end.y)
+				)
+				draw_line(line_start, line_end, Color(color, 0.45), 1.0)
+
+			draw_rect(best_rect, Color(0.012, 0.025, 0.047, 0.78), true)
+			draw_string(
+				font,
+				Vector2(best_rect.position.x + 4.0, best_rect.position.y + float(font_size) + 1.0),
+				text,
+				HORIZONTAL_ALIGNMENT_LEFT,
+				-1.0,
+				font_size,
+				color
+			)
+
+
+	func _find_hovered_target(pos: Vector2) -> Dictionary:
+		var best_target: Dictionary = {}
+		var best_dist: float = INF
+		for target in _hover_targets:
+			var dist: float = pos.distance_to(target["position"])
+			if dist <= target["hit_radius"] and dist < best_dist:
+				best_dist = dist
+				best_target = target
+		return best_target
+
+
+	func _draw_hover_tooltip() -> void:
+		var target: Dictionary = _find_hovered_target(_hover_pos)
+		if target.is_empty():
+			return
+
+		var accent: Color = target["accent"]
+		draw_arc(
+			target["position"],
+			target["hit_radius"] * 0.72,
+			0.0,
+			TAU,
+			28,
+			Color(accent, 0.85),
+			1.5
+		)
+
+		var font: Font = ThemeDB.fallback_font
+		var title: String = target["title"]
+		var lines: Array = target["lines"]
+		var title_size: int = 12
+		var body_size: int = 10
+		var padding: float = 10.0
+		var line_gap: float = 15.0
+
+		var max_width: float = font.get_string_size(
+			title,
+			HORIZONTAL_ALIGNMENT_LEFT,
+			-1.0,
+			title_size
+		).x
+		for line in lines:
+			var w: float = font.get_string_size(
+				line,
+				HORIZONTAL_ALIGNMENT_LEFT,
+				-1.0,
+				body_size
+			).x
+			if w > max_width:
+				max_width = w
+
+		var box_size: Vector2 = Vector2(
+			max_width + padding * 2.0,
+			padding * 2.0 + 18.0 + float(lines.size()) * line_gap
+		)
+		var box_pos: Vector2 = _hover_pos + Vector2(16.0, 14.0)
+		if box_pos.x + box_size.x > size.x - 8.0:
+			box_pos.x = _hover_pos.x - box_size.x - 16.0
+		if box_pos.y + box_size.y > size.y - 8.0:
+			box_pos.y = _hover_pos.y - box_size.y - 14.0
+		box_pos.x = clampf(box_pos.x, 8.0, maxf(8.0, size.x - box_size.x - 8.0))
+		box_pos.y = clampf(box_pos.y, 8.0, maxf(8.0, size.y - box_size.y - 8.0))
+
+		var card_rect: Rect2 = Rect2(box_pos, box_size)
+		draw_rect(card_rect, Color(0.018, 0.04, 0.072, 0.94), true)
+		draw_rect(card_rect, accent, false, 1.5)
+
+		var y: float = box_pos.y + padding + float(title_size)
+		draw_string(
+			font,
+			Vector2(box_pos.x + padding, y),
+			title,
+			HORIZONTAL_ALIGNMENT_LEFT,
+			-1.0,
+			title_size,
+			accent
+		)
+		y += 6.0
+		draw_line(
+			Vector2(box_pos.x + padding, y),
+			Vector2(box_pos.x + box_size.x - padding, y),
+			Color(accent, 0.35),
+			1.0
+		)
+		y += 14.0
+		for line in lines:
+			draw_string(
+				font,
+				Vector2(box_pos.x + padding, y),
+				line,
+				HORIZONTAL_ALIGNMENT_LEFT,
+				-1.0,
+				body_size,
+				COLOR_TEXT
+			)
+			y += line_gap
+
+
+	func _total_overlap_area(candidate: Rect2, occupied: Array[Rect2]) -> float:
+		var total: float = 0.0
+		for rect in occupied:
+			if candidate.intersects(rect):
+				var overlap: Rect2 = candidate.intersection(rect)
+				total += overlap.size.x * overlap.size.y
+		return total
+
+
+	func _draw_missile_chevron(
+		pos: Vector2,
+		direction: Vector2,
+		color: Color
+	) -> void:
+		var side: Vector2 = Vector2(-direction.y, direction.x)
+		var tip: Vector2 = pos + direction * 6.5
+		var left_wing: Vector2 = pos - direction * 4.5 + side * 4.0
+		var tail: Vector2 = pos - direction * 2.0
+		var right_wing: Vector2 = pos - direction * 4.5 - side * 4.0
+		draw_colored_polygon(
+			PackedVector2Array([tip, left_wing, tail, right_wing]),
+			color
+		)
+
+
+	func _draw_dashed_line(start: Vector2, finish: Vector2, color: Color) -> void:
+		var line: Vector2 = finish - start
+		var line_length: float = line.length()
+		if line_length <= 0.0:
+			return
+		var direction: Vector2 = line / line_length
+		var cursor: float = 0.0
+		while cursor < line_length:
+			var dash_end: float = minf(cursor + 5.0, line_length)
+			draw_line(
+				start + direction * cursor,
+				start + direction * dash_end,
+				color,
+				1.5
+			)
+			cursor += 10.0
+
+
+	func _to_screen(position_lm: Vector2, center: Vector2, scale: float) -> Vector2:
+		return center + Vector2(position_lm.x, -position_lm.y) * scale
+
+
+var _alert_state: String = "CRUISE CONDITION"
+var _selected_speed: String = "1x"
+var _selected_contact: String = "ghost"
+var _selected_station: String = "TACTICAL"
+var _time_multiplier: float = 1.0
+var _battle_slowdown_active: bool = false
+var _paused: bool = true
+var _debrief_shown: bool = false
+var _mission_state
+var _contact_buttons: Dictionary = {}
+var _speed_buttons: Dictionary = {}
+var _station_buttons: Dictionary = {}
+var _station_views: Dictionary = {}
+var _alert_button: Button
+var _pause_button: Button
+var _auto_pause_button: Button
+var _action_cam_button: Button
+var _debrief_header_button: Button
+var _action_window: Window
+var _sensor_mode_button: Button
+var _port_sidewall_button: Button
+var _starboard_sidewall_button: Button
+var _intercept_buttons: Dictionary = {}
+var _caledon_orbit_button: Button
+var _hyper_out_button: Button
+var _intercept_status_label: Label
+var _screen_order_button: Button
+var _hail_contact_button: Button
+var _hail_status_label: Label
+var _hail_response_label: Label
+var _marine_boarding_button: Button
+var _marine_boarding_label: Label
+var _offensive_salvo_button: Button
+var _warspite_broadside_button: Button
+var _counter_missile_button: Button
+var _holotank: HolotankView
+var _briefing_overlay: Control
+var _debriefing_overlay: Control
+var _debrief_title_label: Label
+var _debrief_body_label: Label
+var _mission_clock_label: Label
+var _next_event_label: Label
+var _contact_count_label: Label
+var _sensor_picture_label: Label
+var _detail_title: Label
+var _detail_range: Label
+var _detail_age: Label
+var _detail_quality: Label
+var _detail_note: Label
+var _station_title_label: Label
+var _station_subtitle_label: Label
+var _tactical_pd_label: Label
+var _ew_status_label: Label
+var _ew_breakdown_label: Label
+var _defense_status_label: Label
+var _defense_aspect_label: Label
+var _astrogator_order_label: Label
+var _flag_comms_status_label: Label
+var _engineering_outcome_label: Label
+var _order_status: Label
+var _prototype_tag_label: Label
+var _offensive_magazine_label: Label
+var _offensive_salvo_status: Label
+var _warspite_magazine_label: Label
+var _warspite_broadside_status: Label
+var _counter_magazine_label: Label
+var _counter_missile_status: Label
+
+
+func _ready() -> void:
+	_mission_state = Mission01BridgeState.new()
+	get_viewport().gui_embed_subwindows = false
+	_build_layout()
+	_build_briefing_overlay()
+	_build_debriefing_overlay()
+	_setup_action_window()
+	_sync_all_ui()
+	_pause_button.text = "RESUME"
+
+
+func _setup_action_window() -> void:
+	_action_window = CinematicActionWindow.new()
+	_action_window.set_mission_state(_mission_state)
+	_action_window.close_requested.connect(_on_action_window_closed)
+	_action_window.visible = DisplayServer.get_name() != "headless"
+	add_child(_action_window)
+	_refresh_action_cam_button()
+
+
+func _toggle_action_window() -> void:
+	if _action_window == null:
+		return
+	_action_window.visible = not _action_window.visible
+	if _action_window.visible:
+		_action_window.grab_focus()
+	_refresh_action_cam_button()
+
+
+func _on_action_window_closed() -> void:
+	if _action_window != null:
+		_action_window.visible = false
+	_refresh_action_cam_button()
+
+
+func _refresh_action_cam_button() -> void:
+	var is_open: bool = _action_window != null and _action_window.visible
+	_action_cam_button.text = "3D CAM: ON" if is_open else "3D CAM: OFF"
+	var accent: Color = COLOR_GHOST if is_open else COLOR_PANEL_EDGE
+	_action_cam_button.add_theme_stylebox_override(
+		"normal",
+		_make_style(Color(0.045, 0.085, 0.13), accent, 6, 7)
+	)
+
+
+func _sync_all_ui() -> void:
+	_select_contact(_selected_contact)
+	_select_station(_selected_station)
+	_refresh_alert_button()
+	_refresh_auto_pause_button()
+	_refresh_speed_buttons()
+	_refresh_contact_visibility()
+	_refresh_mission_clock()
+	_refresh_tactical_picture()
+	_refresh_ew_status()
+	_refresh_defense_status()
+	_refresh_order_status()
+	_refresh_offensive_salvo_status()
+	_refresh_counter_missile_status()
+	_refresh_station_buttons()
+
+
+func _process(delta: float) -> void:
+	if not _paused:
+		var effective_multiplier: float = _mission_state.get_effective_time_multiplier(_time_multiplier)
+		var in_battle_cam: bool = (
+			_action_window != null
+			and _action_window.visible
+			and _action_window.is_in_battle_sequence()
+			and effective_multiplier <= 50.0
+		)
+		if in_battle_cam and effective_multiplier > 1.0:
+			effective_multiplier = 1.0
+			if not _battle_slowdown_active:
+				_battle_slowdown_active = true
+				_set_status("3D BATTLE SEQUENCE  ·  AUTO 1x (RESUMES %s)" % _selected_speed, COLOR_PREDICTION)
+		elif _battle_slowdown_active:
+			_battle_slowdown_active = false
+			_set_status("TIME COMPRESSION RESUMED  ·  %s" % _selected_speed, COLOR_MUTED)
+		_mission_state.advance_frame(delta, effective_multiplier)
+		var auto_pause_reason: String = _mission_state.consume_auto_pause_reason()
+		if not auto_pause_reason.is_empty():
+			_paused = true
+			_pause_button.text = "RESUME"
+			_set_status("AUTO-PAUSE  ·  " + auto_pause_reason, COLOR_ALERT)
+	if (
+		not _debrief_shown
+		and _mission_state.mission_outcome != Mission01BridgeState.MissionOutcome.IN_PROGRESS
+	):
+		_debrief_shown = true
+		_paused = true
+		_pause_button.text = "RESUME"
+		_show_debriefing()
+	_refresh_contact_visibility()
+	_refresh_mission_clock()
+	_refresh_tactical_picture()
+	_refresh_ew_status()
+	_refresh_defense_status()
+	_refresh_order_status()
+	_refresh_offensive_salvo_status()
+	_refresh_counter_missile_status()
+	_refresh_station_buttons()
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if _briefing_overlay.visible or _debriefing_overlay.visible:
+		return
+	if (
+		event is InputEventKey
+		and event.pressed
+		and not event.echo
+		and event.keycode == KEY_SPACE
+	):
+		_toggle_pause()
+
+
+func _build_layout() -> void:
+	var background: ColorRect = ColorRect.new()
+	background.color = COLOR_BACKGROUND
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(background)
+
+	var margin: MarginContainer = MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_top", 10)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_bottom", 10)
+	add_child(margin)
+
+	var layout: VBoxContainer = VBoxContainer.new()
+	layout.add_theme_constant_override("separation", 8)
+	margin.add_child(layout)
+
+	_build_header(layout)
+	_build_main_panels(layout)
+	_build_stations(layout)
+	_build_footer(layout)
+
+
+func _build_header(parent: VBoxContainer) -> void:
+	var header_panel: PanelContainer = _make_panel()
+	header_panel.custom_minimum_size.y = 58.0
+	parent.add_child(header_panel)
+
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	header_panel.add_child(row)
+
+	var mission_column: VBoxContainer = VBoxContainer.new()
+	mission_column.add_theme_constant_override("separation", 2)
+	mission_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(mission_column)
+	mission_column.add_child(_make_label("TASK GROUP 14.2  /  RANS WARSPITE", 15, COLOR_TEXT))
+	mission_column.add_child(_make_label("MISSION 01: DIPLOMATIC IMMUNITY", 11, COLOR_MUTED))
+
+	_alert_button = _make_button(_alert_state, COLOR_ALERT)
+	_alert_button.custom_minimum_size = Vector2(190.0, 38.0)
+	_alert_button.pressed.connect(_toggle_alert)
+	row.add_child(_alert_button)
+
+	var clock_column: VBoxContainer = VBoxContainer.new()
+	clock_column.add_theme_constant_override("separation", 2)
+	clock_column.add_child(_make_label("MISSION CLOCK", 10, COLOR_MUTED))
+	_mission_clock_label = _make_label("T+00:00", 13, COLOR_TEXT)
+	clock_column.add_child(_mission_clock_label)
+	_next_event_label = _make_label("", 10, COLOR_MUTED)
+	clock_column.add_child(_next_event_label)
+	row.add_child(clock_column)
+
+	_pause_button = _make_button("PAUSE", COLOR_PREDICTION)
+	_pause_button.custom_minimum_size = Vector2(70.0, 34.0)
+	_pause_button.pressed.connect(_toggle_pause)
+	row.add_child(_pause_button)
+
+	_auto_pause_button = _make_button("AUTO-PAUSE: ON", COLOR_PREDICTION)
+	_auto_pause_button.custom_minimum_size = Vector2(118.0, 34.0)
+	_auto_pause_button.tooltip_text = "Automatically pause when critical incoming threats are detected."
+	_auto_pause_button.pressed.connect(_toggle_auto_pause)
+	row.add_child(_auto_pause_button)
+
+	_action_cam_button = _make_button("3D CAM: ON", COLOR_GHOST)
+	_action_cam_button.custom_minimum_size = Vector2(96.0, 34.0)
+	_action_cam_button.tooltip_text = "Open or close the separate 3D Optical / Drone Action Window (draggable to a second monitor)."
+	_action_cam_button.pressed.connect(_toggle_action_window)
+	row.add_child(_action_cam_button)
+
+	_debrief_header_button = _make_button("DEBRIEF", COLOR_FRIENDLY)
+	_debrief_header_button.custom_minimum_size = Vector2(78.0, 34.0)
+	_debrief_header_button.visible = false
+	_debrief_header_button.pressed.connect(_show_debriefing)
+	row.add_child(_debrief_header_button)
+
+	var time_controls: HBoxContainer = HBoxContainer.new()
+	time_controls.add_theme_constant_override("separation", 4)
+	for speed in ["1x", "4x", "10x", "20x", "50x"]:
+		var speed_button: Button = _make_button(speed, COLOR_FRIENDLY)
+		speed_button.custom_minimum_size = Vector2(44.0, 34.0)
+		speed_button.pressed.connect(_set_speed.bind(speed))
+		time_controls.add_child(speed_button)
+		_speed_buttons[speed] = speed_button
+	row.add_child(time_controls)
+
+
+func _build_main_panels(parent: VBoxContainer) -> void:
+	var content: HBoxContainer = HBoxContainer.new()
+	content.add_theme_constant_override("separation", 10)
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	parent.add_child(content)
+
+	_build_contact_panel(content)
+	_build_holotank_panel(content)
+	_build_detail_panel(content)
+
+
+func _build_contact_panel(parent: HBoxContainer) -> void:
+	var panel: PanelContainer = _make_panel()
+	panel.custom_minimum_size.x = 250.0
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	parent.add_child(panel)
+
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.add_child(scroll)
+
+	var column: VBoxContainer = VBoxContainer.new()
+	column.add_theme_constant_override("separation", 6)
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(column)
+	column.add_child(_make_label("CONTACTS", 12, COLOR_TEXT))
+	_contact_count_label = _make_label("", 10, COLOR_MUTED)
+	column.add_child(_contact_count_label)
+
+	for contact_id in ["ghost", "destroyers", "cruisers"]:
+		var contact: Dictionary = _mission_state.get_contact_definition(contact_id)
+		var button: Button = _make_button(
+			"%s\n%.1f lm  ·  %s" % [
+				contact["title"],
+				contact["range_light_minutes"],
+				contact["quality"]
+			],
+			COLOR_GHOST if contact_id == "ghost" else COLOR_ENEMY
+		)
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.custom_minimum_size.y = 44.0
+		button.visible = false
+		button.pressed.connect(_select_contact.bind(contact_id))
+		column.add_child(button)
+		_contact_buttons[contact_id] = button
+
+	var detail_divider: HSeparator = HSeparator.new()
+	column.add_child(detail_divider)
+	column.add_child(_make_label("CONTACT INSPECTOR", 11, COLOR_TEXT))
+	_detail_title = _make_label("", 13, COLOR_GHOST)
+	column.add_child(_detail_title)
+	_detail_range = _make_label("", 10, COLOR_TEXT)
+	column.add_child(_detail_range)
+	_detail_age = _make_label("", 10, COLOR_MUTED)
+	column.add_child(_detail_age)
+	_detail_quality = _make_label("", 10, COLOR_PREDICTION)
+	column.add_child(_detail_quality)
+	_detail_note = _make_label("", 10, COLOR_MUTED)
+	_detail_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_detail_note)
+
+	var sensor_divider: HSeparator = HSeparator.new()
+	column.add_child(sensor_divider)
+	_sensor_picture_label = _make_label("PASSIVE SENSOR PICTURE", 10, COLOR_MUTED)
+	_sensor_picture_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_sensor_picture_label)
+
+
+func _build_holotank_panel(parent: HBoxContainer) -> void:
+	var panel: PanelContainer = _make_panel()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	parent.add_child(panel)
+
+	var column: VBoxContainer = VBoxContainer.new()
+	column.add_theme_constant_override("separation", 8)
+	panel.add_child(column)
+
+	var heading: HBoxContainer = HBoxContainer.new()
+	column.add_child(heading)
+	heading.add_child(_make_label("HOLOTANK  /  TACTICAL PICTURE", 13, COLOR_TEXT))
+	var heading_spacer: Control = Control.new()
+	heading_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	heading.add_child(heading_spacer)
+	heading.add_child(_make_label("RELATIVE RANGE · LIGHT-MINUTES", 10, COLOR_MUTED))
+
+	_holotank = HolotankView.new()
+	_holotank.custom_minimum_size = Vector2(400.0, 300.0)
+	_holotank.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_holotank.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_holotank.clip_contents = true
+	_holotank.contact_clicked.connect(_select_contact)
+	_holotank.intercept_option_clicked.connect(_order_intercept_course)
+	column.add_child(_holotank)
+
+	var legend: HBoxContainer = HBoxContainer.new()
+	legend.add_theme_constant_override("separation", 14)
+	column.add_child(legend)
+	legend.add_child(_make_label("● FRIENDLY", 10, COLOR_FRIENDLY))
+	legend.add_child(_make_label("◌ GHOST", 10, COLOR_GHOST))
+	legend.add_child(_make_label("⊕ PREDICTED", 10, COLOR_PREDICTION))
+	legend.add_child(_make_label("● HOSTILE", 10, COLOR_ENEMY))
+	legend.add_child(_make_label("▶ MISSILE", 10, COLOR_PREDICTION))
+
+
+func _build_detail_panel(parent: HBoxContainer) -> void:
+	var panel: PanelContainer = _make_panel()
+	panel.custom_minimum_size.x = 285.0
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	parent.add_child(panel)
+
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.add_child(scroll)
+
+	var column: VBoxContainer = VBoxContainer.new()
+	column.add_theme_constant_override("separation", 8)
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(column)
+
+	_station_title_label = _make_label("TACTICAL STATION", 13, COLOR_TEXT)
+	column.add_child(_station_title_label)
+	_station_subtitle_label = _make_label("", 10, COLOR_MUTED)
+	_station_subtitle_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_station_subtitle_label)
+
+	var header_divider: HSeparator = HSeparator.new()
+	column.add_child(header_divider)
+
+	# --- TACTICAL STATION ---
+	var tactical_view: VBoxContainer = _make_station_view()
+	tactical_view.add_child(_make_label("ONGOING ACTIONS & READINESS", 10, COLOR_MUTED))
+	_tactical_pd_label = _make_label("", 11, COLOR_FRIENDLY)
+	_tactical_pd_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tactical_view.add_child(_tactical_pd_label)
+
+	var tac_div_1: HSeparator = HSeparator.new()
+	tactical_view.add_child(tac_div_1)
+	tactical_view.add_child(_make_label("OFFENSIVE STRIKE  (RANS GALLANT)", 10, COLOR_MUTED))
+	_offensive_magazine_label = _make_label("", 10, COLOR_GHOST)
+	_offensive_magazine_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tactical_view.add_child(_offensive_magazine_label)
+	_offensive_salvo_status = _make_label("", 11, COLOR_MUTED)
+	_offensive_salvo_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tactical_view.add_child(_offensive_salvo_status)
+	_offensive_salvo_button = _make_button("ENGAGE DESTROYER WING", COLOR_GHOST)
+	_offensive_salvo_button.pressed.connect(_fire_offensive_salvo)
+	tactical_view.add_child(_offensive_salvo_button)
+
+	var tac_div_w: HSeparator = HSeparator.new()
+	tactical_view.add_child(tac_div_w)
+	tactical_view.add_child(_make_label("CRUISER BROADSIDE  (RANS WARSPITE)", 10, COLOR_MUTED))
+	_warspite_magazine_label = _make_label("", 10, COLOR_FRIENDLY)
+	_warspite_magazine_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tactical_view.add_child(_warspite_magazine_label)
+	_warspite_broadside_status = _make_label("", 11, COLOR_MUTED)
+	_warspite_broadside_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tactical_view.add_child(_warspite_broadside_status)
+	_warspite_broadside_button = _make_button("FIRE BROADSIDE AT CRUISERS", COLOR_FRIENDLY)
+	_warspite_broadside_button.pressed.connect(_fire_warspite_broadside)
+	tactical_view.add_child(_warspite_broadside_button)
+
+	var tac_div_2: HSeparator = HSeparator.new()
+	tactical_view.add_child(tac_div_2)
+	tactical_view.add_child(_make_label("MISSILE DEFENSE  (RANS SPITFIRE)", 10, COLOR_MUTED))
+	_counter_magazine_label = _make_label("", 10, COLOR_FRIENDLY)
+	_counter_magazine_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tactical_view.add_child(_counter_magazine_label)
+	_counter_missile_status = _make_label("", 11, COLOR_MUTED)
+	_counter_missile_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tactical_view.add_child(_counter_missile_status)
+	_counter_missile_button = _make_button("FIRE COUNTER-MISSILE", COLOR_ALERT)
+	_counter_missile_button.pressed.connect(_fire_counter_missile)
+	tactical_view.add_child(_counter_missile_button)
+	column.add_child(tactical_view)
+	_station_views["TACTICAL"] = tactical_view
+
+	# --- EW STATION ---
+	var ew_view: VBoxContainer = _make_station_view()
+	ew_view.add_child(_make_label("SENSOR & EMISSION STATUS", 10, COLOR_MUTED))
+	_ew_status_label = _make_label("", 11, COLOR_GHOST)
+	_ew_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ew_view.add_child(_ew_status_label)
+	_ew_breakdown_label = _make_label("", 11, COLOR_TEXT)
+	_ew_breakdown_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ew_view.add_child(_ew_breakdown_label)
+	var ew_note: Label = _make_label(
+		"Active radar boosts track quality and hit chance, but exposes task group emissions to enemy counter-EW after light delay.",
+		10,
+		COLOR_MUTED
+	)
+	ew_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ew_view.add_child(ew_note)
+	var ew_div: HSeparator = HSeparator.new()
+	ew_view.add_child(ew_div)
+	ew_view.add_child(_make_label("EW ORDERS", 10, COLOR_MUTED))
+	_sensor_mode_button = _make_button("ENABLE ACTIVE SENSORS", COLOR_GHOST)
+	_sensor_mode_button.pressed.connect(_toggle_sensor_mode)
+	ew_view.add_child(_sensor_mode_button)
+	column.add_child(ew_view)
+	_station_views["EW"] = ew_view
+
+	# --- ASTROGATOR STATION ---
+	var astro_view: VBoxContainer = _make_station_view()
+	astro_view.add_child(_make_label("SHIP ATTITUDE & ASPECT", 10, COLOR_MUTED))
+	_defense_aspect_label = _make_label("", 11, COLOR_ALERT)
+	_defense_aspect_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	astro_view.add_child(_defense_aspect_label)
+	_astrogator_order_label = _make_label("", 10, COLOR_MUTED)
+	_astrogator_order_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	astro_view.add_child(_astrogator_order_label)
+	var astro_div: HSeparator = HSeparator.new()
+	astro_view.add_child(astro_div)
+	astro_view.add_child(_make_label("ROLL / ORIENTATION ORDERS", 10, COLOR_MUTED))
+	_port_sidewall_button = _make_button("PRESENT PORT SIDEWALL", COLOR_FRIENDLY)
+	_port_sidewall_button.pressed.connect(
+		_order_present_aspect.bind(Mission01BridgeState.PresentedAspect.PORT)
+	)
+	astro_view.add_child(_port_sidewall_button)
+	_starboard_sidewall_button = _make_button("PRESENT STARBOARD SIDEWALL", COLOR_FRIENDLY)
+	_starboard_sidewall_button.pressed.connect(
+		_order_present_aspect.bind(Mission01BridgeState.PresentedAspect.STARBOARD)
+	)
+	astro_view.add_child(_starboard_sidewall_button)
+
+	var intercept_div: HSeparator = HSeparator.new()
+	astro_view.add_child(intercept_div)
+	astro_view.add_child(_make_label("CRUISER INTERCEPT PLOTS", 10, COLOR_MUTED))
+	_intercept_status_label = _make_label("", 10, COLOR_MUTED)
+	_intercept_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	astro_view.add_child(_intercept_status_label)
+
+	var intercept_specs: Array[Dictionary] = [
+		{
+			"course": Mission01BridgeState.InterceptCourse.FLANK_INTERCEPT,
+			"id": "FLANK_INTERCEPT",
+			"text": "OPT 1: HIGH-G DIRECT INTERCEPT",
+			"color": COLOR_ALERT,
+			"tip": "Fastest closure toward cruisers; exposes FORE throat during burn."
+		},
+		{
+			"course": Mission01BridgeState.InterceptCourse.BROADSIDE_CLOSURE,
+			"id": "BROADSIDE_CLOSURE",
+			"text": "OPT 2: OBLIQUE BROADSIDE CLOSURE",
+			"color": COLOR_GHOST,
+			"tip": "Angled approach keeping Sidewall toward threat; +10% lateral PD evasion."
+		},
+		{
+			"course": Mission01BridgeState.InterceptCourse.HOLD_COURSE,
+			"id": "HOLD_COURSE",
+			"text": "OPT 3: DEFENSIVE STAND-OFF",
+			"color": COLOR_FRIENDLY,
+			"tip": "Holds defensive stand-off; maximizes counter-missile interception window."
+		}
+	]
+	for spec in intercept_specs:
+		var btn: Button = _make_button(spec["text"], spec["color"])
+		btn.tooltip_text = spec["tip"]
+		btn.pressed.connect(_order_intercept_course.bind(spec["course"]))
+		btn.mouse_entered.connect(
+			func() -> void: _holotank.set_intercept_preview(_selected_station == "ASTROGATOR", spec["id"])
+		)
+		btn.mouse_exited.connect(
+			func() -> void: _holotank.set_intercept_preview(_selected_station == "ASTROGATOR", "")
+		)
+		astro_view.add_child(btn)
+		_intercept_buttons[spec["course"]] = btn
+
+	var hyper_div: HSeparator = HSeparator.new()
+	astro_view.add_child(hyper_div)
+	astro_view.add_child(_make_label("MISSION ORBIT & ESCAPE", 10, COLOR_MUTED))
+	_caledon_orbit_button = _make_button("PLOT ORBIT: CALEDON PRIME", COLOR_FRIENDLY)
+	_caledon_orbit_button.tooltip_text = "Available once enemy cruisers are neutralized and space is clear. Auto-warps to Caledon Prime orbit to complete the diplomatic mission."
+	_caledon_orbit_button.pressed.connect(
+		_order_intercept_course.bind(Mission01BridgeState.InterceptCourse.ORBIT_CALEDON)
+	)
+	astro_view.add_child(_caledon_orbit_button)
+
+	_hyper_out_button = _make_button("HYPER OUT  (ESCAPE TO BORDER)", COLOR_PREDICTION)
+	_hyper_out_button.tooltip_text = "Plot escape course to the system Hyper-Limit. Auto-warps if enemy cannot intercept; exposes AFT throat."
+	_hyper_out_button.pressed.connect(
+		_order_intercept_course.bind(Mission01BridgeState.InterceptCourse.HYPER_OUT)
+	)
+	_hyper_out_button.mouse_entered.connect(
+		func() -> void: _holotank.set_intercept_preview(_selected_station == "ASTROGATOR", "HYPER_OUT")
+	)
+	_hyper_out_button.mouse_exited.connect(
+		func() -> void: _holotank.set_intercept_preview(_selected_station == "ASTROGATOR", "")
+	)
+	astro_view.add_child(_hyper_out_button)
+
+	column.add_child(astro_view)
+	_station_views["ASTROGATOR"] = astro_view
+
+	# --- FLAG COMMS STATION ---
+	var comms_view: VBoxContainer = _make_station_view()
+	comms_view.add_child(_make_label("SUBORDINATE ESCORT DIVISION", 10, COLOR_MUTED))
+	_flag_comms_status_label = _make_label("", 11, COLOR_TEXT)
+	_flag_comms_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	comms_view.add_child(_flag_comms_status_label)
+	var comms_note: Label = _make_label(
+		"Establishing the escort screen positions RANS Spitfire and RANS Gallant ahead of Warspite, adding +35% Point Defense interception.",
+		10,
+		COLOR_MUTED
+	)
+	comms_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	comms_view.add_child(comms_note)
+	var comms_div: HSeparator = HSeparator.new()
+	comms_view.add_child(comms_div)
+	comms_view.add_child(_make_label("FLEET C2 ORDERS", 10, COLOR_MUTED))
+	_screen_order_button = _make_button("ORDER ESCORT SCREEN", COLOR_FRIENDLY)
+	_screen_order_button.pressed.connect(_issue_escort_screen_order)
+	comms_view.add_child(_screen_order_button)
+
+	var hail_div: HSeparator = HSeparator.new()
+	comms_view.add_child(hail_div)
+	comms_view.add_child(_make_label("CONTACT HAILING  (LIGHT-SPEED RTT)", 10, COLOR_MUTED))
+	_hail_contact_button = _make_button("HAIL SELECTED CONTACT", COLOR_GHOST)
+	_hail_contact_button.pressed.connect(_hail_selected_contact)
+	comms_view.add_child(_hail_contact_button)
+	_hail_status_label = _make_label("", 10, COLOR_MUTED)
+	_hail_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	comms_view.add_child(_hail_status_label)
+	_hail_response_label = _make_label("", 10, COLOR_TEXT)
+	_hail_response_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	comms_view.add_child(_hail_response_label)
+
+	var board_div: HSeparator = HSeparator.new()
+	comms_view.add_child(board_div)
+	comms_view.add_child(_make_label("MARINE BOARDING & INTELLIGENCE", 10, COLOR_MUTED))
+	_marine_boarding_button = _make_button("DISPATCH MARINE BOARDING SHUTTLE", COLOR_PREDICTION)
+	_marine_boarding_button.pressed.connect(_dispatch_marine_boarding)
+	comms_view.add_child(_marine_boarding_button)
+	_marine_boarding_label = _make_label("", 10, COLOR_MUTED)
+	_marine_boarding_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	comms_view.add_child(_marine_boarding_label)
+
+	column.add_child(comms_view)
+	_station_views["FLAG COMMS"] = comms_view
+
+	# --- ENGINEERING STATION ---
+	var eng_view: VBoxContainer = _make_station_view()
+	eng_view.add_child(_make_label("RANS WARSPITE INTEGRITY", 10, COLOR_MUTED))
+	_defense_status_label = _make_label("", 11, COLOR_FRIENDLY)
+	_defense_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	eng_view.add_child(_defense_status_label)
+	_engineering_outcome_label = _make_label("", 11, COLOR_MUTED)
+	_engineering_outcome_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	eng_view.add_child(_engineering_outcome_label)
+	var eng_div: HSeparator = HSeparator.new()
+	eng_view.add_child(eng_div)
+	var eng_note: Label = _make_label(
+		"Reactor overdrive, heat dissipation, and damage control teams are scheduled for a later milestone.",
+		10,
+		COLOR_MUTED
+	)
+	eng_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	eng_view.add_child(eng_note)
+	column.add_child(eng_view)
+	_station_views["ENGINEERING"] = eng_view
+
+
+func _make_station_view() -> VBoxContainer:
+	var view: VBoxContainer = VBoxContainer.new()
+	view.add_theme_constant_override("separation", 7)
+	view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	view.visible = false
+	return view
+
+
+func _build_stations(parent: VBoxContainer) -> void:
+	var panel: PanelContainer = _make_panel()
+	panel.custom_minimum_size.y = 50.0
+	parent.add_child(panel)
+
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	panel.add_child(row)
+	row.add_child(_make_label("BRIDGE STATIONS", 11, COLOR_MUTED))
+
+	var spacer: Control = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(spacer)
+
+	for station in ["ASTROGATOR", "TACTICAL", "EW", "FLAG COMMS", "ENGINEERING"]:
+		var station_button: Button = _make_button(station, COLOR_FRIENDLY)
+		station_button.custom_minimum_size = Vector2(142.0, 34.0)
+		station_button.pressed.connect(_select_station.bind(station))
+		row.add_child(station_button)
+		_station_buttons[station] = station_button
+
+
+func _build_briefing_overlay() -> void:
+	_briefing_overlay = _make_modal_backdrop()
+	add_child(_briefing_overlay)
+
+	var center: CenterContainer = CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_briefing_overlay.add_child(center)
+
+	var card: PanelContainer = PanelContainer.new()
+	card.custom_minimum_size = Vector2(680.0, 0.0)
+	card.add_theme_stylebox_override(
+		"panel",
+		_make_style(Color(0.024, 0.05, 0.088, 0.98), COLOR_FRIENDLY, 10, 22)
+	)
+	center.add_child(card)
+
+	var col: VBoxContainer = VBoxContainer.new()
+	col.add_theme_constant_override("separation", 10)
+	card.add_child(col)
+
+	col.add_child(_make_label("TACTICAL BRIEFING  ·  TASK GROUP 14.2", 11, COLOR_MUTED))
+	col.add_child(_make_label("MISSION 01: DIPLOMATIC IMMUNITY", 19, COLOR_FRIENDLY))
+	col.add_child(_make_label("Caledon System  ·  Allied Independent Republic", 11, COLOR_TEXT))
+	col.add_child(HSeparator.new())
+
+	var brief_body: Label = _make_label(
+		"ORDERS — ROUTINE DIPLOMATIC ESCORT:\n"
+		+ "Task Group 14.2 is assigned to escort the Republic diplomatic envoy aboard RANS Warspite (CL, Vanguard-class) "
+		+ "into high orbit above Caledon Prime. High Command considers this courtesy visit tedious but politically essential "
+		+ "to improve trade and security relations with the Caledon system government.\n\n"
+		+ "ASSIGNED FORCE (TASK GROUP 14.2):\n"
+		+ "• RANS Warspite (CL, Vanguard-class) — Flagship & Diplomatic Transport\n"
+		+ "• RANS Spitfire (DD) — Close Escort\n"
+		+ "• RANS Gallant (DD) — Escort & Sensor Picket\n\n"
+		+ "STANDING INSTRUCTIONS:\n"
+		+ "• Maintain Cruise Condition on final approach; local space is assessed as quiet and secure.\n"
+		+ "• Keep passive navigational watch and log any routine traffic or sensor anomalies near the outer gas giant.\n"
+		+ "• Use the Bridge Stations bar below to review station status and issue orders; hover over holotank contacts for details.",
+		11,
+		COLOR_TEXT
+	)
+	brief_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(brief_body)
+
+	col.add_child(HSeparator.new())
+	var btn_row: HBoxContainer = HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_END
+	var begin_btn: Button = _make_button("BEGIN MISSION", COLOR_FRIENDLY)
+	begin_btn.custom_minimum_size = Vector2(180.0, 40.0)
+	begin_btn.pressed.connect(_begin_mission)
+	btn_row.add_child(begin_btn)
+	col.add_child(btn_row)
+
+
+func _build_debriefing_overlay() -> void:
+	_debriefing_overlay = _make_modal_backdrop()
+	_debriefing_overlay.visible = false
+	add_child(_debriefing_overlay)
+
+	var center: CenterContainer = CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_debriefing_overlay.add_child(center)
+
+	var card: PanelContainer = PanelContainer.new()
+	card.custom_minimum_size = Vector2(640.0, 0.0)
+	card.add_theme_stylebox_override(
+		"panel",
+		_make_style(Color(0.024, 0.05, 0.088, 0.98), COLOR_PREDICTION, 10, 22)
+	)
+	center.add_child(card)
+
+	var col: VBoxContainer = VBoxContainer.new()
+	col.add_theme_constant_override("separation", 10)
+	card.add_child(col)
+
+	col.add_child(_make_label("AFTER-ACTION DEBRIEFING  ·  MISSION 01", 11, COLOR_MUTED))
+	_debrief_title_label = _make_label("", 19, COLOR_FRIENDLY)
+	col.add_child(_debrief_title_label)
+	col.add_child(HSeparator.new())
+
+	_debrief_body_label = _make_label("", 11, COLOR_TEXT)
+	_debrief_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_debrief_body_label)
+
+	col.add_child(HSeparator.new())
+	var btn_row: HBoxContainer = HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 10)
+	btn_row.alignment = BoxContainer.ALIGNMENT_END
+
+	var inspect_btn: Button = _make_button("INSPECT HOLOTANK", COLOR_MUTED)
+	inspect_btn.custom_minimum_size = Vector2(160.0, 38.0)
+	inspect_btn.pressed.connect(func() -> void: _debriefing_overlay.visible = false)
+	btn_row.add_child(inspect_btn)
+
+	var replay_btn: Button = _make_button("REPLAY MISSION", COLOR_FRIENDLY)
+	replay_btn.custom_minimum_size = Vector2(160.0, 38.0)
+	replay_btn.pressed.connect(_restart_mission)
+	btn_row.add_child(replay_btn)
+	col.add_child(btn_row)
+
+
+func _make_modal_backdrop() -> ColorRect:
+	var backdrop: ColorRect = ColorRect.new()
+	backdrop.color = Color(0.008, 0.018, 0.036, 0.84)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	return backdrop
+
+
+func _begin_mission() -> void:
+	_briefing_overlay.visible = false
+	_paused = false
+	_pause_button.text = "PAUSE"
+	_set_status("MISSION 01 UNDERWAY  ·  Select Bridge Stations below to issue orders.", COLOR_FRIENDLY)
+
+
+func _show_debriefing() -> void:
+	var info: Dictionary = _mission_state.get_debriefing_summary()
+	_debrief_header_button.visible = true
+	var is_victory: bool = info["mission_outcome"] == "VICTORY"
+	var is_escaped: bool = info["mission_outcome"] == "ESCAPED"
+	if is_victory:
+		_debrief_title_label.text = "MISSION ACCOMPLISHED — RAIDERS RETREATING"
+		_debrief_title_label.add_theme_color_override("font_color", COLOR_FRIENDLY)
+	elif is_escaped:
+		_debrief_title_label.text = "HYPER-TRANSLATION COMPLETE — TASK GROUP ESCAPED"
+		_debrief_title_label.add_theme_color_override("font_color", COLOR_PREDICTION)
+	else:
+		_debrief_title_label.text = "MISSION FAILED — RANS WARSPITE DESTROYED"
+		_debrief_title_label.add_theme_color_override("font_color", COLOR_ALERT)
+	var flank_text: String = "Prevented (Destroyer wing defeated)"
+	if info["flank_salvo_launched"]:
+		flank_text = "Launched by surviving forward destroyers"
+	elif not info["forward_wing_defeated"]:
+		flank_text = "Destroyer wing survived"
+
+	var orbit_text: String = (
+		"DELIVERED TO CALEDON PRIME ORBIT"
+		if info["caledon_orbit_achieved"]
+		else ("ABORTED (HYPER ESCAPE)" if is_escaped else "NOT REACHED")
+	)
+	var intel_block: String = ""
+	if _mission_state.intel_captured:
+		intel_block = (
+			"\n\nCAPTURED INTELLIGENCE — THE VAELOR HEGEMONY:\n"
+			+ "• Raiders Unmasked: VHCS Iron Talon & VHCS Black Spire (3rd Raider Squadron)\n"
+			+ "• Faction Bonus Unlocked: +10% EW Track Quality vs. Vaelor Hegemony\n"
+			+ "• Story Branch Unlocked: Operation Starfall (Trace Vaelor Staging Depot)"
+		)
+	_debrief_body_label.text = (
+		"ENGAGEMENT TIME:  T+%s\n"
+		+ "DIPLOMATIC ENVOY:  %s\n"
+		+ "ENEMY CRUISERS:  %s (Hull %.0f%%  ·  Commander: %s)\n"
+		+ "FORWARD DESTROYER WING:  %s\n"
+		+ "FLAGSHIP INTEGRITY:  Hull %.0f%%  ·  Port SW %.0f%%  ·  Starboard SW %.0f%%\n\n"
+		+ "SALVO & DEFENSE BREAKDOWN:\n"
+		+ "• Hostile Missiles Launched:  %d  (CM: %d  ·  PD: %d  ·  Impacts: %d)\n"
+		+ "• Warspite Broadsides Fired:  %d / %d\n"
+		+ "• Spitfire CM Salvos Fired:  %d / %d  ·  Gallant Strikes:  %d / %d"
+		+ intel_block
+	) % [
+		_format_duration(info["sim_time_seconds"]),
+		orbit_text,
+		info["cruiser_group_state"],
+		info["cruiser_group_hull_hp"],
+		info["enemy_commander_personality"],
+		flank_text,
+		info["hull_hp"],
+		info["port_sidewall_hp"],
+		info["starboard_sidewall_hp"],
+		info["enemy_total"],
+		info["enemy_cm_intercepted"],
+		info["enemy_pd_intercepted"],
+		info["enemy_impacted"],
+		info["warspite_salvos_used"],
+		info["warspite_salvos_max"],
+		info["counter_salvos_used"],
+		info["counter_salvos_max"],
+		info["offensive_salvos_used"],
+		info["offensive_salvos_max"]
+	]
+	_debriefing_overlay.visible = true
+
+
+func _restart_mission() -> void:
+	_mission_state = Mission01BridgeState.new()
+	if _action_window != null:
+		_action_window.set_mission_state(_mission_state)
+	_debrief_shown = false
+	_debriefing_overlay.visible = false
+	_briefing_overlay.visible = false
+	_debrief_header_button.visible = false
+	_selected_contact = "ghost"
+	_selected_station = "TACTICAL"
+	_selected_speed = "1x"
+	_time_multiplier = 1.0
+	_paused = false
+	_pause_button.text = "PAUSE"
+	_prototype_tag_label.text = "PROTOTYPE  ·  LAYERED DEFENSE  ·  MISSION 01"
+	_prototype_tag_label.add_theme_color_override("font_color", COLOR_MUTED)
+	_sync_all_ui()
+	_set_status("MISSION 01 RESTARTED  ·  T+00:00", COLOR_FRIENDLY)
+
+
+func _build_footer(parent: VBoxContainer) -> void:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	parent.add_child(row)
+
+	_order_status = _make_label(
+		"READY  ·  Select a contact to inspect its delayed track.",
+		11,
+		COLOR_MUTED
+	)
+	_order_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(_order_status)
+	_prototype_tag_label = _make_label(
+		"PROTOTYPE  ·  LAYERED DEFENSE  ·  MISSION 01",
+		10,
+		COLOR_MUTED
+	)
+	row.add_child(_prototype_tag_label)
+
+
+func _make_panel() -> PanelContainer:
+	var panel: PanelContainer = PanelContainer.new()
+	panel.add_theme_stylebox_override(
+		"panel",
+		_make_style(COLOR_PANEL, COLOR_PANEL_EDGE, 8, 9)
+	)
+	return panel
+
+
+func _make_label(text: String, font_size: int, color: Color) -> Label:
+	var label: Label = Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	return label
+
+
+func _make_button(text: String, accent: Color) -> Button:
+	var button: Button = Button.new()
+	button.text = text
+	button.add_theme_font_size_override("font_size", 11)
+	button.add_theme_color_override("font_color", COLOR_TEXT)
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	button.add_theme_stylebox_override(
+		"normal",
+		_make_style(Color(0.045, 0.085, 0.13), COLOR_PANEL_EDGE, 6, 7)
+	)
+	button.add_theme_stylebox_override(
+		"hover",
+		_make_style(Color(0.075, 0.13, 0.19), accent, 6, 7)
+	)
+	button.add_theme_stylebox_override(
+		"pressed",
+		_make_style(Color(0.10, 0.17, 0.23), accent, 6, 7)
+	)
+	button.add_theme_stylebox_override(
+		"focus",
+		_make_style(Color.TRANSPARENT, accent, 6, 7)
+	)
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	return button
+
+
+func _make_style(
+	fill: Color,
+	border: Color,
+	radius: int,
+	padding: int
+) -> StyleBoxFlat:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = fill
+	style.border_color = border
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(radius)
+	style.set_content_margin_all(padding)
+	return style
+
+
+func _select_contact(contact_id: String) -> void:
+	if not _mission_state.get_available_contact_ids().has(contact_id):
+		return
+	_selected_contact = contact_id
+	var report: Dictionary = _mission_state.get_contact_report(contact_id)
+	if not report.get("available", false):
+		push_error("Selected contact has no available sensor report: " + contact_id)
+		return
+	_detail_title.text = report["title"]
+	_detail_range.text = "Estimated range: %.1f lm" % report["range_light_minutes"]
+	_detail_age.text = "Signal age: " + _format_duration(report["delay_seconds"])
+	_detail_quality.text = "Track quality: " + report["quality"]
+	_detail_note.text = report["note"]
+	_detail_title.add_theme_color_override(
+		"font_color",
+		COLOR_GHOST if contact_id == "ghost" else COLOR_ENEMY
+	)
+
+	for id in _contact_buttons:
+		var button: Button = _contact_buttons[id]
+		var accent: Color = COLOR_GHOST if id == "ghost" else COLOR_ENEMY
+		var fill: Color = Color(0.10, 0.16, 0.21) if id == contact_id else Color(0.045, 0.085, 0.13)
+		button.add_theme_stylebox_override(
+			"normal",
+			_make_style(fill, accent if id == contact_id else COLOR_PANEL_EDGE, 6, 9)
+		)
+
+
+func _toggle_alert() -> void:
+	_mission_state.toggle_alert_state()
+	_refresh_alert_button()
+
+
+func _refresh_alert_button() -> void:
+	_alert_state = (
+		"BATTLE STATIONS"
+		if _mission_state.is_battle_stations()
+		else "CRUISE CONDITION"
+	)
+	_alert_button.text = _alert_state
+	var alert_color: Color = COLOR_ALERT if _alert_state == "BATTLE STATIONS" else COLOR_FRIENDLY
+	_alert_button.add_theme_stylebox_override(
+		"normal",
+		_make_style(Color(0.045, 0.085, 0.13), alert_color, 6, 9)
+	)
+	_alert_button.add_theme_stylebox_override(
+		"hover",
+		_make_style(Color(0.075, 0.13, 0.19), alert_color, 6, 9)
+	)
+	_set_status("ALERT STATE  ·  " + _alert_state, alert_color)
+
+
+func _set_speed(speed: String) -> void:
+	_selected_speed = speed
+	match speed:
+		"1x":
+			_time_multiplier = 1.0
+		"4x":
+			_time_multiplier = 4.0
+		"10x":
+			_time_multiplier = 10.0
+		"20x":
+			_time_multiplier = 20.0
+		"50x":
+			_time_multiplier = 50.0
+	_refresh_speed_buttons()
+	_set_status("TIME COMPRESSION  ·  %s" % speed, COLOR_MUTED)
+
+
+func _refresh_speed_buttons() -> void:
+	for speed in _speed_buttons:
+		var button: Button = _speed_buttons[speed]
+		var selected: bool = speed == _selected_speed
+		var accent: Color = COLOR_FRIENDLY if selected else COLOR_PANEL_EDGE
+		var fill: Color = Color(0.10, 0.16, 0.21) if selected else Color(0.045, 0.085, 0.13)
+		button.add_theme_stylebox_override(
+			"normal",
+			_make_style(fill, accent, 6, 9)
+		)
+
+
+func _refresh_contact_visibility() -> void:
+	var available_ids: Array[String] = _mission_state.get_available_contact_ids()
+	for contact_id in _contact_buttons:
+		var button: Button = _contact_buttons[contact_id]
+		button.visible = available_ids.has(contact_id)
+	_contact_count_label.text = "%d reported  ·  %d unreported" % [
+		available_ids.size(),
+		_contact_buttons.size() - available_ids.size()
+	]
+
+
+func _refresh_mission_clock() -> void:
+	var elapsed_seconds: int = int(_mission_state.get_sim_time_seconds())
+	_mission_clock_label.text = "T+%02d:%02d" % [
+		elapsed_seconds / 60,
+		elapsed_seconds % 60
+	]
+	_next_event_label.text = "NEXT  ·  " + _mission_state.get_next_event_text()
+
+
+func _refresh_tactical_picture() -> void:
+	_holotank.set_tactical_picture(_mission_state.get_tactical_picture())
+
+
+func _refresh_ew_status() -> void:
+	var ew: Dictionary = _mission_state.get_ew_summary()
+	var is_active: bool = ew["sensor_mode"] == "ACTIVE"
+	var is_transmitting: bool = ew["sensor_order_status"] == "TRANSMITTING"
+
+	_sensor_mode_button.disabled = is_transmitting
+	if is_transmitting:
+		_sensor_mode_button.text = "SWITCHING TO %s  ·  %s" % [
+			ew["pending_sensor_mode"],
+			_format_duration(ew["sensor_order_remaining_seconds"])
+		]
+	elif is_active:
+		_sensor_mode_button.text = "RETURN TO PASSIVE SENSORS"
+	else:
+		_sensor_mode_button.text = "ENABLE ACTIVE SENSORS"
+
+	var emission_tag: String = "STEALTH"
+	var status_color: Color = COLOR_GHOST
+	if ew["enemy_counter_ew_active"]:
+		emission_tag = "EXPOSED  ·  ENEMY COUNTER-EW"
+		status_color = COLOR_ALERT
+	elif ew["task_group_exposed"]:
+		emission_tag = "EMISSIONS EXPOSED"
+		status_color = COLOR_PREDICTION
+
+	_ew_status_label.text = "EW: %s  ·  %s" % [ew["sensor_mode"], emission_tag]
+	_ew_status_label.add_theme_color_override("font_color", status_color)
+	_ew_breakdown_label.text = (
+		"S %.0f / J %.0f / D %.0f / N %.0f  ·  Q %.0f%%  ·  CM %.0f%%"
+		% [
+			ew["sensor_strength"],
+			ew["enemy_jammer_strength"],
+			ew["enemy_decoy_strength"],
+			ew["background_noise"],
+			ew["track_quality"] * 100.0,
+			ew["hit_probability"] * 100.0
+		]
+	)
+	if is_active:
+		_sensor_picture_label.text = "ACTIVE RADAR  ·  %s" % emission_tag
+		_sensor_picture_label.add_theme_color_override("font_color", status_color)
+	elif ew["task_group_exposed"]:
+		_sensor_picture_label.text = "PASSIVE SENSORS  ·  %s" % emission_tag
+		_sensor_picture_label.add_theme_color_override("font_color", status_color)
+	else:
+		_sensor_picture_label.text = "PASSIVE SENSOR PICTURE"
+		_sensor_picture_label.add_theme_color_override("font_color", COLOR_MUTED)
+
+
+func _toggle_sensor_mode() -> void:
+	if not _mission_state.toggle_sensor_mode():
+		_set_status("SENSOR MODE ORDER ALREADY IN TRANSMISSION", COLOR_MUTED)
+		return
+	var ew: Dictionary = _mission_state.get_ew_summary()
+	_set_status(
+		"SENSOR ORDER QUEUED  ·  SWITCHING TO %s (%s)"
+		% [ew["pending_sensor_mode"], _format_duration(ew["sensor_order_remaining_seconds"])],
+		COLOR_PREDICTION
+	)
+	_refresh_ew_status()
+
+
+func _toggle_auto_pause() -> void:
+	_mission_state.toggle_auto_pause_on_salvo_warning()
+	_refresh_auto_pause_button()
+
+
+func _refresh_auto_pause_button() -> void:
+	var enabled: bool = _mission_state.auto_pause_on_salvo_warning
+	_auto_pause_button.text = "AUTO-PAUSE: ON" if enabled else "AUTO-PAUSE: OFF"
+	var accent: Color = COLOR_PREDICTION if enabled else COLOR_PANEL_EDGE
+	_auto_pause_button.add_theme_stylebox_override(
+		"normal",
+		_make_style(Color(0.045, 0.085, 0.13), accent, 6, 7)
+	)
+
+
+func _refresh_defense_status() -> void:
+	var defense: Dictionary = _mission_state.get_defense_summary()
+	_defense_status_label.text = (
+		"HULL: %.0f%%\nPORT SIDEWALL: %.0f%%\nSTARBOARD SIDEWALL: %.0f%%"
+		% [
+			defense["hull_hp"],
+			defense["port_sidewall_hp"],
+			defense["starboard_sidewall_hp"]
+		]
+	)
+	var hull_color: Color = (
+		COLOR_ALERT
+		if defense["hull_hp"] < defense["max_hull_hp"]
+		else COLOR_FRIENDLY
+	)
+	_defense_status_label.add_theme_color_override("font_color", hull_color)
+
+	var pd_tag: String = "POINT DEFENSE: %.0f%%" % (defense["pd_probability"] * 100.0)
+	if defense["screen_pd_bonus_active"]:
+		pd_tag += "  (SPITFIRE SCREEN)"
+	_tactical_pd_label.text = pd_tag
+	_tactical_pd_label.add_theme_color_override(
+		"font_color",
+		COLOR_FRIENDLY if defense["screen_pd_bonus_active"] else COLOR_MUTED
+	)
+
+	var shield_tag: String = "SHIELDED" if defense["aspect_shielded"] else "UNSHIELDED THROAT"
+	_defense_aspect_label.text = "PRESENTED ASPECT: %s (%s)" % [
+		defense["presented_aspect"],
+		shield_tag
+	]
+	_defense_aspect_label.add_theme_color_override(
+		"font_color",
+		COLOR_FRIENDLY if defense["aspect_shielded"] else COLOR_ALERT
+	)
+
+	var is_transmitting: bool = defense["aspect_order_status"] == "TRANSMITTING"
+	if is_transmitting:
+		_astrogator_order_label.text = "ROLLING TO %s SIDEWALL  ·  ETA %s" % [
+			defense["pending_aspect"],
+			_format_duration(defense["aspect_order_remaining_seconds"])
+		]
+		_astrogator_order_label.add_theme_color_override("font_color", COLOR_PREDICTION)
+	elif not _mission_state.is_battle_stations():
+		_astrogator_order_label.text = "Raise Battle Stations to order a combat roll."
+		_astrogator_order_label.add_theme_color_override("font_color", COLOR_MUTED)
+	else:
+		_astrogator_order_label.text = "Helm ready for sidewall roll order (60s execution)."
+		_astrogator_order_label.add_theme_color_override("font_color", COLOR_MUTED)
+
+	_port_sidewall_button.disabled = not _mission_state.can_order_present_aspect(
+		Mission01BridgeState.PresentedAspect.PORT
+	)
+	_starboard_sidewall_button.disabled = not _mission_state.can_order_present_aspect(
+		Mission01BridgeState.PresentedAspect.STARBOARD
+	)
+
+	var intercept_status: String = _mission_state.get_intercept_order_status()
+	if (
+		intercept_status == "ACTIVE"
+		and _mission_state.intercept_course == Mission01BridgeState.InterceptCourse.HYPER_OUT
+	):
+		var eta_txt: String = _format_duration(_mission_state.get_hyper_limit_eta_seconds())
+		if _mission_state.is_hyper_out_fast_forward_allowed():
+			_intercept_status_label.text = (
+				"HYPER OUT: CLEAR ESCAPE  ·  60x WARP\nHyper-Limit ETA: %s  ·  Enemy cannot intercept"
+				% eta_txt
+			)
+			_intercept_status_label.add_theme_color_override("font_color", COLOR_PREDICTION)
+		else:
+			_intercept_status_label.text = (
+				"HYPER OUT: CONTESTED  ·  NORMAL TIME\nHyper-Limit ETA: %s  ·  Enemy can intercept!"
+				% eta_txt
+			)
+			_intercept_status_label.add_theme_color_override("font_color", COLOR_ALERT)
+	elif intercept_status == "TRANSMITTING":
+		_intercept_status_label.text = "PLOTTING COURSE  ·  ETA %s" % _format_duration(
+			_mission_state.get_intercept_order_remaining_seconds()
+		)
+		_intercept_status_label.add_theme_color_override("font_color", COLOR_PREDICTION)
+	elif intercept_status == "ACTIVE":
+		var pic: Dictionary = _mission_state.get_tactical_picture()
+		_intercept_status_label.text = (
+			"EXECUTING: %s\nSpeed: %.4fc  ·  Burn: %.1f km/s²\nCruiser range: %.2f lm  ·  Closing: %.4fc"
+			% [
+				_mission_state.get_intercept_course_name(),
+				pic.get("flagship_speed_c", 0.0),
+				pic.get("flagship_accel_mps2", 0.0) / 1000.0,
+				pic.get("cruiser_live_range_lm", 8.0),
+				pic.get("cruiser_closing_c", 0.0)
+			]
+		)
+		_intercept_status_label.add_theme_color_override("font_color", COLOR_GHOST)
+	elif not _mission_state.can_plot_cruiser_intercept():
+		_intercept_status_label.text = "No hostile capital tracks confirmed. Hyper Out escape is always available."
+		_intercept_status_label.add_theme_color_override("font_color", COLOR_MUTED)
+	else:
+		_intercept_status_label.text = "3 intercept plots displayed on Holotank. Select a course below or click its marker."
+		_intercept_status_label.add_theme_color_override("font_color", COLOR_FRIENDLY)
+
+	for course_key in _intercept_buttons:
+		var ibtn: Button = _intercept_buttons[course_key]
+		ibtn.disabled = not _mission_state.can_order_intercept_course(course_key)
+	_caledon_orbit_button.disabled = not _mission_state.can_order_caledon_orbit()
+	_hyper_out_button.disabled = not _mission_state.can_order_intercept_course(
+		Mission01BridgeState.InterceptCourse.HYPER_OUT
+	)
+
+	if defense["mission_outcome"] == "VICTORY":
+		_engineering_outcome_label.text = "STATUS: SALVO SURVIVED (%s)" % defense["last_defense_outcome"]
+		_engineering_outcome_label.add_theme_color_override("font_color", COLOR_FRIENDLY)
+		_prototype_tag_label.text = "MISSION 01 SALVO SURVIVED  ·  " + defense["last_defense_outcome"]
+		_prototype_tag_label.add_theme_color_override("font_color", COLOR_FRIENDLY)
+	elif defense["mission_outcome"] == "ESCAPED":
+		_engineering_outcome_label.text = "STATUS: ESCAPED VIA HYPER-TRANSLATION"
+		_engineering_outcome_label.add_theme_color_override("font_color", COLOR_PREDICTION)
+		_prototype_tag_label.text = "MISSION ABORTED  ·  TASK GROUP ESCAPED"
+		_prototype_tag_label.add_theme_color_override("font_color", COLOR_PREDICTION)
+	elif defense["mission_outcome"] == "DEFEAT":
+		_engineering_outcome_label.text = "STATUS: FLAGSHIP LOST (MISSION FAILED)"
+		_engineering_outcome_label.add_theme_color_override("font_color", COLOR_ALERT)
+		_prototype_tag_label.text = "MISSION FAILED  ·  FLAGSHIP DESTROYED"
+		_prototype_tag_label.add_theme_color_override("font_color", COLOR_ALERT)
+	else:
+		_engineering_outcome_label.text = "STATUS: ALL SYSTEMS NOMINAL"
+		_engineering_outcome_label.add_theme_color_override("font_color", COLOR_MUTED)
+
+
+func _order_intercept_course(target_course: int) -> void:
+	if not _mission_state.order_intercept_course(target_course):
+		if not _mission_state.is_battle_stations():
+			_set_status("RAISE BATTLE STATIONS BEFORE PLOTTING COMBAT INTERCEPT", COLOR_ALERT)
+		elif not _mission_state.can_plot_cruiser_intercept():
+			_set_status("NO CONFIRMED CRUISER TRACKS FOR INTERCEPT", COLOR_MUTED)
+		else:
+			_set_status("INTERCEPT COURSE ALREADY ACTIVE OR TRANSMITTING", COLOR_MUTED)
+		return
+	_set_status(
+		"ASTROGATOR PLOTTING INTERCEPT  ·  %s (60s)"
+		% _mission_state.get_intercept_course_name(target_course),
+		COLOR_PREDICTION
+	)
+	_refresh_defense_status()
+
+
+func _order_present_aspect(target_aspect: int) -> void:
+	if not _mission_state.order_present_aspect(target_aspect):
+		if not _mission_state.is_battle_stations():
+			_set_status("RAISE BATTLE STATIONS BEFORE ORDERING SIDEWALL ROLL", COLOR_ALERT)
+		else:
+			_set_status("SIDEWALL MANEUVER ALREADY IN TRANSMISSION OR ACTIVE", COLOR_MUTED)
+		return
+	_refresh_defense_status()
+
+
+func _refresh_order_status() -> void:
+	match _mission_state.get_screen_order_status():
+		"TRANSMITTING":
+			_screen_order_button.disabled = true
+			_flag_comms_status_label.text = (
+				"ESCORT ORDER TRANSMITTING  ·  %s"
+				% _format_duration(_mission_state.get_screen_order_remaining_seconds())
+			)
+			_flag_comms_status_label.add_theme_color_override("font_color", COLOR_PREDICTION)
+		"ACTIVE":
+			_screen_order_button.disabled = true
+			if _mission_state.is_escort_screen_formation_established():
+				_flag_comms_status_label.text = "SCREEN FORMATION ESTABLISHED  ·  SPITFIRE PD BONUS ACTIVE"
+				_flag_comms_status_label.add_theme_color_override("font_color", COLOR_FRIENDLY)
+			else:
+				_flag_comms_status_label.text = "ESCORTS MANEUVERING TO SCREEN  ·  PD BONUS PENDING"
+				_flag_comms_status_label.add_theme_color_override("font_color", COLOR_PREDICTION)
+		"NOT_ISSUED":
+			_screen_order_button.disabled = not _mission_state.is_battle_stations()
+			if _mission_state.is_battle_stations():
+				_flag_comms_status_label.text = "ESCORTS STANDING BY  ·  READY FOR SCREEN ORDER"
+			else:
+				_flag_comms_status_label.text = "ESCORTS IN CRUISE FORMATION  ·  RAISE BATTLE STATIONS"
+			_flag_comms_status_label.add_theme_color_override("font_color", COLOR_MUTED)
+
+	var hail: Dictionary = _mission_state.get_hail_summary()
+	var selected_def: Dictionary = _mission_state.get_contact_definition(_selected_contact)
+	var rtt_str: String = _format_duration(_mission_state.get_hail_round_trip_seconds(_selected_contact))
+	_hail_contact_button.text = "HAIL %s  (RTT %s)" % [selected_def["title"], rtt_str]
+	_hail_contact_button.disabled = not _mission_state.can_hail_contact(_selected_contact)
+	match hail["state"]:
+		"IN_TRANSIT":
+			_hail_status_label.text = "HAIL IN TRANSIT  ·  REPLY ETA %s" % _format_duration(hail["remaining_seconds"])
+			_hail_status_label.add_theme_color_override("font_color", COLOR_PREDICTION)
+			_hail_response_label.text = ""
+		"RESPONSE_RECEIVED":
+			_hail_status_label.text = "INCOMING TRANSMISSION RECEIVED"
+			_hail_status_label.add_theme_color_override("font_color", COLOR_ALERT)
+			_hail_response_label.text = hail["response_text"]
+			_hail_response_label.add_theme_color_override("font_color", COLOR_TEXT)
+		"NO_RESPONSE":
+			_hail_status_label.text = "NO RESPONSE ON HAIL CHANNELS"
+			_hail_status_label.add_theme_color_override("font_color", COLOR_MUTED)
+			_hail_response_label.text = hail["response_text"]
+			_hail_response_label.add_theme_color_override("font_color", COLOR_MUTED)
+		_:
+			_hail_status_label.text = "Select a contact on the left or holotank to hail."
+			_hail_status_label.add_theme_color_override("font_color", COLOR_MUTED)
+			_hail_response_label.text = ""
+
+	if _marine_boarding_button != null:
+		var b_state: String = _mission_state.get_boarding_status_name()
+		_marine_boarding_button.disabled = not _mission_state.can_dispatch_marines()
+		if b_state == "COMPLETED":
+			_marine_boarding_button.text = "INTEL CAPTURED  ·  THE VAELOR HEGEMONY"
+			_marine_boarding_label.add_theme_color_override("font_color", COLOR_FRIENDLY)
+		elif b_state in ["SHUTTLE_LAUNCHED", "DOCKING", "SECURING_SHIP"]:
+			_marine_boarding_button.text = "BOARDING IN PROGRESS  (%.0f%%)" % (_mission_state.get_boarding_progress() * 100.0)
+			_marine_boarding_label.add_theme_color_override("font_color", COLOR_PREDICTION)
+		else:
+			_marine_boarding_button.text = "DISPATCH MARINE BOARDING SHUTTLE"
+			_marine_boarding_label.add_theme_color_override(
+				"font_color",
+				COLOR_PREDICTION if _mission_state.can_dispatch_marines() else COLOR_MUTED
+			)
+		_marine_boarding_label.text = _mission_state.get_boarding_status_text()
+
+
+func _refresh_offensive_salvo_status() -> void:
+	var mag: Dictionary = _mission_state.get_magazine_summary()
+	_update_tube_label(
+		_offensive_magazine_label,
+		mag["offensive_remaining"],
+		mag["offensive_max"],
+		mag["offensive_reload_remaining"],
+		_mission_state.offensive_missile_state == Mission01BridgeState.OffensiveMissileState.TRANSMITTING,
+		_mission_state.mission_data.offensive_missile_data.salvo_size
+	)
+	_update_tube_label(
+		_warspite_magazine_label,
+		mag["warspite_remaining"],
+		mag["warspite_max"],
+		mag["warspite_reload_remaining"],
+		_mission_state.warspite_salvo_state == Mission01BridgeState.OffensiveMissileState.TRANSMITTING,
+		Mission01BridgeState.WARSPITE_BROADSIDE_SALVO_SIZE
+	)
+	_warspite_broadside_button.disabled = not _mission_state.can_fire_warspite_broadside()
+	var w_text: String = _mission_state.get_warspite_broadside_status_text()
+	if _mission_state.energy_weapons_firing:
+		w_text += "\nCLOSE-RANGE LASERS ENGAGED!"
+	_warspite_broadside_status.text = w_text
+	_warspite_broadside_status.add_theme_color_override(
+		"font_color",
+		COLOR_FRIENDLY if _mission_state.are_cruisers_neutralized() or _mission_state.can_fire_warspite_broadside() else COLOR_MUTED
+	)
+
+	_offensive_salvo_button.disabled = not _mission_state.can_fire_offensive_salvo()
+	var status_text: String = _mission_state.get_offensive_salvo_status_text()
+	_offensive_salvo_status.text = status_text
+	var status_color: Color = COLOR_MUTED
+	if status_text.begins_with("DESTROYER WING DEFEATED"):
+		status_color = COLOR_FRIENDLY
+	elif (
+		status_text.begins_with("DESTROYER STRIKE MISSED")
+		or status_text.begins_with("DESTROYER STRIKE SOLUTION FAILED")
+	):
+		status_color = COLOR_ALERT
+	elif (
+		status_text.begins_with("DESTROYER STRIKE ETA")
+		or status_text.begins_with("STRIKE ORDER TRANSMITTING")
+	):
+		status_color = COLOR_PREDICTION
+	elif status_text.begins_with("GALLANT STRIKE READY"):
+		status_color = COLOR_GHOST
+	_offensive_salvo_status.add_theme_color_override("font_color", status_color)
+
+
+func _fire_warspite_broadside() -> void:
+	if not _mission_state.fire_warspite_broadside():
+		_set_status(_mission_state.get_warspite_broadside_status_text(), COLOR_ALERT)
+		return
+	_refresh_offensive_salvo_status()
+
+
+func _fire_offensive_salvo() -> void:
+	if not _mission_state.fire_offensive_salvo():
+		_set_status(_mission_state.get_offensive_salvo_status_text(), COLOR_ALERT)
+		return
+	_refresh_offensive_salvo_status()
+
+
+func _refresh_counter_missile_status() -> void:
+	var mag: Dictionary = _mission_state.get_magazine_summary()
+	_update_tube_label(
+		_counter_magazine_label,
+		mag["counter_remaining"],
+		mag["counter_max"],
+		mag["counter_reload_remaining"],
+		_mission_state.counter_missile_state == Mission01BridgeState.CounterMissileState.TRANSMITTING,
+		_mission_state.mission_data.counter_missile_data.salvo_size
+	)
+	_counter_missile_button.disabled = not _mission_state.can_fire_counter_missile()
+	var status_text: String = _mission_state.get_counter_missile_status_text()
+	_counter_missile_status.text = status_text
+	var status_color: Color = COLOR_MUTED
+	if (
+		status_text.begins_with("INCOMING MISSILE INTERCEPTED")
+		or status_text.begins_with("SIDEWALL ABSORBED")
+		or status_text.contains("POINT DEFENSE INTERCEPTED")
+	):
+		status_color = COLOR_FRIENDLY
+	elif (
+		status_text.begins_with("UNSHIELDED")
+		or status_text.begins_with("FLAGSHIP DESTROYED")
+		or status_text.begins_with("COUNTER-MISSILE MISSED")
+		or status_text.begins_with("COUNTER-MISSILE SOLUTION FAILED")
+	):
+		status_color = COLOR_ALERT
+	elif (
+		status_text.begins_with("INTERCEPT ETA")
+		or status_text.begins_with("COUNTER-MISSILE IN TRANSMISSION")
+	):
+		status_color = COLOR_PREDICTION
+	_counter_missile_status.add_theme_color_override("font_color", status_color)
+
+
+func _update_tube_label(
+	label: Label,
+	remaining: int,
+	max_salvos: int,
+	reload_remaining_seconds: float,
+	is_transmitting: bool,
+	salvo_size: int
+) -> void:
+	if remaining <= 0 and not is_transmitting:
+		label.text = "TUBES: EMPTY  ·  MAGAZINE: 0/%d SALVOS (DEPLETED)" % max_salvos
+		label.add_theme_color_override("font_color", COLOR_ALERT)
+	elif is_transmitting:
+		label.text = "TUBES: FIRING SEQUENCE  ·  MAGAZINE: %d/%d LEFT" % [remaining, max_salvos]
+		label.add_theme_color_override("font_color", COLOR_PREDICTION)
+	elif reload_remaining_seconds > 0.0:
+		label.text = "TUBES: RELOADING %s  ·  MAGAZINE: %d/%d LEFT" % [
+			_format_duration(reload_remaining_seconds),
+			remaining,
+			max_salvos
+		]
+		label.add_theme_color_override("font_color", COLOR_PREDICTION)
+	else:
+		label.text = "TUBES: READY (×%d MSL)  ·  MAGAZINE: %d/%d SALVOS" % [
+			salvo_size,
+			remaining,
+			max_salvos
+		]
+		label.add_theme_color_override("font_color", COLOR_FRIENDLY)
+
+
+func _hail_selected_contact() -> void:
+	if not _mission_state.hail_contact(_selected_contact):
+		_set_status("HAIL ALREADY IN TRANSIT OR CONTACT UNAVAILABLE", COLOR_MUTED)
+		return
+	var selected_def: Dictionary = _mission_state.get_contact_definition(_selected_contact)
+	_set_status(
+		"FLAG COMMS HAILING %s  ·  LIGHT-SPEED RTT %s"
+		% [selected_def["title"], _format_duration(_mission_state.get_hail_round_trip_seconds(_selected_contact))],
+		COLOR_GHOST
+	)
+	_refresh_order_status()
+
+
+func _issue_escort_screen_order() -> void:
+	if not _mission_state.issue_escort_screen_order():
+		if not _mission_state.is_battle_stations():
+			_set_status("RAISE BATTLE STATIONS BEFORE ORDERING AN ESCORT SCREEN", COLOR_ALERT)
+		else:
+			_set_status("ESCORT SCREEN ORDER ALREADY ISSUED", COLOR_MUTED)
+		return
+	_refresh_order_status()
+
+
+func _dispatch_marine_boarding() -> void:
+	if not _mission_state.dispatch_marine_boarding():
+		_set_status(_mission_state.get_boarding_status_text(), COLOR_MUTED)
+		return
+	_set_status("RANS TALON-1 DISPATCHED — BOARDING SURRENDERED CRUISER FOR INTEL", COLOR_PREDICTION)
+	_refresh_order_status()
+	_refresh_station_buttons()
+
+
+func _fire_counter_missile() -> void:
+	if not _mission_state.fire_counter_missile():
+		_set_status(_mission_state.get_counter_missile_status_text(), COLOR_ALERT)
+		return
+	_refresh_counter_missile_status()
+
+
+func _toggle_pause() -> void:
+	_paused = not _paused
+	_pause_button.text = "RESUME" if _paused else "PAUSE"
+	_set_status("SIMULATION PAUSED" if _paused else "SIMULATION RESUMED", COLOR_PREDICTION)
+
+
+func _set_status(message: String, color: Color) -> void:
+	_order_status.text = message
+	_order_status.add_theme_color_override("font_color", color)
+
+
+func _format_duration(time_seconds: float) -> String:
+	var total_seconds: int = int(floor(maxf(time_seconds, 0.0)))
+	return "%02d:%02d" % [total_seconds / 60, total_seconds % 60]
+
+
+func _queue_order(message: String) -> void:
+	_set_status("ORDER QUEUED  ·  " + message, COLOR_PREDICTION)
+
+
+func _select_station(station: String) -> void:
+	_selected_station = station
+	_station_title_label.text = station + " STATION"
+	match station:
+		"TACTICAL":
+			_station_subtitle_label.text = "Weapons, missile salvos, and point-defense coordination."
+		"EW":
+			_station_subtitle_label.text = "Passive/active sensors, emissions, and counter-EW."
+		"ASTROGATOR":
+			_station_subtitle_label.text = "Flagship orientation, sidewall presentation, and maneuvers."
+		"FLAG COMMS":
+			_station_subtitle_label.text = "Subordinate division orders and escort screen formation."
+		"ENGINEERING":
+			_station_subtitle_label.text = "Hull integrity, sidewall status, and damage reports."
+
+	for name in _station_views:
+		_station_views[name].visible = (name == station)
+	if station == "FLAG COMMS":
+		_mission_state.mark_hail_read()
+	if _holotank != null:
+		_holotank.set_intercept_preview(station == "ASTROGATOR", "")
+	_refresh_station_buttons()
+
+
+func _refresh_station_buttons() -> void:
+	var ew: Dictionary = _mission_state.get_ew_summary()
+	var defense: Dictionary = _mission_state.get_defense_summary()
+	for station in _station_buttons:
+		var button: Button = _station_buttons[station]
+		var badge: String = ""
+		var badge_color: Color = COLOR_PANEL_EDGE
+		match station:
+			"TACTICAL":
+				if (
+					_mission_state.can_fire_counter_missile()
+					or _mission_state.counter_missile_state == Mission01BridgeState.CounterMissileState.IN_FLIGHT
+					or _mission_state.counter_missile_state == Mission01BridgeState.CounterMissileState.TRANSMITTING
+				):
+					badge = " !"
+					badge_color = COLOR_ALERT
+				elif (
+					_mission_state.can_fire_offensive_salvo()
+					or _mission_state.offensive_missile_state == Mission01BridgeState.OffensiveMissileState.IN_FLIGHT
+					or _mission_state.offensive_missile_state == Mission01BridgeState.OffensiveMissileState.TRANSMITTING
+				):
+					badge = " •"
+					badge_color = COLOR_GHOST
+			"EW":
+				if ew["enemy_counter_ew_active"]:
+					badge = " !"
+					badge_color = COLOR_ALERT
+				elif ew["sensor_order_status"] == "TRANSMITTING" or ew["sensor_mode"] == "ACTIVE":
+					badge = " •"
+					badge_color = COLOR_PREDICTION
+			"ASTROGATOR":
+				if defense["aspect_order_status"] == "TRANSMITTING":
+					badge = " •"
+					badge_color = COLOR_PREDICTION
+				elif _mission_state.is_battle_stations() and not defense["aspect_shielded"]:
+					badge = " !"
+					badge_color = COLOR_ALERT
+			"FLAG COMMS":
+				var screen_status: String = _mission_state.get_screen_order_status()
+				var hail_info: Dictionary = _mission_state.get_hail_summary()
+				var b_state: String = _mission_state.get_boarding_status_name()
+				if hail_info["unread"] or _mission_state.can_dispatch_marines():
+					badge = " !"
+					badge_color = COLOR_ALERT
+				elif (
+					screen_status == "TRANSMITTING"
+					or hail_info["state"] == "IN_TRANSIT"
+					or b_state in ["SHUTTLE_LAUNCHED", "DOCKING", "SECURING_SHIP"]
+				):
+					badge = " •"
+					badge_color = COLOR_PREDICTION
+				elif screen_status == "ACTIVE" and not _mission_state.is_escort_screen_formation_established():
+					badge = " •"
+					badge_color = COLOR_FRIENDLY
+			"ENGINEERING":
+				if defense["hull_hp"] < defense["max_hull_hp"]:
+					badge = " !"
+					badge_color = COLOR_ALERT
+
+		button.text = station + badge
+		var is_selected: bool = (station == _selected_station)
+		var border_color: Color = COLOR_FRIENDLY if is_selected else badge_color
+		var fill_color: Color = Color(0.10, 0.16, 0.21) if is_selected else Color(0.045, 0.085, 0.13)
+		button.add_theme_stylebox_override(
+			"normal",
+			_make_style(fill_color, border_color, 6, 7)
+		)
