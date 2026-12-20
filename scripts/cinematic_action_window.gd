@@ -3,6 +3,78 @@ extends Window
 const Mission01BridgeState = preload("res://scripts/mission_01_bridge_state.gd")
 const ShipMeshBuilder = preload("res://scripts/ship_mesh_builder.gd")
 
+const SPACE_SKY_SHADER_CODE: String = """
+shader_type sky;
+
+uniform vec3 sun_dir = vec3(0.55, 0.44, 0.71);
+
+float hash3(vec3 p) {
+	p = fract(p * 0.3183099 + vec3(0.11, 0.23, 0.37));
+	p *= 17.0;
+	return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+
+float noise3(vec3 p) {
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(
+		mix(mix(hash3(i), hash3(i + vec3(1,0,0)), f.x), mix(hash3(i + vec3(0,1,0)), hash3(i + vec3(1,1,0)), f.x), f.y),
+		mix(mix(hash3(i + vec3(0,0,1)), hash3(i + vec3(1,0,1)), f.x), mix(hash3(i + vec3(0,1,1)), hash3(i + vec3(1,1,1)), f.x), f.y),
+		f.z
+	);
+}
+
+float fbm(vec3 p) {
+	float v = 0.0;
+	float a = 0.5;
+	for (int i = 0; i < 4; i++) {
+		v += a * noise3(p);
+		p = p * 2.05 + vec3(7.1, 3.9, 5.3);
+		a *= 0.5;
+	}
+	return v;
+}
+
+void sky() {
+	vec3 d = normalize(EYEDIR);
+	vec3 s = normalize(sun_dir);
+
+	// Subtle deep-space void base
+	vec3 col = vec3(0.004, 0.008, 0.018);
+
+	// Tilted galactic dust plane & volumetric nebula clouds
+	vec3 gal_dir = normalize(vec3(d.x, d.y * 0.85 + d.z * 0.52, d.z * 0.85 - d.y * 0.52));
+	float band = exp(-abs(gal_dir.y) * 4.4);
+	float n1 = fbm(d * 2.6 + vec3(1.4, -0.8, 2.2));
+	float n2 = fbm(d * 5.8 + vec3(-3.2, 2.1, -1.7));
+	float dust_lane = smoothstep(0.46, 0.72, n2);
+
+	vec3 neb_blue = vec3(0.03, 0.09, 0.22) * smoothstep(0.36, 0.78, n1) * (0.35 + 0.85 * band);
+	vec3 neb_teal = vec3(0.02, 0.14, 0.19) * smoothstep(0.50, 0.84, n1 * 0.65 + n2 * 0.45) * band;
+	vec3 neb_violet = vec3(0.09, 0.035, 0.14) * smoothstep(0.56, 0.88, fbm(d * 3.4 - vec3(2.0))) * (0.25 + 0.65 * band);
+	col += (neb_blue + neb_teal + neb_violet) * (1.0 - 0.58 * dust_lane);
+
+	// Crisp background micro-stars in the sky dome
+	vec3 cell = floor(d * 260.0);
+	float star_seed = hash3(cell);
+	if (star_seed > 0.9965) {
+		float b = (star_seed - 0.9965) / 0.0035;
+		vec3 star_tint = mix(vec3(0.75, 0.86, 1.0), vec3(1.0, 0.88, 0.72), fract(star_seed * 73.1));
+		col += star_tint * (0.35 + 0.95 * b);
+	}
+
+	// Distant Caledon system star corona & subtle optical bloom
+	float sun_dot = max(0.0, dot(d, s));
+	float sun_disc = pow(sun_dot, 1400.0) * 3.8;
+	float sun_corona = pow(sun_dot, 52.0) * 0.42;
+	float sun_haze = pow(sun_dot, 7.0) * 0.075;
+	col += vec3(1.0, 0.95, 0.86) * sun_disc + vec3(0.95, 0.78, 0.55) * sun_corona + vec3(0.28, 0.46, 0.75) * sun_haze;
+
+	COLOR = col;
+}
+"""
+
 const FIREBALL_SHADER_CODE: String = """
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_disabled, unshaded;
@@ -276,7 +348,12 @@ var _scene_root: Node3D
 var _camera: Camera3D
 var _hud_scene_label: Label
 var _hud_detail_label: Label
+var _hud_cam_tag_label: Label
 var _hud_mode_button: Button
+var _hud_angle_button: Button
+var _hud_trigger_button: Button
+var _showcase_energy_timer: float = 0.0
+var _showcase_burn_timer: float = 0.0
 
 var _warspite_node: Node3D
 var _spitfire_node: Node3D
@@ -295,23 +372,38 @@ var _enemy_destroyer_group: Node3D
 var _enemy_cruiser_group: Node3D
 var _enemy_dd_nodes: Array[Node3D] = []
 var _enemy_cl_nodes: Array[Node3D] = []
+var _enemy_cl_plumes: Array[Dictionary] = []
 var _marine_shuttle_node: Node3D
 var _marine_shuttle_plumes: Array[Node3D] = []
 var _marine_shuttle_exhaust_mat: ShaderMaterial
+var _marine_dock_light: OmniLight3D
+var _marine_dock_sparks_fired: bool = false
+var _marine_cam_timer: float = 0.0
 var _prev_boarding_state: String = "NOT_AVAILABLE"
 var _caledon_planet_node: Node3D
 var _caledon_surface_mesh: MeshInstance3D
 var _caledon_cloud_mesh: MeshInstance3D
 var _starfield_node: MultiMeshInstance3D
+var _speed_streaks_node: MultiMeshInstance3D
+var _speed_streak_offsets: Array[Vector3] = []
+var _speed_streak_mat: StandardMaterial3D
 var _friendly_pd_turrets: Array[Node3D] = []
 var _enemy_dd_pd_turrets: Array[Node3D] = []
 var _enemy_cl_pd_turrets: Array[Node3D] = []
 var _fx_container: Node3D
 
 var _current_scene: int = DirectorScene.TASK_FORCE_CRUISE
+var _scene_priority: int = 0
 var _auto_director: bool = true
 var _scene_hold_timer: float = 0.0
 var _camera_orbit_angle: float = 0.45
+var _shot_variant: int = 0
+var _shot_timer: float = 0.0
+var _shot_duration: float = 4.6
+var _shot_cut_instant: bool = false
+var _shot_label: String = "HERO ORBIT"
+var _camera_shake: float = 0.0
+var _camera_roll: float = 0.0
 var _fx_pulse_time: float = 0.0
 var _pd_fire_cooldown: float = 0.0
 var _pd_active_timer: float = 0.0
@@ -329,6 +421,8 @@ var _prev_broadside_total: int = 0
 var _prev_broadside_hits: int = 0
 var _prev_broadside_misses: int = 0
 var _prev_cm_hits: int = 0
+var _prev_enemy_cm_total: int = 0
+var _prev_enemy_cm_hits: int = 0
 var _prev_pd_hits: int = 0
 var _prev_impacts: int = 0
 var _prev_destroyers_defeated: bool = false
@@ -355,6 +449,9 @@ var _pd_last_kill_pos: Vector3 = Vector3(18.0, 1.0, 0.0)
 var _warspite_impact_timer: float = 0.0
 var _warspite_impact_side_z: float = 4.2
 var _vfx_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var _friendly_built: bool = false
+var _enemy_built: bool = false
+var _deferred_build_countdown: int = 2
 
 
 func _init() -> void:
@@ -411,6 +508,8 @@ func _reset_event_trackers() -> void:
 	_prev_broadside_hits = 0
 	_prev_broadside_misses = 0
 	_prev_cm_hits = 0
+	_prev_enemy_cm_total = 0
+	_prev_enemy_cm_hits = 0
 	_prev_pd_hits = 0
 	_prev_impacts = 0
 	_prev_destroyers_defeated = false
@@ -422,7 +521,13 @@ func _reset_event_trackers() -> void:
 	_energy_battle_active = false
 	_laser_fire_cooldown = 0.0
 	_current_scene = DirectorScene.TASK_FORCE_CRUISE
+	_scene_priority = 0
 	_scene_hold_timer = 0.0
+	_shot_variant = 0
+	_shot_timer = 0.0
+	_shot_cut_instant = true
+	_camera_shake = 0.0
+	_camera_roll = 0.0
 	_pd_active_timer = 0.0
 	_enemy_pd_active_timer = 0.0
 	_sidewall_impact_pulse = 0.0
@@ -439,10 +544,14 @@ func _reset_event_trackers() -> void:
 	_warspite_impact_timer = 0.0
 	_warspite_impact_side_z = 4.2
 	_prev_boarding_state = "NOT_AVAILABLE"
+	_marine_dock_sparks_fired = false
+	_marine_cam_timer = 0.0
 	_pending_events.clear()
 	_clear_fx()
 	if is_instance_valid(_marine_shuttle_node):
 		_marine_shuttle_node.visible = false
+	if is_instance_valid(_marine_dock_light):
+		_marine_dock_light.visible = false
 	if is_instance_valid(_warspite_node):
 		_warspite_node.visible = true
 	for n in _enemy_dd_nodes:
@@ -477,28 +586,43 @@ func _build_3d_world() -> void:
 
 	var env_node: WorldEnvironment = WorldEnvironment.new()
 	var env: Environment = Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.006, 0.012, 0.026)
+	var sky: Sky = Sky.new()
+	var sky_mat: ShaderMaterial = ShaderMaterial.new()
+	var sky_sh: Shader = Shader.new()
+	sky_sh.code = SPACE_SKY_SHADER_CODE
+	sky_mat.shader = sky_sh
+	sky_mat.set_shader_parameter("sun_dir", Vector3(0.55, 0.44, 0.71).normalized())
+	sky.sky_material = sky_mat
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.20, 0.30, 0.45)
-	env.ambient_light_energy = 0.42
+	env.ambient_light_color = Color(0.22, 0.34, 0.52)
+	env.ambient_light_energy = 0.46
 	env.glow_enabled = true
-	env.glow_intensity = 1.1
-	env.glow_bloom = 0.30
+	env.glow_intensity = 1.25
+	env.glow_bloom = 0.34
+	env.glow_hdr_threshold = 0.85
 	env_node.environment = env
 	_scene_root.add_child(env_node)
 
 	var sun: DirectionalLight3D = DirectionalLight3D.new()
-	sun.light_color = Color(1.0, 0.96, 0.90)
-	sun.light_energy = 2.3
+	sun.light_color = Color(1.0, 0.96, 0.88)
+	sun.light_energy = 2.55
 	sun.rotation_degrees = Vector3(-26.0, 38.0, 0.0)
 	_scene_root.add_child(sun)
 
 	var rim: DirectionalLight3D = DirectionalLight3D.new()
-	rim.light_color = Color(0.28, 0.68, 1.0)
-	rim.light_energy = 1.0
+	rim.light_color = Color(0.26, 0.68, 1.0)
+	rim.light_energy = 1.15
 	rim.rotation_degrees = Vector3(22.0, -142.0, 0.0)
 	_scene_root.add_child(rim)
+
+	var warm_fill: DirectionalLight3D = DirectionalLight3D.new()
+	warm_fill.light_color = Color(0.85, 0.52, 0.32)
+	warm_fill.light_energy = 0.35
+	warm_fill.rotation_degrees = Vector3(14.0, 128.0, 0.0)
+	_scene_root.add_child(warm_fill)
 
 	_camera = Camera3D.new()
 	_camera.fov = 50.0
@@ -507,12 +631,58 @@ func _build_3d_world() -> void:
 	_scene_root.add_child(_camera)
 
 	_build_starfield()
+	_build_speed_streaks()
 	_build_caledon_planet()
-	_build_friendly_task_group()
-	_build_enemy_forces()
 
 	_fx_container = Node3D.new()
 	_scene_root.add_child(_fx_container)
+
+
+func _ensure_world_built() -> void:
+	if not _friendly_built:
+		_friendly_built = true
+		_build_friendly_task_group()
+	if not _enemy_built:
+		_enemy_built = true
+		_build_enemy_forces()
+
+
+func _build_speed_streaks() -> void:
+	# Subtle 3D cosmic dust / hyper-velocity speed filaments streaming past the optical drone during burns & missile chases
+	var streaks: MultiMeshInstance3D = MultiMeshInstance3D.new()
+	var mm: MultiMesh = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.instance_count = 84
+	var mesh: BoxMesh = BoxMesh.new()
+	mesh.size = Vector3(1.0, 0.022, 0.022)
+	_speed_streak_mat = StandardMaterial3D.new()
+	_speed_streak_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_speed_streak_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_speed_streak_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_speed_streak_mat.albedo_color = Color(0.62, 0.86, 1.0, 0.32)
+	_speed_streak_mat.emission_enabled = true
+	_speed_streak_mat.emission = Color(0.55, 0.85, 1.0)
+	_speed_streak_mat.emission_energy_multiplier = 2.0
+	mesh.material = _speed_streak_mat
+	mm.mesh = mesh
+
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 4242
+	_speed_streak_offsets.clear()
+	for i in range(mm.instance_count):
+		var off: Vector3 = Vector3(
+			rng.randf_range(-34.0, 34.0),
+			rng.randf_range(-16.0, 16.0),
+			rng.randf_range(-24.0, 24.0)
+		)
+		if off.length() < 4.5:
+			off.y += 6.0
+		_speed_streak_offsets.append(off)
+		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, off))
+	streaks.multimesh = mm
+	streaks.visible = false
+	_speed_streaks_node = streaks
+	_scene_root.add_child(streaks)
 
 
 func _build_starfield() -> void:
@@ -658,35 +828,79 @@ func _build_enemy_forces() -> void:
 	_enemy_cruiser_group.visible = false
 	_scene_root.add_child(_enemy_cruiser_group)
 	_enemy_cl_nodes.clear()
+	_enemy_cl_plumes.clear()
+	var cl_len_profile: Array[float] = [0.84, 1.18, 0.78, 0.92, 1.08, 0.72]
+	var cl_idx: int = 0
 	for offset in [Vector3(0.0, 2.2, -10.5), Vector3(9.5, -2.2, 10.5)]:
 		var cl: Dictionary = ShipMeshBuilder.build_raider_cruiser()
 		var root: Node3D = cl["root"]
 		root.position = offset
 		root.rotation_degrees = Vector3(0.0, 180.0, 0.0)
 		_enemy_cl_pd_turrets.append_array(cl["pd_turrets"])
+		var cl_plumes: Array = cl.get("plumes", [])
+		for p_idx in range(cl_plumes.size()):
+			var p_node: Node3D = cl_plumes[p_idx] as Node3D
+			var base_len: float = cl_len_profile[p_idx % cl_len_profile.size()] * (1.0 if cl_idx == 0 else (0.94 + float(p_idx % 3) * 0.08))
+			_enemy_cl_plumes.append({
+				"node": p_node,
+				"base_len": base_len,
+				"phase": float(cl_idx * 7 + p_idx) * 1.37,
+				"freq": 15.0 + float((p_idx * 5 + cl_idx * 3) % 11)
+			})
 		_enemy_cl_nodes.append(root)
 		_enemy_cruiser_group.add_child(root)
+		cl_idx += 1
 
 	var shuttle: Dictionary = ShipMeshBuilder.build_marine_boarding_shuttle()
 	_marine_shuttle_node = shuttle["root"]
 	_marine_shuttle_plumes = shuttle["plumes"]
 	_marine_shuttle_exhaust_mat = shuttle["exhaust_mat"]
-	_marine_shuttle_node.position = Vector3(-24.0, 14.0, -24.0)
+	_marine_shuttle_node.position = Vector3(-28.0, 9.0, -34.0)
 	_marine_shuttle_node.visible = false
 	_enemy_cruiser_group.add_child(_marine_shuttle_node)
+
+	# Side-airlock pulsing docking beacon illuminating the Vaelor Hegemony battlecruiser's port flank
+	_marine_dock_light = OmniLight3D.new()
+	_marine_dock_light.position = Vector3(-0.8, 2.2, -14.2)
+	_marine_dock_light.light_color = Color(0.28, 0.88, 1.0)
+	_marine_dock_light.light_energy = 5.5
+	_marine_dock_light.omni_range = 18.0
+	_marine_dock_light.visible = false
+	_enemy_cruiser_group.add_child(_marine_dock_light)
 
 
 func _build_hud() -> void:
 	var hud_layer: CanvasLayer = CanvasLayer.new()
 	add_child(hud_layer)
 
+	# Sleek widescreen cinema letterbox matte bars framing the optical drone feed
+	var top_bar: ColorRect = ColorRect.new()
+	top_bar.color = Color(0.01, 0.018, 0.032, 0.72)
+	top_bar.anchor_left = 0.0
+	top_bar.anchor_right = 1.0
+	top_bar.anchor_top = 0.0
+	top_bar.anchor_bottom = 0.0
+	top_bar.offset_bottom = 38.0
+	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_layer.add_child(top_bar)
+
+	var bot_bar: ColorRect = ColorRect.new()
+	bot_bar.color = Color(0.01, 0.018, 0.032, 0.76)
+	bot_bar.anchor_left = 0.0
+	bot_bar.anchor_right = 1.0
+	bot_bar.anchor_top = 1.0
+	bot_bar.anchor_bottom = 1.0
+	bot_bar.offset_top = -62.0
+	bot_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_layer.add_child(bot_bar)
+
 	var margin: MarginContainer = MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margin.add_theme_constant_override("margin_left", 18)
-	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_top", 8)
 	margin.add_theme_constant_override("margin_right", 18)
-	margin.add_theme_constant_override("margin_bottom", 16)
+	margin.add_theme_constant_override("margin_bottom", 10)
 	hud_layer.add_child(margin)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
@@ -694,6 +908,7 @@ func _build_hud() -> void:
 	margin.add_child(vbox)
 
 	var top_row: HBoxContainer = HBoxContainer.new()
+	top_row.add_theme_constant_override("separation", 10)
 	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(top_row)
 
@@ -703,10 +918,28 @@ func _build_hud() -> void:
 	feed_tag.add_theme_color_override("font_color", Color(0.35, 0.95, 0.85))
 	top_row.add_child(feed_tag)
 
+	_hud_cam_tag_label = Label.new()
+	_hud_cam_tag_label.text = "│  CAM 01 · HERO ORBIT"
+	_hud_cam_tag_label.add_theme_font_size_override("font_size", 11)
+	_hud_cam_tag_label.add_theme_color_override("font_color", Color(0.72, 0.84, 0.94))
+	top_row.add_child(_hud_cam_tag_label)
+
 	var spacer: Control = Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_row.add_child(spacer)
+
+	_hud_trigger_button = Button.new()
+	_hud_trigger_button.text = "REPLAY FX (SPACE)"
+	_hud_trigger_button.add_theme_font_size_override("font_size", 11)
+	_hud_trigger_button.pressed.connect(func() -> void: trigger_showcase_scene(_current_scene))
+	top_row.add_child(_hud_trigger_button)
+
+	_hud_angle_button = Button.new()
+	_hud_angle_button.text = "NEXT ANGLE (C)"
+	_hud_angle_button.add_theme_font_size_override("font_size", 11)
+	_hud_angle_button.pressed.connect(_cycle_shot_angle)
+	top_row.add_child(_hud_angle_button)
 
 	_hud_mode_button = Button.new()
 	_hud_mode_button.text = "DIRECTOR: AUTO  (CLICK TO CYCLE)"
@@ -732,30 +965,314 @@ func _build_hud() -> void:
 	vbox.add_child(_hud_detail_label)
 
 
+func _pick_next_shot_variant(allow_same: bool = false) -> void:
+	var prev: int = _shot_variant
+	var next_v: int = _vfx_rng.randi_range(0, 3)
+	if not allow_same and next_v == prev:
+		next_v = (prev + _vfx_rng.randi_range(1, 3)) % 4
+	_shot_variant = next_v
+	_shot_timer = 0.0
+	_shot_duration = _vfx_rng.randf_range(3.8, 5.2)
+	_shot_cut_instant = true
+
+
+func _cycle_shot_angle() -> void:
+	_shot_variant = (_shot_variant + 1) % 4
+	_shot_timer = 0.0
+	_shot_cut_instant = true
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		var ke: InputEventKey = event as InputEventKey
+		match ke.keycode:
+			KEY_SPACE:
+				trigger_showcase_scene(_current_scene)
+			KEY_C:
+				_cycle_shot_angle()
+			KEY_1:
+				trigger_showcase_scene(DirectorScene.TASK_FORCE_CRUISE)
+			KEY_2:
+				trigger_showcase_scene(DirectorScene.SCREEN_MANEUVER)
+			KEY_3:
+				trigger_showcase_scene(DirectorScene.ENGINE_IGNITION)
+			KEY_4:
+				trigger_showcase_scene(DirectorScene.STRIKE_LAUNCH)
+			KEY_5:
+				trigger_showcase_scene(DirectorScene.STRIKE_IMPACT, false, true)
+			KEY_6:
+				trigger_showcase_scene(DirectorScene.CRUISER_LAUNCH)
+			KEY_7:
+				trigger_showcase_scene(DirectorScene.CM_LAUNCH)
+			KEY_8:
+				trigger_showcase_scene(DirectorScene.CM_INTERCEPT)
+			KEY_9:
+				trigger_showcase_scene(DirectorScene.PD_ENGAGEMENT)
+			KEY_0:
+				trigger_showcase_scene(DirectorScene.STRIKE_IMPACT, true, true)
+			KEY_MINUS, KEY_O:
+				trigger_showcase_scene(DirectorScene.ORBITAL_APPROACH)
+			KEY_EQUAL, KEY_M:
+				trigger_showcase_scene(DirectorScene.MARINE_BOARDING)
+
+
+func trigger_showcase_scene(
+	scene_id: int,
+	energy_duel: bool = false,
+	target_cruisers: bool = true
+) -> void:
+	# Immediately stages live 3D battle VFX for any scene on demand without playing through the mission!
+	_ensure_world_built()
+	_auto_director = false
+	if is_instance_valid(_hud_mode_button):
+		_hud_mode_button.text = "CAM: SHOWCASE  (NEXT / AUTO)"
+	_clear_fx()
+	_pending_events.clear()
+	_pd_kills_queued = 0
+	_pd_target_missile = null
+	_warspite_impact_timer = 0.0
+	_pd_active_timer = 0.0
+	_enemy_pd_active_timer = 0.0
+	_showcase_energy_timer = 0.0
+	_showcase_burn_timer = 0.0
+	_destroyers_disintegrated = false
+	_cruisers_disintegrated = false
+	_warspite_disintegrated = false
+
+	# Restore all ships visible so scenes can be replayed cleanly
+	if is_instance_valid(_warspite_node):
+		_warspite_node.visible = true
+	for n in _enemy_dd_nodes:
+		if is_instance_valid(n):
+			n.visible = true
+	for n in _enemy_cl_nodes:
+		if is_instance_valid(n):
+			n.visible = true
+
+	_current_scene = scene_id
+	_scene_hold_timer = 8.0
+	_scene_priority = 10
+	_pick_next_shot_variant(false)
+
+	match scene_id:
+		DirectorScene.TASK_FORCE_CRUISE:
+			pass
+		DirectorScene.SCREEN_MANEUVER:
+			_showcase_burn_timer = 6.0
+		DirectorScene.ENGINE_IGNITION:
+			_showcase_burn_timer = 8.0
+			_add_camera_shake(0.24)
+		DirectorScene.STRIKE_LAUNCH:
+			var ship_list: Array[Node3D] = [_warspite_node if target_cruisers else _gallant_node]
+			_spawn_hull_bay_salvo(ship_list, Vector3.RIGHT, "REPUBLIC_STRIKE", 8, target_cruisers)
+			_add_camera_shake(0.28)
+		DirectorScene.STRIKE_IMPACT:
+			_strike_target_is_cruisers = target_cruisers
+			_energy_battle_active = energy_duel
+			if target_cruisers:
+				_enemy_cruiser_group.visible = true
+				if energy_duel:
+					_showcase_energy_timer = 8.0
+				else:
+					_enemy_pd_active_timer = 5.2
+					_spawn_ship_hitting_missiles(
+						_enemy_cl_nodes, Vector3(-42.0, 2.2, -3.0), "REPUBLIC_STRIKE", 4,
+						Vector3(4.0, 1.2, 2.0), "PD_KILL", 13.5
+					)
+					_spawn_ship_hitting_missiles(
+						_enemy_cl_nodes, Vector3(-42.0, 1.0, 3.0), "REPUBLIC_STRIKE", 5,
+						Vector3(5.6, 1.0, 2.0), "HULL_HIT"
+					)
+			else:
+				_enemy_destroyer_group.visible = true
+				_enemy_pd_active_timer = 4.2
+				_spawn_ship_hitting_missiles(
+					_enemy_dd_nodes, Vector3(-34.0, 1.6, -2.0), "REPUBLIC_STRIKE", 2,
+					Vector3(1.5, 0.5, 0.8), "PD_KILL", 10.5
+				)
+				_spawn_ship_hitting_missiles(
+					_enemy_dd_nodes, Vector3(-34.0, 0.8, 2.0), "REPUBLIC_STRIKE", 3,
+					Vector3(2.0, 0.35, 0.75), "HULL_HIT"
+				)
+		DirectorScene.CRUISER_LAUNCH:
+			_enemy_cruiser_group.visible = true
+			_spawn_hull_bay_salvo(_enemy_cl_nodes, Vector3.LEFT, "RAIDER", 8, true)
+			_add_camera_shake(0.26)
+		DirectorScene.CM_LAUNCH:
+			var sp_list: Array[Node3D] = [_spitfire_node]
+			_spawn_hull_bay_salvo(sp_list, Vector3.RIGHT, "COUNTER_MISSILE", 6, false)
+			_add_camera_shake(0.22)
+		DirectorScene.CM_INTERCEPT:
+			var mid_pt: Vector3 = Vector3(1200.0, 1.0, 0.0)
+			if target_cruisers:
+				_spawn_3d_missiles(mid_pt + Vector3(-28.0, 0.5, -2.0), mid_pt + Vector3(6.0, 0.0, 0.0), "COUNTER_MISSILE", 6, false, 27.0, "CM_INTERCEPT")
+				_spawn_3d_missiles(mid_pt + Vector3(28.0, 1.2, 2.0), mid_pt + Vector3(-6.0, 0.0, 0.0), "RAIDER", 6, false, 27.0, "CM_INTERCEPT")
+			else:
+				_spawn_3d_missiles(mid_pt + Vector3(-28.0, 0.5, -2.0), mid_pt + Vector3(6.0, 0.0, 0.0), "REPUBLIC_STRIKE", 5, false, 27.0, "CM_INTERCEPT")
+				_spawn_3d_missiles(mid_pt + Vector3(28.0, 1.2, 2.0), mid_pt + Vector3(-6.0, 0.0, 0.0), "RAIDER_CM", 5, false, 27.0, "CM_INTERCEPT")
+		DirectorScene.PD_ENGAGEMENT:
+			_pd_kills_queued = 3
+			_pd_active_timer = 7.5
+			_spawn_pd_incoming_target()
+		DirectorScene.MISSILES_IN_FLIGHT:
+			_tracking_salvo_side = "ENEMY" if (_shot_variant % 2 == 0) else "FRIENDLY_STRIKE"
+			_tracking_salvo_count = 6
+			_tracking_salvo_timer = 5.5
+			var mid_x: float = 1200.0
+			if _tracking_salvo_side == "ENEMY":
+				_tracked_lead_missile = _spawn_3d_missiles(Vector3(mid_x + 36.0, 0.0, 0.0), Vector3(mid_x - 80.0, 0.0, 0.0), "RAIDER", 6, true)
+			else:
+				_tracked_lead_missile = _spawn_3d_missiles(Vector3(mid_x - 36.0, 0.0, 0.0), Vector3(mid_x + 80.0, 0.0, 0.0), "REPUBLIC_STRIKE", 6, true)
+		DirectorScene.ORBITAL_APPROACH:
+			if is_instance_valid(_caledon_planet_node):
+				_caledon_planet_node.visible = true
+		DirectorScene.MARINE_BOARDING:
+			_enemy_cruiser_group.visible = true
+			_marine_cam_timer = 0.0
+			_marine_dock_sparks_fired = false
+			if is_instance_valid(_marine_shuttle_node):
+				_marine_shuttle_node.visible = true
+				_marine_shuttle_node.position = Vector3(-28.0, 9.0, -34.0)
+
+
 func _cycle_manual_camera() -> void:
 	if _auto_director:
 		_auto_director = false
 		_current_scene = (_current_scene + 1) % DirectorScene.size()
+		_pick_next_shot_variant(false)
 		_hud_mode_button.text = "CAM: MANUAL  (NEXT / AUTO)"
 	else:
 		var next_scene: int = _current_scene + 1
 		if next_scene >= DirectorScene.size():
 			_auto_director = true
+			_pick_next_shot_variant(false)
 			_hud_mode_button.text = "DIRECTOR: AUTO  (CLICK TO CYCLE)"
 		else:
 			_current_scene = next_scene
+			_pick_next_shot_variant(false)
+
+
+func _add_camera_shake(amount: float, source_pos: Vector3 = Vector3.ZERO, check_distance: bool = false) -> void:
+	var weight: float = 1.0
+	if check_distance and is_instance_valid(_camera):
+		var d: float = _camera.position.distance_to(source_pos)
+		if d > 180.0:
+			return
+		weight = clampf(1.0 - (d / 180.0), 0.25, 1.0)
+	_camera_shake = clampf(_camera_shake + amount * weight, 0.0, 1.35)
+
+
+func _spawn_launch_flash(pos: Vector3, color: Color, energy: float = 8.5) -> void:
+	var light: OmniLight3D = OmniLight3D.new()
+	light.position = pos
+	light.light_color = color
+	light.light_energy = energy
+	light.omni_range = 30.0
+	_fx_container.add_child(light)
+	_active_fx.append({
+		"node": light,
+		"kind": "FLASH_LIGHT",
+		"base_energy": energy,
+		"age": 0.0,
+		"lifetime": 0.42
+	})
+
+
+func _update_speed_streaks(delta: float) -> void:
+	if not is_instance_valid(_speed_streaks_node) or not is_instance_valid(_camera):
+		return
+	var show_streaks: bool = false
+	var speed_x: float = -34.0
+	var streak_len: float = 2.4
+	var tint: Color = Color(0.62, 0.88, 1.0, 0.30)
+
+	match _current_scene:
+		DirectorScene.ENGINE_IGNITION:
+			show_streaks = true
+			speed_x = -58.0
+			streak_len = 4.2
+			tint = Color(0.55, 0.88, 1.0, 0.42)
+		DirectorScene.MISSILES_IN_FLIGHT:
+			show_streaks = true
+			var is_enemy: bool = (_tracking_salvo_side == "ENEMY")
+			speed_x = 85.0 if is_enemy else -85.0
+			streak_len = 6.5
+			tint = Color(1.0, 0.56, 0.35, 0.38) if is_enemy else (
+				Color(1.0, 0.82, 0.40, 0.38) if _tracking_salvo_side == "FRIENDLY_CM"
+				else Color(0.55, 0.90, 1.0, 0.38)
+			)
+		DirectorScene.SCREEN_MANEUVER:
+			show_streaks = true
+			speed_x = -36.0
+			streak_len = 2.6
+		DirectorScene.STRIKE_LAUNCH, DirectorScene.CM_LAUNCH:
+			show_streaks = true
+			speed_x = -46.0
+			streak_len = 3.2
+		DirectorScene.TASK_FORCE_CRUISE:
+			var pic: Dictionary = _mission_state.get_tactical_picture() if _mission_state != null else {}
+			if pic.get("flagship_accel_mps2", 0.0) > 10.0:
+				show_streaks = true
+				speed_x = -40.0
+				streak_len = 2.8
+
+	_speed_streaks_node.visible = show_streaks
+	if not show_streaks:
+		return
+
+	_speed_streaks_node.position = _camera.position
+	if _speed_streak_mat != null:
+		_speed_streak_mat.albedo_color = tint
+		_speed_streak_mat.emission = Color(tint.r, tint.g, tint.b)
+	var mm: MultiMesh = _speed_streaks_node.multimesh
+	var scale_basis: Basis = Basis.IDENTITY.scaled(Vector3(streak_len, 1.0, 1.0))
+	for i in range(_speed_streak_offsets.size()):
+		var off: Vector3 = _speed_streak_offsets[i]
+		off.x += speed_x * delta
+		if off.x < -34.0:
+			off.x += 68.0
+		elif off.x > 34.0:
+			off.x -= 68.0
+		_speed_streak_offsets[i] = off
+		mm.set_instance_transform(i, Transform3D(scale_basis, off))
 
 
 func _process(delta: float) -> void:
 	if not visible or _mission_state == null:
 		return
+	# Stage heavy GLB ship loads across initial frames AFTER the Bridge UI is already visible on screen!
+	if not _friendly_built:
+		if _deferred_build_countdown > 0:
+			_deferred_build_countdown -= 1
+			if is_instance_valid(_hud_scene_label):
+				_hud_scene_label.text = "OPTICAL DRONE FEED — LINKING TELEMETRY..."
+			return
+		_friendly_built = true
+		_build_friendly_task_group()
+		return
+	if not _enemy_built:
+		_enemy_built = true
+		_build_enemy_forces()
+		return
 	_camera_orbit_angle += delta * 0.22
 	_fx_pulse_time += delta
+	_shot_timer += delta
+	_camera_shake = maxf(0.0, _camera_shake - delta * 1.85)
+	_showcase_energy_timer = maxf(0.0, _showcase_energy_timer - delta)
+	_showcase_burn_timer = maxf(0.0, _showcase_burn_timer - delta)
 	_scene_hold_timer = maxf(0.0, _scene_hold_timer - delta)
+	if _scene_hold_timer <= 0.0:
+		_scene_priority = 0
 	_pd_active_timer = maxf(0.0, _pd_active_timer - delta)
 	_enemy_pd_active_timer = maxf(0.0, _enemy_pd_active_timer - delta)
 	_warspite_impact_timer = maxf(0.0, _warspite_impact_timer - delta)
 	_sidewall_impact_pulse = maxf(0.0, _sidewall_impact_pulse - delta * 1.4)
+
+	# Auto-cut to a fresh camera angle during longer scenes so visuals never feel static or repetitive!
+	if _shot_timer >= _shot_duration and _current_scene not in [DirectorScene.MARINE_BOARDING, DirectorScene.MISSILES_IN_FLIGHT]:
+		_pick_next_shot_variant(false)
 
 	_detect_action_events()
 	_process_pending_events(delta)
@@ -763,6 +1280,7 @@ func _process(delta: float) -> void:
 	_update_pd_railguns(delta)
 	_update_fx(delta)
 	_update_camera(delta)
+	_update_speed_streaks(delta)
 	_update_hud_labels()
 
 
@@ -771,6 +1289,7 @@ func _detect_action_events() -> void:
 	var screen_status: String = _mission_state.get_screen_order_status()
 	var intercept_status: String = _mission_state.get_intercept_order_status()
 	var intercept_course: String = _mission_state.get_intercept_course_name()
+	var reported_enemy_count: int = _mission_state.get_reported_inbound_enemy_missiles().size()
 	var cruiser_state: String = _mission_state.get_cruiser_group_state_name()
 	var boarding_state: String = _mission_state.get_boarding_status_name()
 
@@ -791,7 +1310,14 @@ func _detect_action_events() -> void:
 		var lethal_hits: int = (salvo["broadside_hits"] - _prev_broadside_hits) + (salvo["offensive_hits"] - _prev_off_hits)
 		if lethal_hits > 0:
 			_enemy_pd_active_timer = 1.6
-			_spawn_3d_missiles(cl_pos + Vector3(-38.0, 1.8, -3.0), cl_pos, "REPUBLIC_STRIKE", clampi(lethal_hits, 1, 6), false, 36.0, "HULL_HIT")
+			_spawn_ship_hitting_missiles(
+				_enemy_cl_nodes,
+				Vector3(-38.0, 1.8, -3.0),
+				"REPUBLIC_STRIKE",
+				clampi(lethal_hits, 1, 6),
+				Vector3(5.6, 1.0, 2.0),
+				"HULL_HIT"
+			)
 			for i in range(_enemy_cl_nodes.size()):
 				var cl_node: Node3D = _enemy_cl_nodes[i]
 				_schedule_event(1.45 + float(i) * 0.25, "REACTOR_BREACH", cl_node.global_position, 1.4, cl_node, true)
@@ -802,7 +1328,7 @@ func _detect_action_events() -> void:
 				var cl_node: Node3D = _enemy_cl_nodes[i]
 				_spawn_laser_beam(cl_node.global_position + Vector3(-42.0, 4.0, 8.0), cl_node.global_position)
 				_schedule_event(0.35 + float(i) * 0.28, "REACTOR_BREACH", cl_node.global_position, 1.4, cl_node, true)
-		_trigger_director_scene(DirectorScene.STRIKE_IMPACT, 6.8)
+		_trigger_director_scene(DirectorScene.STRIKE_IMPACT, 6.8, 10)
 	elif _mission_state.forward_wing_defeated and not _prev_destroyers_defeated and not _destroyers_disintegrated:
 		_destroyers_disintegrated = true
 		_strike_target_is_cruisers = false
@@ -810,71 +1336,98 @@ func _detect_action_events() -> void:
 		_enemy_destroyer_group.visible = true
 		_enemy_pd_active_timer = 1.4
 		var dd_pos: Vector3 = _enemy_destroyer_group.position
-		_spawn_3d_missiles(dd_pos + Vector3(-34.0, 1.2, -2.0), dd_pos, "REPUBLIC_STRIKE", 3, false, 32.0, "HULL_HIT")
+		_spawn_ship_hitting_missiles(
+			_enemy_dd_nodes,
+			Vector3(-34.0, 1.2, -2.0),
+			"REPUBLIC_STRIKE",
+			3,
+			Vector3(2.0, 0.35, 0.75),
+			"HULL_HIT"
+		)
 		for i in range(_enemy_dd_nodes.size()):
 			var dd_node: Node3D = _enemy_dd_nodes[i]
 			_schedule_event(1.30 + float(i) * 0.22, "REACTOR_BREACH", dd_node.global_position, 0.95, dd_node, true)
-		_trigger_director_scene(DirectorScene.STRIKE_IMPACT, 6.0)
-	elif salvo["enemy_impacted"] > _prev_impacts:
+		_trigger_director_scene(DirectorScene.STRIKE_IMPACT, 6.0, 10)
+	elif salvo["enemy_cm_intercepted"] > _prev_cm_hits and not (_scene_hold_timer > 0.0 and 8 < _scene_priority):
+		# Always show mid-space CM intercept FIRST (priority 8) before PD/hull hits, and never swallow while priority-10 holds!
+		_clear_tracking_missiles()
+		var cm_hits: int = clampi(salvo["enemy_cm_intercepted"] - _prev_cm_hits, 1, 12)
+		_prev_cm_hits = salvo["enemy_cm_intercepted"]
+		var mid_pt: Vector3 = Vector3(1200.0, 1.0, 0.0)
+		_spawn_3d_missiles(mid_pt + Vector3(-28.0, 0.5, -2.0), mid_pt + Vector3(6.0, 0.0, 0.0), "COUNTER_MISSILE", cm_hits, false, 27.0, "CM_INTERCEPT")
+		_spawn_3d_missiles(mid_pt + Vector3(28.0, 1.2, 2.0), mid_pt + Vector3(-6.0, 0.0, 0.0), "RAIDER", cm_hits, false, 27.0, "CM_INTERCEPT")
+		_trigger_director_scene(DirectorScene.CM_INTERCEPT, 4.4, 8)
+	elif int(salvo.get("enemy_cm_hits", 0)) > _prev_enemy_cm_hits and not (_scene_hold_timer > 0.0 and 8 < _scene_priority):
+		# Vaelor Hegemony Talon Cluster interceptors colliding with our Republic broadside in mid-space!
+		_clear_tracking_missiles()
+		var ecm_hits: int = clampi(int(salvo.get("enemy_cm_hits", 0)) - _prev_enemy_cm_hits, 1, 12)
+		_prev_enemy_cm_hits = int(salvo.get("enemy_cm_hits", 0))
+		var mid_pt2: Vector3 = Vector3(1200.0, 1.0, 0.0)
+		_spawn_3d_missiles(mid_pt2 + Vector3(-28.0, 0.5, -2.0), mid_pt2 + Vector3(6.0, 0.0, 0.0), "REPUBLIC_STRIKE", ecm_hits, false, 27.0, "CM_INTERCEPT")
+		_spawn_3d_missiles(mid_pt2 + Vector3(28.0, 1.2, 2.0), mid_pt2 + Vector3(-6.0, 0.0, 0.0), "RAIDER_CM", ecm_hits, false, 27.0, "CM_INTERCEPT")
+		_trigger_director_scene(DirectorScene.CM_INTERCEPT, 4.4, 8)
+	elif salvo["enemy_impacted"] > _prev_impacts and not (_scene_hold_timer > 0.0 and 7 < _scene_priority):
 		var hit_count: int = clampi(salvo["enemy_impacted"] - _prev_impacts, 1, 6)
-		var hit_z: float = -4.2 if _mission_state.get_presented_aspect_name() == "PORT" else 4.2
-		_warspite_impact_side_z = hit_z
+		_prev_impacts = salvo["enemy_impacted"]
+		var is_port: bool = (_mission_state.get_presented_aspect_name() == "PORT")
+		var sw_up: bool = (
+			(_mission_state.warspite_port_sidewall_hp > 0.0) if is_port
+			else (_mission_state.warspite_starboard_sidewall_hp > 0.0)
+		)
+		var hit_z_sign: float = -1.0 if is_port else 1.0
+		var hit_z_mag: float = 3.6 if sw_up else 1.95
+		_warspite_impact_side_z = hit_z_sign * hit_z_mag
 		_warspite_impact_timer = 4.8
 		_sidewall_impact_pulse = 2.0
-		var impact_pt: Vector3 = Vector3(_vfx_rng.randf_range(-2.5, 4.0), _vfx_rng.randf_range(-0.4, 1.2), hit_z)
-		var spawn_pt: Vector3 = impact_pt + Vector3(30.0, 2.2, signf(hit_z) * 4.5)
-		var travel_d: float = spawn_pt.distance_to(impact_pt)
-		_spawn_3d_missiles(spawn_pt, impact_pt, "RAIDER", hit_count, false, travel_d, "HULL_HIT")
-		_trigger_director_scene(DirectorScene.PD_ENGAGEMENT, 5.2)
-	elif salvo["enemy_pd_intercepted"] > _prev_pd_hits:
+		var ws_targets: Array[Node3D] = [_warspite_node]
+		_spawn_ship_hitting_missiles(
+			ws_targets,
+			Vector3(30.0, 2.2, hit_z_sign * 5.0),
+			"RAIDER",
+			hit_count,
+			Vector3(5.2, 0.65, 0.45),
+			"HULL_HIT",
+			0.0,
+			Vector3(0.0, 0.2, hit_z_sign * hit_z_mag)
+		)
+		_trigger_director_scene(DirectorScene.PD_ENGAGEMENT, 5.2, 7)
+	elif salvo["enemy_pd_intercepted"] > _prev_pd_hits and not (_scene_hold_timer > 0.0 and 7 < _scene_priority):
 		var new_pd_kills: int = maxi(1, salvo["enemy_pd_intercepted"] - _prev_pd_hits)
+		_prev_pd_hits = salvo["enemy_pd_intercepted"]
 		_pd_kills_queued += new_pd_kills
 		_pd_active_timer = 2.6 + float(mini(_pd_kills_queued, 6)) * 1.6
 		if _pd_target_missile == null or not is_instance_valid(_pd_target_missile):
 			_spawn_pd_incoming_target()
-		_trigger_director_scene(DirectorScene.PD_ENGAGEMENT, maxf(3.5, _pd_active_timer))
-	elif salvo["enemy_cm_intercepted"] > _prev_cm_hits:
-		# Actual intercept: clear solo tracking shots and stage exact count of head-on collisions!
-		_clear_tracking_missiles()
-		var cm_hits: int = clampi(salvo["enemy_cm_intercepted"] - _prev_cm_hits, 1, 12)
-		var mid_pt: Vector3 = Vector3(1200.0, 1.0, 0.0)
-		_spawn_3d_missiles(mid_pt + Vector3(-28.0, 0.5, -2.0), mid_pt + Vector3(6.0, 0.0, 0.0), "COUNTER_MISSILE", cm_hits, false, 27.0, "CM_INTERCEPT")
-		_spawn_3d_missiles(mid_pt + Vector3(28.0, 1.2, 2.0), mid_pt + Vector3(-6.0, 0.0, 0.0), "RAIDER", cm_hits, false, 27.0, "CM_INTERCEPT")
-		_trigger_director_scene(DirectorScene.CM_INTERCEPT, 5.2)
+		_trigger_director_scene(DirectorScene.PD_ENGAGEMENT, maxf(3.5, _pd_active_timer), 7)
 	elif (
 		salvo["broadside_hits"] > _prev_broadside_hits
 		or salvo["broadside_misses"] > _prev_broadside_misses
-		or (
-			_mission_state.forward_wing_defeated
-			and (salvo["offensive_hits"] > _prev_off_hits or salvo["offensive_misses"] > _prev_off_misses)
-		)
 	):
-		# Show EVERY missile strike on the enemy battlecruisers: enemy PD engaging & intercepting some, penetrating missiles detonating on hulls!
+		# Show EVERY Warspite broadside strike on the enemy battlecruisers (never triggered by Gallant's destroyer missiles!)
 		_energy_battle_active = false
 		_strike_target_is_cruisers = true
 		_enemy_cruiser_group.visible = true
 		_enemy_pd_active_timer = 4.6
 		var cl_center: Vector3 = _enemy_cruiser_group.position
-		var hits_now: int = maxi(0, (salvo["broadside_hits"] - _prev_broadside_hits) + (salvo["offensive_hits"] - _prev_off_hits))
-		var misses_now: int = maxi(0, (salvo["broadside_misses"] - _prev_broadside_misses) + (salvo["offensive_misses"] - _prev_off_misses))
+		var hits_now: int = maxi(0, salvo["broadside_hits"] - _prev_broadside_hits)
+		var misses_now: int = maxi(0, salvo["broadside_misses"] - _prev_broadside_misses)
 		if misses_now > 0:
-			_spawn_3d_missiles(
-				cl_center + Vector3(-42.0, 2.2, _vfx_rng.randf_range(-5.0, 5.0)),
-				cl_center + Vector3(-16.0, 1.0, 0.0),
+			_spawn_ship_hitting_missiles(
+				_enemy_cl_nodes,
+				Vector3(-42.0, 2.4, _vfx_rng.randf_range(-4.0, 4.0)),
 				"REPUBLIC_STRIKE",
 				clampi(misses_now, 1, 6),
-				false,
-				24.0,
-				"PD_KILL"
+				Vector3(4.0, 1.2, 2.0),
+				"PD_KILL",
+				13.5
 			)
 		if hits_now > 0:
-			_spawn_3d_missiles(
-				cl_center + Vector3(-42.0, 0.8, _vfx_rng.randf_range(-5.0, 5.0)),
-				cl_center,
+			_spawn_ship_hitting_missiles(
+				_enemy_cl_nodes,
+				Vector3(-42.0, 1.2, _vfx_rng.randf_range(-4.0, 4.0)),
 				"REPUBLIC_STRIKE",
 				clampi(hits_now, 1, 6),
-				false,
-				39.0,
+				Vector3(5.6, 1.0, 2.0),
 				"HULL_HIT"
 			)
 		_trigger_director_scene(DirectorScene.STRIKE_IMPACT, 5.8)
@@ -887,13 +1440,27 @@ func _detect_action_events() -> void:
 		_strike_target_is_cruisers = false
 		_enemy_destroyer_group.visible = true
 		_enemy_pd_active_timer = 3.8
-		var dd_center: Vector3 = _enemy_destroyer_group.position
 		var dd_hits: int = maxi(0, salvo["offensive_hits"] - _prev_off_hits)
 		var dd_misses: int = maxi(0, salvo["offensive_misses"] - _prev_off_misses)
 		if dd_misses > 0:
-			_spawn_3d_missiles(dd_center + Vector3(-34.0, 1.8, -2.0), dd_center + Vector3(-12.0, 0.8, 0.0), "REPUBLIC_STRIKE", clampi(dd_misses, 1, 4), false, 20.0, "PD_KILL")
+			_spawn_ship_hitting_missiles(
+				_enemy_dd_nodes,
+				Vector3(-34.0, 1.8, -2.0),
+				"REPUBLIC_STRIKE",
+				clampi(dd_misses, 1, 4),
+				Vector3(1.5, 0.5, 0.8),
+				"PD_KILL",
+				10.5
+			)
 		if dd_hits > 0:
-			_spawn_3d_missiles(dd_center + Vector3(-34.0, 0.8, 2.0), dd_center, "REPUBLIC_STRIKE", clampi(dd_hits, 1, 4), false, 32.0, "HULL_HIT")
+			_spawn_ship_hitting_missiles(
+				_enemy_dd_nodes,
+				Vector3(-34.0, 0.8, 2.0),
+				"REPUBLIC_STRIKE",
+				clampi(dd_hits, 1, 4),
+				Vector3(2.0, 0.35, 0.75),
+				"HULL_HIT"
+			)
 		_trigger_director_scene(DirectorScene.STRIKE_IMPACT, 5.0)
 	elif _mission_state.energy_weapons_firing and not _cruisers_disintegrated:
 		# Close-range laser/graser engagement (<= 1.5 lm): show energy beams carving into the enemy cruisers!
@@ -904,20 +1471,35 @@ func _detect_action_events() -> void:
 			_trigger_director_scene(DirectorScene.STRIKE_IMPACT, 4.0)
 	elif salvo["broadside_total"] > _prev_broadside_total:
 		var b_launched: int = clampi(salvo["broadside_total"] - _prev_broadside_total, 1, 24)
-		_spawn_3d_missiles(_warspite_node.position + Vector3(0.0, 0.9, 0.0), _warspite_node.position + Vector3(140.0, 0.9, 0.0), "REPUBLIC_STRIKE", b_launched)
+		var ws_arr: Array[Node3D] = [_warspite_node]
+		_spawn_hull_bay_salvo(ws_arr, Vector3.RIGHT, "REPUBLIC_STRIKE", b_launched, true)
+		_add_camera_shake(0.28)
 		_trigger_director_scene(DirectorScene.STRIKE_LAUNCH, 4.5)
 	elif salvo["counter_total"] > _prev_cm_total:
 		var cm_launched: int = clampi(salvo["counter_total"] - _prev_cm_total, 1, 24)
-		_spawn_3d_missiles(_spitfire_node.position, _spitfire_node.position + Vector3(140.0, 0.0, 0.0), "COUNTER_MISSILE", cm_launched)
+		var sp_arr: Array[Node3D] = [_spitfire_node]
+		_spawn_hull_bay_salvo(sp_arr, Vector3.RIGHT, "COUNTER_MISSILE", cm_launched, false)
+		_add_camera_shake(0.22)
 		_trigger_director_scene(DirectorScene.CM_LAUNCH, 4.5)
 	elif salvo["offensive_total"] > _prev_off_total:
 		var off_launched: int = clampi(salvo["offensive_total"] - _prev_off_total, 1, 24)
-		var launch_ship: Node3D = _warspite_node if _mission_state.forward_wing_defeated else _gallant_node
-		_spawn_3d_missiles(launch_ship.position + Vector3(0.0, 0.8, 0.0), launch_ship.position + Vector3(140.0, 0.8, 0.0), "REPUBLIC_STRIKE", off_launched)
+		var launch_is_cl: bool = _mission_state.forward_wing_defeated
+		var launch_arr: Array[Node3D] = [_warspite_node if launch_is_cl else _gallant_node]
+		_spawn_hull_bay_salvo(launch_arr, Vector3.RIGHT, "REPUBLIC_STRIKE", off_launched, launch_is_cl)
+		_add_camera_shake(0.24)
 		_trigger_director_scene(DirectorScene.STRIKE_LAUNCH, 4.5)
-	elif salvo["enemy_total"] > _prev_enemy_total:
-		var enemy_launched: int = clampi(salvo["enemy_total"] - _prev_enemy_total, 1, 24)
-		_spawn_3d_missiles(_enemy_cruiser_group.position, _enemy_cruiser_group.position - Vector3(140.0, 0.0, 0.0), "RAIDER", enemy_launched)
+	elif int(salvo.get("enemy_cm_total", 0)) > _prev_enemy_cm_total:
+		var ecm_launched: int = clampi(int(salvo.get("enemy_cm_total", 0)) - _prev_enemy_cm_total, 1, 12)
+		_prev_enemy_cm_total = int(salvo.get("enemy_cm_total", 0))
+		_enemy_cruiser_group.visible = true
+		_spawn_hull_bay_salvo(_enemy_cl_nodes, Vector3.LEFT, "RAIDER_CM", ecm_launched, true)
+		_add_camera_shake(0.24)
+		_trigger_director_scene(DirectorScene.CRUISER_LAUNCH, 4.2, 6)
+	elif reported_enemy_count > _prev_enemy_total:
+		# Only show enemy cruiser launch in 3D AFTER the light-delayed signal actually reaches our Holotank (no spoilers!)
+		var enemy_launched: int = clampi(reported_enemy_count - _prev_enemy_total, 1, 24)
+		_spawn_hull_bay_salvo(_enemy_cl_nodes, Vector3.LEFT, "RAIDER", enemy_launched, true)
+		_add_camera_shake(0.26)
 		_trigger_director_scene(DirectorScene.CRUISER_LAUNCH, 4.5)
 	elif intercept_course == "ORBIT_CALEDON" and _prev_intercept_course != "ORBIT_CALEDON":
 		_trigger_director_scene(DirectorScene.ORBITAL_APPROACH, 8.0)
@@ -947,7 +1529,7 @@ func _detect_action_events() -> void:
 	_prev_screen_status = screen_status
 	_prev_intercept_status = intercept_status
 	_prev_intercept_course = intercept_course
-	_prev_enemy_total = salvo["enemy_total"]
+	_prev_enemy_total = reported_enemy_count
 	_prev_cm_total = salvo["counter_total"]
 	_prev_off_total = salvo["offensive_total"]
 	_prev_off_hits = salvo["offensive_hits"]
@@ -955,19 +1537,20 @@ func _detect_action_events() -> void:
 	_prev_broadside_total = salvo["broadside_total"]
 	_prev_broadside_hits = salvo["broadside_hits"]
 	_prev_broadside_misses = salvo["broadside_misses"]
-	_prev_cm_hits = salvo["enemy_cm_intercepted"]
-	_prev_pd_hits = salvo["enemy_pd_intercepted"]
-	_prev_impacts = salvo["enemy_impacted"]
 	_prev_destroyers_defeated = _mission_state.forward_wing_defeated
 	_prev_cruiser_hull = _mission_state.cruiser_group_hull_hp
 	_prev_boarding_state = boarding_state
 
 
-func _trigger_director_scene(scene: int, hold_seconds: float) -> void:
+func _trigger_director_scene(scene: int, hold_seconds: float, priority: int = 5) -> void:
 	if not _auto_director:
+		return
+	if _scene_hold_timer > 0.0 and priority < _scene_priority:
 		return
 	_current_scene = scene
 	_scene_hold_timer = hold_seconds
+	_scene_priority = priority
+	_pick_next_shot_variant(false)
 
 
 func _update_3d_ships(delta: float) -> void:
@@ -986,7 +1569,7 @@ func _update_3d_ships(delta: float) -> void:
 	_spitfire_node.position = _spitfire_node.position.lerp(spitfire_target, minf(1.0, delta * 1.8))
 	_gallant_node.position = _gallant_node.position.lerp(gallant_target, minf(1.0, delta * 1.8))
 
-	var burning: bool = pic.get("flagship_accel_mps2", 0.0) > 10.0
+	var burning: bool = pic.get("flagship_accel_mps2", 0.0) > 10.0 or _showcase_burn_timer > 0.0
 	var warspite_burn: float = 2.2 if burning else 0.55
 	var warspite_len: float = 1.65 + 0.15 * sin(_fx_pulse_time * 22.0) if burning else 0.45
 	_warspite_exhaust_mat.set_shader_parameter("burn_intensity", warspite_burn)
@@ -1022,6 +1605,14 @@ func _update_3d_ships(delta: float) -> void:
 	_enemy_destroyer_group.visible = viewing_dd_sector and (not _destroyers_disintegrated or not _pending_events.is_empty())
 	_enemy_cruiser_group.visible = viewing_cl_sector and _mission_state.get_cruiser_group_state_name() != "HYPERED_OUT" and (not _cruisers_disintegrated or not _pending_events.is_empty())
 
+	if _enemy_cruiser_group.visible:
+		for entry in _enemy_cl_plumes:
+			var p_node: Node3D = entry["node"]
+			if is_instance_valid(p_node):
+				var wave: float = 0.14 * sin(_fx_pulse_time * entry["freq"] + entry["phase"])
+				var len_x: float = entry["base_len"] + wave
+				p_node.scale = Vector3(len_x, 0.96 + wave * 0.25, 0.96 + wave * 0.25)
+
 	if is_instance_valid(_marine_shuttle_node):
 		var b_state: String = _mission_state.get_boarding_status_name()
 		var show_shuttle: bool = (
@@ -1029,29 +1620,58 @@ func _update_3d_ships(delta: float) -> void:
 			or b_state in ["SHUTTLE_LAUNCHED", "DOCKING", "SECURING_SHIP", "COMPLETED"]
 		)
 		_marine_shuttle_node.visible = show_shuttle
+		if is_instance_valid(_marine_dock_light):
+			_marine_dock_light.visible = show_shuttle
 		if show_shuttle:
-			var dock_pt: Vector3 = Vector3(-1.2, 4.3, -10.5)
-			var start_pt: Vector3 = Vector3(-24.0, 14.0, -24.0)
+			_marine_cam_timer += delta
+			# 3-stage curved side-airlock docking onto the surrendered battlecruiser's port flank (z = -14.6)
+			var start_pt: Vector3 = Vector3(-28.0, 9.0, -34.0)
+			var stage_pt: Vector3 = Vector3(-3.5, 2.6, -21.5)
+			var dock_pt: Vector3 = Vector3(-0.8, 2.1, -14.6)
+			var airlock_hull: Vector3 = Vector3(-0.8, 2.1, -12.6)
 			var prog: float = _mission_state.get_boarding_progress()
 			var approach_t: float = clampf(prog / 0.62, 0.0, 1.0)
 			if _current_scene == DirectorScene.MARINE_BOARDING and prog <= 0.0:
-				approach_t = 0.5 + 0.5 * sin(_fx_pulse_time * 0.45)
-			var smooth_t: float = approach_t * approach_t * (3.0 - 2.0 * approach_t)
-			var target_shuttle_pos: Vector3 = start_pt.lerp(dock_pt, smooth_t)
-			_marine_shuttle_node.position = _marine_shuttle_node.position.lerp(target_shuttle_pos, minf(1.0, delta * 3.0))
-			var dir_to_dock: Vector3 = dock_pt - _marine_shuttle_node.position
-			if dir_to_dock.length() > 0.35:
+				# Demo loop when manually previewing via DIRECTOR cycle
+				approach_t = fmod(_marine_cam_timer * 0.085, 1.0)
+			var target_shuttle_pos: Vector3
+			if approach_t < 0.55:
+				var u: float = approach_t / 0.55
+				var su: float = u * u * (3.0 - 2.0 * u)
+				target_shuttle_pos = start_pt.lerp(stage_pt, su)
+			else:
+				var v: float = (approach_t - 0.55) / 0.45
+				var sv: float = v * v * (3.0 - 2.0 * v)
+				target_shuttle_pos = stage_pt.lerp(dock_pt, sv)
+			_marine_shuttle_node.position = _marine_shuttle_node.position.lerp(target_shuttle_pos, minf(1.0, delta * 3.5))
+			# Aim Valkyrie nose along approach curve, then smoothly pivot nose-in (+Z) flush into the side airlock!
+			var aim_local: Vector3 = stage_pt if approach_t < 0.45 else airlock_hull
+			var aim_world: Vector3 = _enemy_cruiser_group.position + aim_local
+			if _marine_shuttle_node.global_position.distance_to(aim_world) > 0.35:
 				_marine_shuttle_node.look_at_from_position(
 					_marine_shuttle_node.global_position,
-					_enemy_cruiser_group.position + dock_pt,
+					aim_world,
 					Vector3.UP
 				)
 				_marine_shuttle_node.rotate_object_local(Vector3.UP, PI * 0.5)
 			var docked: bool = approach_t >= 0.96
+			if docked and not _marine_dock_sparks_fired:
+				_marine_dock_sparks_fired = true
+				_spawn_pd_hit_sparks(_enemy_cruiser_group.position + Vector3(-0.8, 2.1, -13.4))
+				_add_camera_shake(0.24, _enemy_cruiser_group.position, true)
+			elif not docked:
+				_marine_dock_sparks_fired = false
 			if _marine_shuttle_exhaust_mat != null:
-				_marine_shuttle_exhaust_mat.set_shader_parameter("burn_intensity", 0.08 if docked else 1.45)
+				var burn: float = 0.06 if docked else (0.55 if approach_t > 0.55 else 1.75)
+				_marine_shuttle_exhaust_mat.set_shader_parameter("burn_intensity", burn)
 			for sp in _marine_shuttle_plumes:
 				sp.visible = not docked
+				var pl_len: float = 0.45 if approach_t > 0.55 else 1.15
+				sp.scale = Vector3(pl_len, 0.85, 0.85)
+			if is_instance_valid(_marine_dock_light):
+				var pulse: float = 0.5 + 0.5 * sin(_fx_pulse_time * (8.0 if docked else 4.0))
+				_marine_dock_light.light_color = Color(0.25, 0.96, 0.85) if docked else Color(1.0, 0.68, 0.22)
+				_marine_dock_light.light_energy = 2.5 + 5.5 * pulse
 
 	if is_instance_valid(_caledon_planet_node):
 		var show_planet: bool = (
@@ -1085,6 +1705,7 @@ func _spawn_pd_incoming_target() -> void:
 	_pd_target_missile = missile
 	_pd_target_vel = vel
 	_pd_target_kill_timer = _vfx_rng.randf_range(0.95, 1.30)
+	_pick_next_shot_variant(false)
 	_active_fx.append({
 		"node": missile,
 		"kind": "MISSILE",
@@ -1184,7 +1805,8 @@ func _update_pd_railguns(delta: float) -> void:
 
 	# Fire close-range laser/graser beams onto the enemy battlecruisers (and enemy return fire!) within 1.5 lm
 	_laser_fire_cooldown = maxf(0.0, _laser_fire_cooldown - delta)
-	if _mission_state.energy_weapons_firing and not _cruisers_disintegrated and _has_visible_nodes(_enemy_cl_nodes):
+	var lasers_live: bool = _mission_state.energy_weapons_firing or _showcase_energy_timer > 0.0
+	if lasers_live and not _cruisers_disintegrated and _has_visible_nodes(_enemy_cl_nodes):
 		if _laser_fire_cooldown <= 0.0:
 			_laser_fire_cooldown = _vfx_rng.randf_range(0.28, 0.52)
 			var target_cl: Node3D = _enemy_cl_nodes[_vfx_rng.randi_range(0, _enemy_cl_nodes.size() - 1)]
@@ -1196,7 +1818,7 @@ func _update_pd_railguns(delta: float) -> void:
 			var origin_pt: Vector3 = hit_pt + Vector3(-48.0, _vfx_rng.randf_range(-4.0, 6.0), _vfx_rng.randf_range(-12.0, 12.0))
 			_spawn_laser_beam(origin_pt, hit_pt, Color(0.35, 0.88, 1.0), true)
 			# Hostile battlecruisers return crimson-orange energy broadsides!
-			if _mission_state.enemy_energy_weapons_firing:
+			if _mission_state.enemy_energy_weapons_firing or _showcase_energy_timer > 0.0:
 				var firing_cl: Node3D = _enemy_cl_nodes[_vfx_rng.randi_range(0, _enemy_cl_nodes.size() - 1)]
 				var e_origin: Vector3 = firing_cl.global_position + Vector3(
 					_vfx_rng.randf_range(-4.0, 4.0),
@@ -1205,8 +1827,13 @@ func _update_pd_railguns(delta: float) -> void:
 				)
 				var e_target: Vector3 = e_origin + Vector3(-52.0, _vfx_rng.randf_range(-5.0, 5.0), _vfx_rng.randf_range(-10.0, 10.0))
 				_spawn_laser_beam(e_origin, e_target, Color(1.0, 0.30, 0.14), false)
-	elif not _mission_state.energy_weapons_firing and not _cruisers_disintegrated:
+	elif not lasers_live and not _cruisers_disintegrated:
 		_energy_battle_active = false
+
+	# Spring PD railgun barrel recoil smoothly back to rest on all turrets
+	_recover_turret_recoil(_friendly_pd_turrets, delta)
+	_recover_turret_recoil(_enemy_dd_pd_turrets, delta)
+	_recover_turret_recoil(_enemy_cl_pd_turrets, delta)
 
 	if _pd_fire_cooldown <= 0.0 and (friendly_firing or enemy_firing):
 		_pd_fire_cooldown = 0.024
@@ -1224,21 +1851,50 @@ func _update_pd_railguns(delta: float) -> void:
 			var origin_center: Vector3 = (
 				_enemy_cruiser_group.position if _strike_target_is_cruisers else _enemy_destroyer_group.position
 			)
-			_fire_turret_burst(enemy_turrets, origin_center - Vector3(24.0, 0.0, 0.0), Color(1.0, 0.62, 0.34), 2.2)
+			var live_inbound: Vector3 = _find_nearest_active_missile_to(origin_center, origin_center - Vector3(22.0, 0.8, 0.0))
+			_fire_turret_burst(enemy_turrets, live_inbound, Color(1.0, 0.62, 0.34), 1.4)
 	elif not friendly_firing:
 		for t in _friendly_pd_turrets:
-			var f: Node = t.get_node_or_null("MuzzleFlash")
+			var f: Node = t.find_child("MuzzleFlash", true, false)
 			if f != null:
 				f.visible = false
 	if not enemy_firing:
 		for t in _enemy_dd_pd_turrets:
-			var f: Node = t.get_node_or_null("MuzzleFlash")
+			var f: Node = t.find_child("MuzzleFlash", true, false)
 			if f != null:
 				f.visible = false
 		for t in _enemy_cl_pd_turrets:
-			var f: Node = t.get_node_or_null("MuzzleFlash")
+			var f: Node = t.find_child("MuzzleFlash", true, false)
 			if f != null:
 				f.visible = false
+
+
+func _recover_turret_recoil(turrets: Array[Node3D], delta: float) -> void:
+	for t in turrets:
+		if not is_instance_valid(t):
+			continue
+		var pitch_node: Node3D = t.get_node_or_null("PitchPivot") as Node3D
+		if pitch_node != null:
+			var rest_x: float = float(pitch_node.get_meta("rest_x", pitch_node.position.x))
+			if not pitch_node.has_meta("rest_x"):
+				pitch_node.set_meta("rest_x", rest_x)
+			pitch_node.position.x = lerpf(pitch_node.position.x, rest_x, minf(1.0, delta * 18.0))
+
+
+func _find_nearest_active_missile_to(ref_pos: Vector3, fallback: Vector3) -> Vector3:
+	var best_pos: Vector3 = fallback
+	var best_dist: float = 95.0
+	for fx in _active_fx:
+		if fx.get("kind", "") != "MISSILE":
+			continue
+		var m_node: Node3D = fx.get("node", null)
+		if m_node == null or not is_instance_valid(m_node):
+			continue
+		var d: float = m_node.global_position.distance_to(ref_pos)
+		if d < best_dist:
+			best_dist = d
+			best_pos = m_node.global_position
+	return best_pos
 
 
 func _fire_turret_burst(
@@ -1248,6 +1904,8 @@ func _fire_turret_burst(
 	spread_radius: float = 1.6
 ) -> void:
 	for turret in turrets:
+		if not is_instance_valid(turret) or not turret.is_visible_in_tree():
+			continue
 		var jitter: Vector3 = Vector3(
 			_vfx_rng.randf_range(-spread_radius, spread_radius),
 			_vfx_rng.randf_range(-spread_radius * 0.75, spread_radius * 0.75),
@@ -1256,15 +1914,35 @@ func _fire_turret_burst(
 		var target_pt: Vector3 = aim_zone + jitter
 		var turret_pos: Vector3 = turret.global_position
 		var to_target: Vector3 = target_pt - turret_pos
+		var pitch_node: Node3D = turret.get_node_or_null("PitchPivot") as Node3D
 		if to_target.length_squared() > 0.01:
-			var dir: Vector3 = to_target.normalized()
-			turret.rotation.y = atan2(-dir.z, dir.x)
-		var flash: Node = turret.get_node_or_null("MuzzleFlash")
+			# Transform world aim vector into turret-parent local space so 180°-rotated Raider ships aim accurately!
+			var parent_3d: Node3D = turret.get_parent() as Node3D
+			var local_dir: Vector3 = (
+				(parent_3d.global_transform.basis.inverse() * to_target).normalized()
+				if parent_3d != null
+				else to_target.normalized()
+			)
+			var target_yaw: float = atan2(-local_dir.z, local_dir.x)
+			turret.rotation.y = lerp_angle(turret.rotation.y, target_yaw, 0.42)
+			if pitch_node != null:
+				var horiz: float = maxf(0.01, sqrt(local_dir.x * local_dir.x + local_dir.z * local_dir.z))
+				var target_pitch: float = clampf(atan2(local_dir.y, horiz), -0.06, 0.14)
+				pitch_node.rotation.z = lerpf(pitch_node.rotation.z, target_pitch, 0.42)
+
+		var muzzle: Node3D = turret.find_child("MuzzlePoint", true, false) as Node3D
+		var flash: Node = turret.find_child("MuzzleFlash", true, false)
 		var fire_now: bool = _vfx_rng.randf() < 0.72
 		if flash != null:
 			flash.visible = fire_now
 		if fire_now:
-			_spawn_railgun_tracer(turret_pos + Vector3(0.0, 0.06, 0.0), target_pt, tracer_color)
+			var muzzle_pos: Vector3 = muzzle.global_position if muzzle != null else (turret_pos + Vector3(0.0, 0.08, 0.0))
+			if pitch_node != null:
+				var rest_x: float = float(pitch_node.get_meta("rest_x", pitch_node.position.x))
+				if not pitch_node.has_meta("rest_x"):
+					pitch_node.set_meta("rest_x", rest_x)
+				pitch_node.position.x = rest_x - 0.075
+			_spawn_railgun_tracer(muzzle_pos, target_pt, tracer_color)
 
 
 func _spawn_railgun_tracer(origin: Vector3, target: Vector3, color: Color) -> void:
@@ -1351,8 +2029,170 @@ func _spawn_laser_beam(
 	})
 	if spawn_impact_fx:
 		_spawn_pd_hit_sparks(target)
+		_add_camera_shake(0.14, target, true)
 		if _vfx_rng.randf() < 0.45:
 			_spawn_realistic_explosion(target, "PD_KILL", 0.72)
+
+
+func _spawn_hull_bay_salvo(
+	launch_ships: Array[Node3D],
+	target_dir: Vector3,
+	variant: String,
+	count: int,
+	is_cruiser: bool
+) -> void:
+	# Ripples realistically-scaled missiles directly out of each ship's outer-hull broadside / VLS tubes!
+	var alive_ships: Array[Node3D] = []
+	for s in launch_ships:
+		if is_instance_valid(s) and s.visible:
+			alive_ships.append(s)
+	if alive_ships.is_empty():
+		return
+	var bays: Array[Vector3] = []
+	if is_cruiser:
+		bays = [
+			Vector3(3.6, 0.38, -1.65),
+			Vector3(3.6, 0.38, 1.65),
+			Vector3(1.4, 0.44, -2.05),
+			Vector3(1.4, 0.44, 2.05),
+			Vector3(-0.8, 0.48, -2.15),
+			Vector3(-0.8, 0.48, 2.15),
+			Vector3(-2.6, 0.46, -2.00),
+			Vector3(-2.6, 0.46, 2.00)
+		]
+	else:
+		bays = [
+			Vector3(1.25, 0.12, -0.52),
+			Vector3(1.25, 0.12, 0.52),
+			Vector3(0.35, 0.20, -0.62),
+			Vector3(0.35, 0.20, 0.62),
+			Vector3(-0.55, 0.24, -0.68),
+			Vector3(-0.55, 0.24, 0.68)
+		]
+	var dir_n: Vector3 = target_dir.normalized()
+	if dir_n.length_squared() < 0.01:
+		dir_n = Vector3.RIGHT
+	var flash_col: Color = (
+		Color(1.0, 0.32, 0.14) if variant == "RAIDER"
+		else (Color(1.0, 0.78, 0.25) if variant == "COUNTER_MISSILE" else Color(0.40, 0.88, 1.0))
+	)
+	for i in range(count):
+		var ship: Node3D = alive_ships[i % alive_ships.size()]
+		var local_bay: Vector3 = bays[(i / alive_ships.size()) % bays.size()]
+		var ripple_delay: float = float(i) * 0.11
+		var eject_local: Vector3 = Vector3(0.25, 0.55, signf(local_bay.z) * 1.15).normalized()
+		if ripple_delay <= 0.001:
+			_emit_single_bay_missile(ship, local_bay, eject_local, dir_n, variant, flash_col, i == 0)
+		else:
+			_pending_events.append({
+				"delay": ripple_delay,
+				"kind": "LAUNCH_BAY_MISSILE",
+				"ship": ship,
+				"local_bay": local_bay,
+				"eject_local": eject_local,
+				"dir": dir_n,
+				"variant": variant,
+				"flash_col": flash_col,
+				"do_flash": (i % 3 == 0)
+			})
+
+
+func _emit_single_bay_missile(
+	ship: Node3D,
+	local_bay: Vector3,
+	eject_local: Vector3,
+	target_dir: Vector3,
+	variant: String,
+	flash_col: Color,
+	do_flash: bool
+) -> void:
+	if ship == null or not is_instance_valid(ship) or not ship.visible:
+		return
+	var start_pos: Vector3 = ship.global_transform * local_bay
+	var eject_world: Vector3 = (ship.global_transform.basis * eject_local).normalized()
+	var spd: float = 28.0 if variant == "COUNTER_MISSILE" else 24.0
+	var init_vel: Vector3 = eject_world * 7.5 + target_dir * 6.0
+	var target_vel: Vector3 = target_dir * spd
+	var missile: Node3D = ShipMeshBuilder.build_3d_missile(variant)
+	missile.position = start_pos
+	_fx_container.add_child(missile)
+	var look_dir: Vector3 = init_vel.normalized()
+	missile.look_at_from_position(start_pos, start_pos + look_dir * 5.0, Vector3.UP)
+	missile.rotate_object_local(Vector3.UP, PI * 0.5)
+	if do_flash:
+		_spawn_launch_flash(start_pos, flash_col, 6.5)
+	_active_fx.append({
+		"node": missile,
+		"kind": "MISSILE",
+		"tracking_shot": false,
+		"vel": init_vel,
+		"target_vel": target_vel,
+		"curve_steer": true,
+		"traveled": 0.0,
+		"detonate_dist": -1.0,
+		"detonate_style": "",
+		"spin": 2.4,
+		"age": 0.0,
+		"lifetime": 5.5
+	})
+
+
+func _spawn_ship_hitting_missiles(
+	target_ships: Array[Node3D],
+	approach_offset: Vector3,
+	variant: String,
+	count: int,
+	hull_half_extents: Vector3,
+	detonate_style: String = "HULL_HIT",
+	standoff_before_hull: float = 0.0,
+	fixed_local_offset: Vector3 = Vector3.ZERO
+) -> void:
+	# Aims EVERY individual missile directly onto an actual alive ship's 3D hull surface (never empty space between ships!)
+	var alive_ships: Array[Node3D] = []
+	for s in target_ships:
+		if is_instance_valid(s) and s.visible:
+			alive_ships.append(s)
+	if alive_ships.is_empty():
+		return
+	var spd: float = 28.0 if variant == "COUNTER_MISSILE" else 24.0
+	for i in range(count):
+		var target_ship: Node3D = alive_ships[i % alive_ships.size()]
+		var hull_offset: Vector3 = fixed_local_offset + Vector3(
+			_vfx_rng.randf_range(-hull_half_extents.x, hull_half_extents.x),
+			_vfx_rng.randf_range(-hull_half_extents.y, hull_half_extents.y),
+			_vfx_rng.randf_range(-hull_half_extents.z, hull_half_extents.z)
+		)
+		var hit_pt: Vector3 = target_ship.global_position + hull_offset
+		var stagger: float = float(i) * 2.2
+		var approach_dir: Vector3 = approach_offset.normalized()
+		var start_pos: Vector3 = hit_pt + approach_offset + approach_dir * stagger + Vector3(
+			0.0,
+			_vfx_rng.randf_range(-1.6, 1.8),
+			_vfx_rng.randf_range(-2.6, 2.6)
+		)
+		var flight_vec: Vector3 = hit_pt - start_pos
+		var total_dist: float = flight_vec.length()
+		if total_dist < 0.5:
+			continue
+		var dir: Vector3 = flight_vec / total_dist
+		var det_dist: float = maxf(2.0, total_dist - standoff_before_hull)
+		var missile: Node3D = ShipMeshBuilder.build_3d_missile(variant)
+		missile.position = start_pos
+		_fx_container.add_child(missile)
+		missile.look_at_from_position(start_pos, hit_pt, Vector3.UP)
+		missile.rotate_object_local(Vector3.UP, PI * 0.5)
+		_active_fx.append({
+			"node": missile,
+			"kind": "MISSILE",
+			"tracking_shot": false,
+			"vel": dir * spd,
+			"traveled": 0.0,
+			"detonate_dist": det_dist,
+			"detonate_style": detonate_style,
+			"spin": 2.2 if (i % 2 == 0) else -2.2,
+			"age": 0.0,
+			"lifetime": 6.0
+		})
 
 
 func _spawn_3d_missiles(
@@ -1444,7 +2284,17 @@ func _process_pending_events(delta: float) -> void:
 		ev["delay"] -= delta
 		if ev["delay"] <= 0.0:
 			var kind: String = ev["kind"]
-			if kind == "REACTOR_BREACH":
+			if kind == "LAUNCH_BAY_MISSILE":
+				_emit_single_bay_missile(
+					ev["ship"],
+					ev["local_bay"],
+					ev["eject_local"],
+					ev["dir"],
+					ev["variant"],
+					ev["flash_col"],
+					ev["do_flash"]
+				)
+			elif kind == "REACTOR_BREACH":
 				var target_ship: Node3D = ev["hide_node"]
 				_spawn_realistic_explosion(ev["pos"], "SHIP_DESTROY", ev["scale"])
 				_spawn_ship_wreckage(ev["pos"], ev["scale"], ev["is_raider"], target_ship)
@@ -1474,6 +2324,11 @@ func _spawn_realistic_explosion(pos: Vector3, style: String = "HULL_HIT", scale_
 	var is_cm: bool = (style == "CM_INTERCEPT")
 	var is_pd: bool = (style == "PD_KILL")
 	var is_ship: bool = (style == "SHIP_DESTROY")
+	var shake_amt: float = (
+		1.05 if is_ship
+		else (0.58 if is_cm else (0.28 if is_pd else 0.62))
+	) * clampf(scale_mult, 0.7, 1.5)
+	_add_camera_shake(shake_amt, pos, true)
 
 	var core_col: Color = (
 		Color(0.92, 0.98, 1.0, 1.0) if is_cm
@@ -1760,9 +2615,19 @@ func _update_fx(delta: float) -> void:
 		var t: float = fx["age"] / fx["lifetime"]
 		if fx["kind"] == "MISSILE":
 			active_missiles += 1
+			if fx.get("curve_steer", false):
+				var tgt_v: Vector3 = fx["target_vel"]
+				var cur_v: Vector3 = fx["vel"]
+				cur_v = cur_v.lerp(tgt_v, minf(1.0, delta * 3.8))
+				fx["vel"] = cur_v
+				if cur_v.length_squared() > 0.01:
+					var fwd: Vector3 = cur_v.normalized()
+					node.look_at_from_position(node.position, node.position + fwd * 8.0, Vector3.UP)
+					node.rotate_object_local(Vector3.UP, PI * 0.5)
 			var step_vec: Vector3 = fx["vel"] * delta
 			node.position += step_vec
-			node.rotate_object_local(Vector3.RIGHT, fx.get("spin", 2.0) * delta)
+			if not fx.get("curve_steer", false):
+				node.rotate_object_local(Vector3.RIGHT, fx.get("spin", 2.0) * delta)
 			var det_dist: float = fx.get("detonate_dist", -1.0)
 			if det_dist > 0.0:
 				fx["traveled"] = fx.get("traveled", 0.0) + step_vec.length()
@@ -1855,6 +2720,7 @@ func _update_fx(delta: float) -> void:
 				next_side = "ENEMY"
 			_tracking_salvo_side = next_side
 			_tracking_salvo_timer = 4.6
+			_pick_next_shot_variant(false)
 			_clear_tracking_missiles()
 			var mid_x: float = 1200.0
 			if next_side == "ENEMY":
@@ -1896,95 +2762,403 @@ func _clear_fx() -> void:
 func _update_camera(delta: float) -> void:
 	var target_pos: Vector3 = Vector3.ZERO
 	var desired_cam: Vector3 = Vector3(-16.0, 7.0, 16.0)
+	var desired_fov: float = 50.0
+	var desired_roll: float = 0.0
+	var v: int = _shot_variant % 4
+	var t_pan: float = _shot_timer
+
 	match _current_scene:
 		DirectorScene.TASK_FORCE_CRUISE:
-			target_pos = Vector3(0.0, 0.0, 0.0)
-			desired_cam = Vector3(
-				cos(_camera_orbit_angle) * 25.5,
-				8.0 + sin(_camera_orbit_angle * 0.7) * 1.8,
-				sin(_camera_orbit_angle) * 25.5
-			)
+			match v:
+				0:
+					_shot_label = "HERO ORBIT"
+					target_pos = Vector3(0.0, 0.0, 0.0)
+					desired_cam = Vector3(
+						cos(_camera_orbit_angle) * 25.5,
+						8.0 + sin(_camera_orbit_angle * 0.7) * 1.8,
+						sin(_camera_orbit_angle) * 25.5
+					)
+					desired_fov = 48.0
+				1:
+					_shot_label = "UNDER-KEEL FLYBY"
+					target_pos = Vector3(2.0, 0.5, 0.0)
+					desired_cam = Vector3(16.0 - t_pan * 3.8, -5.8 + t_pan * 0.6, 13.5 - t_pan * 1.2)
+					desired_fov = 44.0
+					desired_roll = 0.08
+				2:
+					_shot_label = "BRIDGE OVER-SHOULDER"
+					target_pos = _spitfire_node.position.lerp(Vector3(10.0, 0.5, -2.0), 0.45)
+					desired_cam = Vector3(-11.0 + t_pan * 1.6, 4.6, -12.5 + t_pan * 0.8)
+					desired_fov = 40.0
+					desired_roll = -0.06
+				_:
+					_shot_label = "STERN PLUME PASS"
+					target_pos = Vector3(4.0, 0.0, 0.0)
+					desired_cam = Vector3(-23.0 + t_pan * 1.2, 5.2, 14.5 - t_pan * 2.4)
+					desired_fov = 52.0
 		DirectorScene.SCREEN_MANEUVER:
-			target_pos = Vector3(4.5, 0.0, 0.0)
-			desired_cam = Vector3(23.0, 10.0, 19.0)
+			match v:
+				0:
+					_shot_label = "BOW FORMATION WIDE"
+					target_pos = Vector3(4.5, 0.0, 0.0)
+					desired_cam = Vector3(23.0 - t_pan * 1.5, 10.0, 19.0 - t_pan * 1.8)
+					desired_fov = 48.0
+				1:
+					_shot_label = "SPITFIRE WINGMAN"
+					target_pos = _spitfire_node.position + Vector3(3.0, 0.0, 1.5)
+					desired_cam = _spitfire_node.position + Vector3(9.5, -1.8, -8.2 + t_pan * 0.9)
+					desired_fov = 42.0
+					desired_roll = -0.10
+				2:
+					_shot_label = "TACTICAL OVERHEAD"
+					target_pos = Vector3(3.5, 0.0, 0.0)
+					desired_cam = Vector3(6.0 + sin(_camera_orbit_angle) * 6.0, 26.0, 14.0)
+					desired_fov = 50.0
+				_:
+					_shot_label = "AFT SURGE CHASE"
+					target_pos = Vector3(9.0, 0.0, 0.0)
+					desired_cam = Vector3(-16.0, 4.5, -13.5 + t_pan * 2.2)
+					desired_fov = 46.0
+					desired_roll = 0.07
 		DirectorScene.ENGINE_IGNITION:
-			target_pos = Vector3(-2.5, 0.0, 0.0)
-			desired_cam = Vector3(-17.5, 4.2, 10.5)
+			# Subtle continuous drive rumble while plasma engines are roaring
+			if _camera_shake < 0.09:
+				_camera_shake = 0.09
+			match v:
+				0:
+					_shot_label = "DRIVE NACELLE CLOSE"
+					target_pos = Vector3(-3.5, 0.0, 0.0)
+					desired_cam = Vector3(-17.5 + t_pan * 0.9, 3.8, 10.5 - t_pan * 1.2)
+					desired_fov = 45.0
+					desired_roll = 0.08
+				1:
+					_shot_label = "LOW THRUST FLYBY"
+					target_pos = Vector3(1.0, 0.0, 0.0)
+					desired_cam = Vector3(-14.0 + t_pan * 4.2, -4.8, -11.5)
+					desired_fov = 42.0
+					desired_roll = -0.12
+				2:
+					_shot_label = "BOW CHARGE TELEPHOTO"
+					target_pos = Vector3(0.0, 0.2, 0.0)
+					desired_cam = Vector3(26.0 - t_pan * 2.4, 3.2, 10.5 - t_pan * 1.1)
+					desired_fov = 38.0
+					desired_roll = 0.06
+				_:
+					_shot_label = "FORMATION BURN WIDE"
+					target_pos = Vector3(-1.5, 0.0, 0.0)
+					desired_cam = Vector3(-22.0, 11.5, -18.0 + t_pan * 3.0)
+					desired_fov = 52.0
 		DirectorScene.STRIKE_LAUNCH:
 			var launch_ref: Vector3 = _warspite_node.position if _mission_state.forward_wing_defeated else _gallant_node.position
-			target_pos = launch_ref + Vector3(6.0, 0.0, 0.0)
-			desired_cam = launch_ref + Vector3(10.5, 4.2, 12.0)
+			match v:
+				0:
+					_shot_label = "VLS DECK CLOSE"
+					target_pos = launch_ref + Vector3(7.0, 0.8, 0.0)
+					desired_cam = launch_ref + Vector3(10.5, 4.2, 12.0 - t_pan * 1.6)
+					desired_fov = 44.0
+					desired_roll = 0.07
+				1:
+					_shot_label = "BOW SALVO PASS"
+					target_pos = launch_ref + Vector3(12.0, 0.5, 0.0)
+					desired_cam = launch_ref + Vector3(18.5, -2.6, -9.5 + t_pan * 1.4)
+					desired_fov = 40.0
+					desired_roll = -0.11
+				2:
+					_shot_label = "LOW KEEL RIPPLE"
+					target_pos = launch_ref + Vector3(6.0, 0.2, 0.0)
+					desired_cam = launch_ref + Vector3(-8.5 + t_pan * 2.2, -4.5, 11.0)
+					desired_fov = 46.0
+					desired_roll = 0.09
+				_:
+					_shot_label = "BROADSIDE WIDE"
+					target_pos = Vector3(4.0, 0.4, 0.0)
+					desired_cam = Vector3(16.0, 11.0, 22.0 - t_pan * 2.5)
+					desired_fov = 50.0
 		DirectorScene.STRIKE_IMPACT:
-			target_pos = _enemy_cruiser_group.position if _strike_target_is_cruisers else _enemy_destroyer_group.position
-			desired_cam = target_pos + (Vector3(-26.0, 8.0, 20.0) if _strike_target_is_cruisers else Vector3(-18.0, 6.5, 14.0))
+			var tgt_center: Vector3 = _enemy_cruiser_group.position if _strike_target_is_cruisers else _enemy_destroyer_group.position
+			var dist_scale: float = 1.0 if _strike_target_is_cruisers else 0.72
+			match v:
+				0:
+					_shot_label = "COMBAT BOW ANGLE"
+					target_pos = tgt_center
+					desired_cam = tgt_center + Vector3(-26.0, 8.0, 20.0 - t_pan * 2.4) * dist_scale
+					desired_fov = 46.0
+					desired_roll = 0.06
+				1:
+					_shot_label = "HULL IMPACT TELEPHOTO"
+					target_pos = tgt_center + Vector3(0.0, 1.0, -4.0 * dist_scale)
+					desired_cam = tgt_center + Vector3(-19.0 + t_pan * 1.5, 3.2, -16.5) * dist_scale
+					desired_fov = 38.0
+					desired_roll = -0.10
+				2:
+					_shot_label = "HIGH BATTLE ORBIT"
+					target_pos = tgt_center
+					desired_cam = tgt_center + Vector3(
+						cos(_camera_orbit_angle * 0.8) * 28.0 * dist_scale,
+						16.5 * dist_scale,
+						sin(_camera_orbit_angle * 0.8) * 28.0 * dist_scale
+					)
+					desired_fov = 50.0
+				_:
+					_shot_label = "LOW FLANK BREACH"
+					target_pos = tgt_center + Vector3(2.0, 0.0, 0.0)
+					desired_cam = tgt_center + Vector3(20.0 - t_pan * 2.5, -5.5, 19.0) * dist_scale
+					desired_fov = 44.0
+					desired_roll = 0.11
 		DirectorScene.CRUISER_LAUNCH:
-			target_pos = _enemy_cruiser_group.position
-			desired_cam = _enemy_cruiser_group.position + Vector3(-20.0, 5.5, 16.0)
+			var cl_pos: Vector3 = _enemy_cruiser_group.position
+			match v:
+				0:
+					_shot_label = "RAIDER PROW LOW"
+					target_pos = cl_pos
+					desired_cam = cl_pos + Vector3(-21.0, -3.5 + t_pan * 0.8, 15.0 - t_pan * 1.4)
+					desired_fov = 44.0
+					desired_roll = -0.09
+				1:
+					_shot_label = "FLANK SALVO SWEEP"
+					target_pos = cl_pos + Vector3(-6.0, 0.5, 0.0)
+					desired_cam = cl_pos + Vector3(-18.0 - t_pan * 1.8, 6.2, -18.5)
+					desired_fov = 46.0
+					desired_roll = 0.07
+				2:
+					_shot_label = "OMINOUS OVERHEAD"
+					target_pos = cl_pos + Vector3(-5.0, 0.0, 0.0)
+					desired_cam = cl_pos + Vector3(-12.0, 21.0, 16.0 - t_pan * 2.0)
+					desired_fov = 50.0
+				_:
+					_shot_label = "WARHEAD FLYBY"
+					target_pos = cl_pos + Vector3(-10.0, 1.0, 0.0)
+					desired_cam = cl_pos + Vector3(-26.0, 2.4, 8.5)
+					desired_fov = 39.0
+					desired_roll = 0.11
 		DirectorScene.CM_LAUNCH:
-			target_pos = _spitfire_node.position + Vector3(6.0, 0.0, 0.0)
-			desired_cam = _spitfire_node.position + Vector3(7.5, 3.2, -9.0)
+			var sp_pos: Vector3 = _spitfire_node.position
+			match v:
+				0:
+					_shot_label = "SHARK-BOW RIPPLE"
+					target_pos = sp_pos + Vector3(6.0, 0.0, 0.0)
+					desired_cam = sp_pos + Vector3(7.5, 3.2, -9.0 + t_pan * 1.2)
+					desired_fov = 44.0
+					desired_roll = -0.08
+				1:
+					_shot_label = "LOW COUNTER-FIRE"
+					target_pos = sp_pos + Vector3(8.0, 0.6, 0.0)
+					desired_cam = sp_pos + Vector3(11.0, -3.0, 8.2)
+					desired_fov = 40.0
+					desired_roll = 0.10
+				2:
+					_shot_label = "INTERCEPTOR REVERSE"
+					target_pos = sp_pos + Vector3(4.0, 0.0, 0.0)
+					desired_cam = sp_pos + Vector3(17.5 - t_pan * 1.6, 2.2, -6.5)
+					desired_fov = 38.0
+					desired_roll = 0.07
+				_:
+					_shot_label = "SCREEN LAUNCH WIDE"
+					target_pos = Vector3(4.0, 0.0, -3.0)
+					desired_cam = Vector3(-10.0, 9.5, -18.5 + t_pan * 2.0)
+					desired_fov = 50.0
 		DirectorScene.CM_INTERCEPT:
-			target_pos = Vector3(1200.0, 1.0, 0.0)
-			desired_cam = Vector3(1182.0, 7.5, 19.0)
+			var mid_c: Vector3 = Vector3(1200.0, 1.0, 0.0)
+			match v:
+				0:
+					_shot_label = "COLLISION WIDE"
+					target_pos = mid_c
+					desired_cam = mid_c + Vector3(-18.0 + t_pan * 2.2, 6.5, 19.0 - t_pan * 1.5)
+					desired_fov = 46.0
+					desired_roll = 0.06
+				1:
+					_shot_label = "DETONATION TELEPHOTO"
+					target_pos = mid_c
+					desired_cam = mid_c + Vector3(12.0, 3.2, -14.5)
+					desired_fov = 37.0
+					desired_roll = -0.11
+				2:
+					_shot_label = "SHOCKWAVE ORBIT"
+					target_pos = mid_c
+					desired_cam = mid_c + Vector3(
+						cos(_camera_orbit_angle * 1.1) * 21.0,
+						11.5,
+						sin(_camera_orbit_angle * 1.1) * 21.0
+					)
+					desired_fov = 48.0
+				_:
+					_shot_label = "LOW INTERCEPT FLYBY"
+					target_pos = mid_c
+					desired_cam = mid_c + Vector3(-14.0 + t_pan * 3.8, -4.5, 13.0)
+					desired_fov = 42.0
+					desired_roll = 0.12
 		DirectorScene.PD_ENGAGEMENT:
 			if _pd_target_missile != null and is_instance_valid(_pd_target_missile):
-				# Tight cinematic telephoto close-up zoomed into the incoming missile & converging PDC streams!
 				var focus_pt: Vector3 = _pd_target_missile.global_position
 				target_pos = focus_pt
-				desired_cam = focus_pt + Vector3(-5.8, 1.9, 5.4)
+				desired_fov = 35.0
+				match v:
+					0:
+						_shot_label = "PD KILL TELEPHOTO"
+						desired_cam = focus_pt + Vector3(-3.4, 1.1, 3.2)
+						desired_roll = 0.09
+					1:
+						_shot_label = "PDC STREAM LOW"
+						desired_cam = focus_pt + Vector3(-3.8, -1.2, -2.9)
+						desired_roll = -0.12
+					2:
+						_shot_label = "NOSE-ON INTERCEPT"
+						desired_cam = focus_pt + Vector3(-4.4, 0.5, 1.4)
+						desired_roll = 0.06
+					_:
+						_shot_label = "TURRET OVER-SHOULDER"
+						desired_cam = focus_pt + Vector3(-2.9, 2.2, -3.4)
+						desired_roll = -0.08
 			elif _warspite_impact_timer > 0.0:
-				# Dramatic flank shot framing RANS Warspite taking incoming Raider missile hits!
+				var s_z: float = signf(_warspite_impact_side_z)
 				target_pos = Vector3(1.5, 0.4, 0.0)
-				desired_cam = Vector3(16.0, 6.5, signf(_warspite_impact_side_z) * 16.5)
+				desired_fov = 44.0
+				match v % 3:
+					0:
+						_shot_label = "SIDEWALL IMPACT FLANK"
+						desired_cam = Vector3(16.0, 6.5, s_z * 16.5)
+						desired_roll = 0.08
+					1:
+						_shot_label = "LOW HULL SHOCK"
+						desired_cam = Vector3(10.0, -3.8, s_z * 14.0)
+						desired_roll = -0.11
+					_:
+						_shot_label = "BRIDGE IMPACT WIDE"
+						desired_cam = Vector3(-14.0, 7.5, s_z * 18.0)
+						desired_roll = 0.06
 			else:
+				_shot_label = "PD SCREEN SWEEP"
 				target_pos = Vector3(6.0, 0.5, 0.0)
-				desired_cam = Vector3(14.0, 4.8, 14.0)
+				desired_cam = Vector3(14.0, 4.8, 14.0 if v % 2 == 0 else -14.0)
+				desired_fov = 46.0
 		DirectorScene.MISSILES_IN_FLIGHT:
 			if _tracked_lead_missile != null and is_instance_valid(_tracked_lead_missile):
 				var mp: Vector3 = _tracked_lead_missile.position
 				target_pos = mp
-				# Scale chase distance slightly for larger salvos so every missile fits in frame
 				var zoom_scale: float = 1.0 + clampf(float(_tracking_salvo_count - 1) * 0.14, 0.0, 1.35)
-				var side_x: float = (-7.0 if _tracking_salvo_side == "ENEMY" else 7.0) * zoom_scale
-				desired_cam = mp + Vector3(side_x, 2.5 * zoom_scale, 6.0 * zoom_scale)
+				var fwd_sign: float = -1.0 if _tracking_salvo_side == "ENEMY" else 1.0
+				match v:
+					0:
+						_shot_label = "SALVO QUARTER CHASE"
+						desired_cam = mp + Vector3(fwd_sign * 4.4, 1.6, 3.8) * zoom_scale
+						desired_fov = 40.0
+						desired_roll = 0.07 * fwd_sign
+					1:
+						_shot_label = "WARHEAD NOSE-ON"
+						desired_cam = mp + Vector3(fwd_sign * 5.8, -0.9, -2.1) * zoom_scale
+						desired_fov = 34.0
+						desired_roll = -0.11 * fwd_sign
+					2:
+						_shot_label = "THRUSTER TAIL CHASE"
+						desired_cam = mp + Vector3(-fwd_sign * 4.8, 1.3, -3.0) * zoom_scale
+						desired_fov = 44.0
+						desired_roll = 0.09 * fwd_sign
+					_:
+						_shot_label = "HIGH WINGMAN TRACK"
+						desired_cam = mp + Vector3(fwd_sign * 2.4, 3.8, 4.4) * zoom_scale
+						desired_fov = 42.0
+						desired_roll = -0.06
 			else:
+				_shot_label = "DEEP SPACE TRACK"
 				target_pos = Vector3(1200.0, 0.0, 0.0)
 				desired_cam = Vector3(1192.0, 4.0, 12.0)
+				desired_fov = 44.0
 		DirectorScene.ORBITAL_APPROACH:
-			# Sweeping diplomatic orbital majesty shot looking past TG 14.2 over Caledon Prime's sunlit horizon!
-			target_pos = Vector3(16.0, -6.0, -8.0)
-			desired_cam = Vector3(
-				-21.0 + sin(_camera_orbit_angle * 0.35) * 4.0,
-				9.0 + cos(_camera_orbit_angle * 0.25) * 1.5,
-				22.0 + cos(_camera_orbit_angle * 0.35) * 3.0
-			)
+			match v:
+				0:
+					_shot_label = "HORIZON MAJESTY"
+					target_pos = Vector3(16.0, -6.0, -8.0)
+					desired_cam = Vector3(
+						-21.0 + sin(_camera_orbit_angle * 0.35) * 4.0,
+						9.0 + cos(_camera_orbit_angle * 0.25) * 1.5,
+						22.0 + cos(_camera_orbit_angle * 0.35) * 3.0
+					)
+					desired_fov = 50.0
+				1:
+					_shot_label = "ATMOSPHERE SILHOUETTE"
+					target_pos = Vector3(10.0, -4.0, -6.0)
+					desired_cam = Vector3(-16.0 + t_pan * 1.2, 3.2, 18.5)
+					desired_fov = 44.0
+					desired_roll = 0.05
+				2:
+					_shot_label = "HIGH ORBITAL VANTAGE"
+					target_pos = Vector3(22.0, -14.0, -14.0)
+					desired_cam = Vector3(-18.0, 18.0, 24.0 - t_pan * 1.8)
+					desired_fov = 54.0
+				_:
+					_shot_label = "TWILIGHT BOW PASS"
+					target_pos = Vector3(6.0, -2.0, -4.0)
+					desired_cam = Vector3(20.0 - t_pan * 1.5, 4.5, 19.0)
+					desired_fov = 46.0
+					desired_roll = -0.05
 		DirectorScene.MARINE_BOARDING:
-			# Tight cinematic docking shot watching RANS Talon-1 clamp onto the surrendered Vaelor Hegemony cruiser!
-			var dock_world: Vector3 = _enemy_cruiser_group.position + Vector3(-1.2, 4.3, -10.5)
+			# Spectacular 4-angle movie choreography showing the Valkyrie from all angles & side-airlock hard dock!
+			var dock_world: Vector3 = _enemy_cruiser_group.position + Vector3(-0.8, 2.1, -14.6)
+			var cruiser_world: Vector3 = _enemy_cruiser_group.position + Vector3(0.0, 2.2, -10.5)
 			var shuttle_world: Vector3 = _marine_shuttle_node.global_position if is_instance_valid(_marine_shuttle_node) else dock_world
-			target_pos = shuttle_world.lerp(dock_world, 0.55)
-			desired_cam = dock_world + Vector3(-12.5 + sin(_camera_orbit_angle * 0.4) * 3.5, 6.2, -11.5)
+			var prog_b: float = _mission_state.get_boarding_progress()
+			var near_dock: bool = (prog_b >= 0.48) or (_marine_dock_sparks_fired)
+			var shot_idx: int = 3 if near_dock else (int(floor(_marine_cam_timer / 3.6)) % 4)
+			desired_fov = 38.0
+			match shot_idx:
+				0:
+					_shot_label = "VALKYRIE BOW HERO"
+					target_pos = shuttle_world
+					desired_cam = shuttle_world + Vector3(5.2, 1.8, 4.8)
+					desired_roll = 0.05
+				1:
+					_shot_label = "WIDE BOARDING ORBIT"
+					target_pos = shuttle_world.lerp(cruiser_world, 0.55)
+					desired_cam = cruiser_world + Vector3(
+						cos(_camera_orbit_angle * 0.65) * 22.0,
+						8.5,
+						sin(_camera_orbit_angle * 0.65) * 22.0 - 6.0
+					)
+					desired_fov = 46.0
+				2:
+					_shot_label = "STERN THRUSTER CHASE"
+					target_pos = cruiser_world
+					desired_cam = shuttle_world + Vector3(-5.8, 2.2, -5.2)
+					desired_roll = -0.07
+				_:
+					_shot_label = "AIRLOCK HARD DOCK"
+					target_pos = shuttle_world.lerp(dock_world, 0.5)
+					desired_cam = dock_world + Vector3(-9.5 + sin(_camera_orbit_angle * 0.5) * 2.5, 2.6, -6.2)
 
 	_camera.far = 1200.0 if _current_scene == DirectorScene.ORBITAL_APPROACH else 900.0
+	_camera.fov = lerpf(_camera.fov, desired_fov, minf(1.0, delta * 4.5))
+	_camera_roll = lerpf(_camera_roll, desired_roll, minf(1.0, delta * 3.5))
 
-	# Dynamic telephoto zoom during close-up PD missile kills & missile chase shots
-	var desired_fov: float = (
-		36.0 if (_current_scene == DirectorScene.PD_ENGAGEMENT and _pd_target_missile != null and is_instance_valid(_pd_target_missile))
-		else (42.0 if _current_scene == DirectorScene.MISSILES_IN_FLIGHT else 50.0)
-	)
-	_camera.fov = lerpf(_camera.fov, desired_fov, minf(1.0, delta * 4.0))
-
-	# Instant optical-drone cut when jumping between distant star-system sectors or new tracking shots
-	if _camera.position.distance_to(desired_cam) > 45.0:
+	# Instant optical-drone hard cut on new camera angle / sector jump; smooth dolly otherwise
+	if _shot_cut_instant or _camera.position.distance_to(desired_cam) > 45.0:
 		_camera.position = desired_cam
+		_shot_cut_instant = false
 	else:
 		_camera.position = _camera.position.lerp(desired_cam, minf(1.0, delta * 5.0))
-	_camera.look_at(target_pos, Vector3.UP)
+
+	# Apply crisp decaying 3D trauma camera shake on nearby explosions, launches & drive burns
+	var shake_pos: Vector3 = Vector3.ZERO
+	var shake_roll: float = 0.0
+	if _camera_shake > 0.005:
+		var s2: float = _camera_shake * _camera_shake
+		shake_pos = Vector3(
+			sin(_fx_pulse_time * 53.0) * 0.42,
+			cos(_fx_pulse_time * 61.0) * 0.36,
+			sin(_fx_pulse_time * 47.0 + 1.3) * 0.32
+		) * s2
+		shake_roll = sin(_fx_pulse_time * 43.0) * 0.055 * s2
+
+	var cam_final: Vector3 = _camera.position + shake_pos
+	_camera.look_at_from_position(cam_final, target_pos, Vector3.UP)
+	if absf(_camera_roll + shake_roll) > 0.0005:
+		_camera.rotate_object_local(Vector3.FORWARD, _camera_roll + shake_roll)
 	if is_instance_valid(_starfield_node):
 		_starfield_node.position = _camera.position
 
 
 func _update_hud_labels() -> void:
+	if is_instance_valid(_hud_cam_tag_label):
+		_hud_cam_tag_label.text = "│  CAM 0%d · %s" % [(_shot_variant % 4) + 1, _shot_label]
 	match _current_scene:
 		DirectorScene.TASK_FORCE_CRUISE:
 			_hud_scene_label.text = "TASK GROUP 14.2 — CRUISE FORMATION"

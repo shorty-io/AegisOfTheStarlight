@@ -106,7 +106,8 @@ enum EnemyMissileState {
 	INBOUND,
 	INTERCEPTED,
 	IMPACTED,
-	PD_INTERCEPTED
+	PD_INTERCEPTED,
+	EVADED
 }
 
 enum CounterMissileState {
@@ -155,7 +156,9 @@ enum InterceptCourse {
 	BROADSIDE_CLOSURE,
 	HOLD_COURSE,
 	HYPER_OUT,
-	ORBIT_CALEDON
+	ORBIT_CALEDON,
+	CUSTOM_WAYPOINT,
+	TURNOVER_BRAKE
 }
 
 enum CruiserGroupState {
@@ -251,6 +254,14 @@ var presented_aspect: int = PresentedAspect.FORE
 var aspect_order_state: int = AspectOrderState.IDLE
 var intercept_course: int = InterceptCourse.NONE
 var intercept_order_state: int = InterceptOrderState.IDLE
+var flagship_throttle: float = 1.0
+var flagship_heading_rad: float = 0.0
+var flagship_roll_inverted: bool = false
+var flagship_rolling: bool = false
+var _roll_complete_time: float = -1.0
+var bearing_driven_aspect: bool = false
+var _custom_waypoint_m: PackedFloat64Array = PackedFloat64Array([0.0, 0.0])
+var _has_custom_waypoint: bool = false
 var cruisers_intercept_engaged: bool = false
 var hyper_out_contested: bool = false
 var hyper_limit_reached: bool = false
@@ -270,6 +281,10 @@ var _enemy_missiles: Array[Dictionary] = []
 var _counter_missiles: Array[Dictionary] = []
 var _offensive_missiles: Array[Dictionary] = []
 var _warspite_missiles: Array[Dictionary] = []
+var _enemy_counter_missiles: Array[Dictionary] = []
+var _enemy_cm_salvos_remaining: int = 2
+var _enemy_cm_salvo_seq: int = 0
+var _enemy_cm_pending_launch_time: float = -1.0
 var _wave_1_launched: bool = false
 var _wave_2_launched: bool = false
 var _counter_salvo_seq: int = 0
@@ -403,11 +418,19 @@ func get_available_contact_ids() -> Array[String]:
 
 
 func get_contact_definition(contact_id: String) -> Dictionary:
+	if contact_id == "inbound_salvo":
+		return {
+			"title": "INBOUND HOSTILE SALVO",
+			"quality": "HIGH",
+			"note": "Incoming anti-ship missiles — use Counter-Missiles (RANS Spitfire) to intercept."
+		}
 	assert(CONTACT_DEFINITIONS.has(contact_id), "Unknown contact ID: " + contact_id)
 	return CONTACT_DEFINITIONS[contact_id].duplicate()
 
 
 func get_contact_report(contact_id: String) -> Dictionary:
+	if contact_id == "inbound_salvo":
+		return {"available": false}
 	assert(CONTACT_DEFINITIONS.has(contact_id), "Unknown contact ID: " + contact_id)
 	var definition: Dictionary = CONTACT_DEFINITIONS[contact_id]
 	if _simulation.sim_time_seconds < definition["visible_at_seconds"]:
@@ -545,6 +568,21 @@ func get_tactical_picture() -> Dictionary:
 				"eta_seconds": maxf(0.0, warspite_msl["intercept_time"] - _simulation.sim_time_seconds),
 				"hit_probability": _warspite_salvo_hit_probability
 			})
+	for ecm in _enemy_counter_missiles:
+		if ecm["state"] == CounterMissileState.IN_FLIGHT:
+			var ecm_ent: Dictionary = _simulation.get_entity_state(ecm["id"])
+			missile_tracks.append({
+				"id": ecm["id"],
+				"kind": "ENEMY_CM",
+				"position_lm": _relative_light_minutes(
+					ecm_ent["position"],
+					flagship["position"]
+				),
+				"origin_lm": ecm["origin_lm"],
+				"target_lm": ecm["intercept_position_lm"],
+				"eta_seconds": maxf(0.0, ecm["intercept_time"] - _simulation.sim_time_seconds),
+				"hit_probability": ecm["hit_probability"]
+			})
 
 	var flagship_pos_lm: Vector2 = Vector2(
 		flagship["position"][0] / LIGHT_MINUTE_M,
@@ -611,6 +649,31 @@ func get_tactical_picture() -> Dictionary:
 		"boarding_state": get_boarding_status_name(),
 		"intel_captured": intel_captured,
 		"captured_faction_name": captured_faction_name,
+		"flagship_heading_rad": flagship_heading_rad,
+		"flagship_throttle": flagship_throttle,
+		"flagship_rolling": flagship_rolling,
+		"flagship_roll_inverted": flagship_roll_inverted,
+		"bearing_driven_aspect": bearing_driven_aspect,
+		"broadside_bearing_clear": is_broadside_bearing_on_cruisers(),
+		"relative_bearing_deg": get_relative_bearing_to_cruisers_deg(),
+		"enemy_probable_courses": {
+			"cruisers": get_enemy_probable_courses("cruisers"),
+			"destroyers": get_enemy_probable_courses("destroyers")
+		},
+		"has_custom_waypoint": _has_custom_waypoint and intercept_course == InterceptCourse.CUSTOM_WAYPOINT,
+		"custom_waypoint_rel_lm": (
+			_relative_light_minutes(_custom_waypoint_m, flagship["position"])
+			if _has_custom_waypoint
+			else Vector2.ZERO
+		),
+		"active_custom_trajectory_lm": (
+			preview_custom_trajectory_lm(
+				_relative_light_minutes(_custom_waypoint_m, flagship["position"]),
+				flagship_throttle
+			)["waypoints_lm"]
+			if (_has_custom_waypoint and intercept_course == InterceptCourse.CUSTOM_WAYPOINT)
+			else []
+		),
 		"caledon_orbit_active": intercept_order_state == InterceptOrderState.ACTIVE and intercept_course == InterceptCourse.ORBIT_CALEDON,
 		"caledon_orbit_eta_seconds": get_caledon_orbit_eta_seconds(),
 		"intercept_course": get_intercept_course_name(),
@@ -682,6 +745,14 @@ func get_salvo_summary() -> Dictionary:
 			OffensiveMissileState.MISSED:
 				broadside_misses += 1
 
+	var enemy_cm_in_flight: int = 0
+	var enemy_cm_hits: int = 0
+	for ecm in _enemy_counter_missiles:
+		if ecm["state"] == CounterMissileState.IN_FLIGHT:
+			enemy_cm_in_flight += 1
+		elif ecm["state"] == CounterMissileState.INTERCEPTED:
+			enemy_cm_hits += 1
+
 	return {
 		"enemy_total": _enemy_missiles.size(),
 		"enemy_inbound": enemy_inbound,
@@ -699,7 +770,11 @@ func get_salvo_summary() -> Dictionary:
 		"broadside_total": _warspite_missiles.size(),
 		"broadside_in_flight": broadside_in_flight,
 		"broadside_hits": broadside_hits,
-		"broadside_misses": broadside_misses
+		"broadside_misses": broadside_misses,
+		"enemy_cm_total": _enemy_counter_missiles.size(),
+		"enemy_cm_in_flight": enemy_cm_in_flight,
+		"enemy_cm_hits": enemy_cm_hits,
+		"enemy_cm_salvos_remaining": _enemy_cm_salvos_remaining
 	}
 
 
@@ -1408,6 +1483,10 @@ func get_intercept_course_name(course: int = -1) -> String:
 			return "HYPER_OUT"
 		InterceptCourse.ORBIT_CALEDON:
 			return "ORBIT_CALEDON"
+		InterceptCourse.CUSTOM_WAYPOINT:
+			return "CUSTOM_WAYPOINT"
+		InterceptCourse.TURNOVER_BRAKE:
+			return "TURNOVER_BRAKE"
 	return "NONE"
 
 
@@ -1427,11 +1506,17 @@ func get_intercept_order_remaining_seconds() -> float:
 
 
 func can_plot_cruiser_intercept() -> bool:
-	return (
+	if mission_outcome != MissionOutcome.IN_PROGRESS:
+		return false
+	var cruisers_reported: bool = (
 		_simulation.sim_time_seconds >= mission_data.cruiser_report_time_seconds - ORDER_TIME_EPSILON
-		and mission_outcome == MissionOutcome.IN_PROGRESS
 		and not are_cruisers_neutralized()
 	)
+	var destroyers_reported: bool = (
+		_simulation.sim_time_seconds >= mission_data.destroyer_report_time_seconds - ORDER_TIME_EPSILON
+		and not forward_wing_defeated
+	)
+	return cruisers_reported or destroyers_reported
 
 
 func can_order_intercept_course(target_course: int) -> bool:
@@ -1479,6 +1564,177 @@ func get_cruiser_live_range_lm() -> float:
 	return _relative_light_minutes(cruisers["position"], flagship["position"]).length()
 
 
+func get_target_live_range_lm(contact_id: String) -> float:
+	var flagship: Dictionary = _simulation.get_entity_state("warspite")
+	var entity_id: String = ""
+	if contact_id == "cruisers":
+		entity_id = "cruisers"
+	elif contact_id == "destroyers":
+		entity_id = "forward_wing"
+	else:
+		return INF
+	var target: Dictionary = _simulation.get_entity_state(entity_id)
+	return _relative_light_minutes(target["position"], flagship["position"]).length()
+
+
+func get_tactical_options_for_target(contact_id: String) -> Array[Dictionary]:
+	# General rule-based Fire-Control evaluator decoupled from mission scripting:
+	# evaluates each friendly battery against the designated target's live range, status, magazines & reload progress.
+	var options: Array[Dictionary] = []
+	var is_destroyers: bool = (contact_id == "destroyers")
+	var is_cruisers: bool = (contact_id == "cruisers")
+	if not is_destroyers and not is_cruisers:
+		return options
+
+	var report: Dictionary = get_contact_report(contact_id)
+	if not report.get("available", false):
+		return options
+	if is_destroyers and forward_wing_defeated:
+		return options
+	if is_cruisers and are_cruisers_neutralized():
+		return options
+
+	var live_range: float = get_target_live_range_lm(contact_id)
+	var battle_ready: bool = (alert_state == AlertState.BATTLE_STATIONS)
+	var reload_total: float = maxf(1.0, mission_data.salvo_reload_seconds)
+
+	# 1. Escort Strike Missiles (RANS Gallant — effective against destroyer/light targets within 4.0 lm)
+	if is_destroyers:
+		var max_r: float = 4.0
+		var reload_rem: float = get_offensive_reload_remaining_seconds()
+		var ready: bool = can_fire_offensive_salvo()
+		var pct: float = 100.0
+		var btn_txt: String = "FIRE ESCORT STRIKE (×%d)  ·  P=%.0f%%" % [
+			mission_data.offensive_missile_data.salvo_size,
+			get_offensive_salvo_hit_probability() * 100.0
+		]
+		var accent: String = "GHOST"
+		if offensive_salvos_remaining <= 0:
+			pct = 0.0
+			btn_txt = "MAGAZINES DEPLETED (0/%d)" % mission_data.offensive_salvo_charges
+			accent = "MUTED"
+		elif offensive_missile_state == OffensiveMissileState.TRANSMITTING:
+			var rem_t: float = get_offensive_salvo_transmission_remaining_seconds()
+			pct = clampf((1.0 - rem_t / maxf(1.0, mission_data.order_resolution_seconds)) * 100.0, 5.0, 99.0)
+			btn_txt = "TRANSMITTING ORDER (%.0f%%)  ·  %s" % [pct, _format_duration(rem_t)]
+			accent = "PREDICTION"
+		elif offensive_missile_state == OffensiveMissileState.IN_FLIGHT:
+			pct = 100.0
+			btn_txt = "SALVO IN FLIGHT  ·  ETA %s" % _format_duration(get_offensive_salvo_eta_remaining_seconds())
+			accent = "GHOST"
+		elif reload_rem > ORDER_TIME_EPSILON:
+			pct = clampf((1.0 - reload_rem / reload_total) * 100.0, 0.0, 99.0)
+			btn_txt = "RELOADING TUBES (%.0f%%)  ·  %s" % [pct, _format_duration(reload_rem)]
+			accent = "PREDICTION"
+		elif live_range > max_r:
+			pct = clampf((max_r / maxf(live_range, 0.1)) * 100.0, 5.0, 99.0)
+			btn_txt = "CLOSING TO RANGE (%.0f%%)  ·  %.2f / %.1f lm" % [pct, live_range, max_r]
+			accent = "MUTED"
+		elif not battle_ready:
+			pct = 0.0
+			btn_txt = "RAISE BATTLE STATIONS TO FIRE"
+			accent = "ALERT"
+		options.append({
+			"weapon_id": "ESCORT_STRIKE",
+			"title": "ESCORT STRIKE  (RANS GALLANT)",
+			"button_text": btn_txt,
+			"readiness_pct": pct,
+			"ready": ready,
+			"status_text": "MAG %d/%d  ·  RANGE %.2f / %.1f lm  ·  %s" % [
+				offensive_salvos_remaining,
+				mission_data.offensive_salvo_charges,
+				live_range,
+				max_r,
+				get_offensive_salvo_status_text()
+			],
+			"accent": accent
+		})
+
+	# 2. Flagship Heavy Broadside (RANS Warspite — effective against capital ships within 7.0 lm)
+	if is_cruisers:
+		var max_b: float = WARSPITE_BROADSIDE_RANGE_LM
+		var w_reload: float = get_warspite_reload_remaining_seconds()
+		var w_ready: bool = can_fire_warspite_broadside()
+		var w_pct: float = 100.0
+		var w_btn: String = "FIRE WARSPITE BROADSIDE (×%d)  ·  P=%.0f%%" % [
+			WARSPITE_BROADSIDE_SALVO_SIZE,
+			get_offensive_salvo_hit_probability() * 100.0
+		]
+		var w_accent: String = "FRIENDLY"
+		if warspite_salvos_remaining <= 0:
+			w_pct = 0.0
+			w_btn = "BROADSIDE MAGAZINES DEPLETED (0/%d)" % mission_data.warspite_salvo_charges
+			w_accent = "MUTED"
+		elif warspite_salvo_state == OffensiveMissileState.TRANSMITTING:
+			var rem_w: float = get_warspite_broadside_transmission_remaining_seconds()
+			w_pct = clampf((1.0 - rem_w / maxf(1.0, mission_data.order_resolution_seconds)) * 100.0, 5.0, 99.0)
+			w_btn = "TRANSMITTING BROADSIDE (%.0f%%)  ·  %s" % [w_pct, _format_duration(rem_w)]
+			w_accent = "PREDICTION"
+		elif warspite_salvo_state == OffensiveMissileState.IN_FLIGHT:
+			w_pct = 100.0
+			w_btn = "BROADSIDE IN FLIGHT  ·  ETA %s" % _format_duration(get_warspite_broadside_eta_remaining_seconds())
+			w_accent = "FRIENDLY"
+		elif w_reload > ORDER_TIME_EPSILON:
+			w_pct = clampf((1.0 - w_reload / reload_total) * 100.0, 0.0, 99.0)
+			w_btn = "RELOADING BROADSIDES (%.0f%%)  ·  %s" % [w_pct, _format_duration(w_reload)]
+			w_accent = "PREDICTION"
+		elif live_range > max_b:
+			w_pct = clampf((max_b / maxf(live_range, 0.1)) * 100.0, 5.0, 99.0)
+			w_btn = "CLOSING TO BROADSIDE RANGE (%.0f%%)  ·  %.2f / %.1f lm" % [w_pct, live_range, max_b]
+			w_accent = "MUTED"
+		elif not battle_ready:
+			w_pct = 0.0
+			w_btn = "RAISE BATTLE STATIONS TO FIRE"
+			w_accent = "ALERT"
+		options.append({
+			"weapon_id": "WARSPITE_BROADSIDE",
+			"title": "HEAVY BROADSIDE  (RANS WARSPITE)",
+			"button_text": w_btn,
+			"readiness_pct": w_pct,
+			"ready": w_ready,
+			"status_text": "MAG %d/%d  ·  RANGE %.2f / %.1f lm  ·  SIDEWALL: %s" % [
+				warspite_salvos_remaining,
+				mission_data.warspite_salvo_charges,
+				live_range,
+				max_b,
+				get_presented_aspect_name()
+			],
+			"accent": w_accent
+		})
+
+		# 3. Close-Range Energy Batteries (Lasers / Grasers — auto-engages <= 1.5 lm)
+		var e_max: float = ENERGY_WEAPON_RANGE_LM
+		var e_pct: float = 100.0 if live_range <= e_max else clampf((e_max / maxf(live_range, 0.1)) * 100.0, 5.0, 99.0)
+		var e_btn: String = (
+			"ENERGY BATTERIES AUTO-ENGAGING (100%)"
+			if energy_weapons_firing
+			else "ENERGY RANGE READINESS (%.0f%%)  ·  %.2f / %.1f lm" % [e_pct, live_range, e_max]
+		)
+		options.append({
+			"weapon_id": "ENERGY_BATTERIES",
+			"title": "CLOSE-RANGE LASERS / GRASERS  (AUTOMATIC)",
+			"button_text": e_btn,
+			"readiness_pct": e_pct,
+			"ready": false,
+			"status_text": (
+				"POINT-BLANK DUEL ACTIVE — ENEMY RETURNING ENERGY FIRE"
+				if enemy_energy_weapons_firing
+				else "Auto-fires within %.1f lm (no ammunition required)." % e_max
+			),
+			"accent": "FRIENDLY" if energy_weapons_firing else "MUTED"
+		})
+
+	return options
+
+
+func execute_tactical_weapon(weapon_id: String, contact_id: String) -> bool:
+	if weapon_id == "ESCORT_STRIKE" and contact_id == "destroyers":
+		return fire_offensive_salvo()
+	if weapon_id == "WARSPITE_BROADSIDE" and contact_id == "cruisers":
+		return fire_warspite_broadside()
+	return false
+
+
 func get_warspite_reload_remaining_seconds() -> float:
 	if _warspite_reload_ready_time < 0.0:
 		return 0.0
@@ -1498,6 +1754,7 @@ func get_warspite_broadside_eta_remaining_seconds() -> float:
 
 
 func can_fire_warspite_broadside() -> bool:
+	var arc_ok: bool = (not bearing_driven_aspect) or is_broadside_bearing_on_cruisers()
 	return (
 		alert_state == AlertState.BATTLE_STATIONS
 		and mission_outcome == MissionOutcome.IN_PROGRESS
@@ -1508,6 +1765,7 @@ func can_fire_warspite_broadside() -> bool:
 		and warspite_salvo_state != OffensiveMissileState.TRANSMITTING
 		and warspite_salvo_state != OffensiveMissileState.IN_FLIGHT
 		and get_warspite_reload_remaining_seconds() <= ORDER_TIME_EPSILON
+		and arc_ok
 	)
 
 
@@ -1549,6 +1807,11 @@ func get_warspite_broadside_status_text() -> String:
 		return "CRUISERS OUT OF RANGE (%.2f / %.1f lm) — PLOT INTERCEPT" % [
 			live_range,
 			WARSPITE_BROADSIDE_RANGE_LM
+		]
+	if bearing_driven_aspect and not is_broadside_bearing_on_cruisers():
+		return "UNMASK BROADSIDE — TURN ≥32° OFF TARGET BEARING (%.0f°)  ·  %s" % [
+			absf(get_relative_bearing_to_cruisers_deg()),
+			mag_tag
 		]
 	if warspite_salvos_remaining <= 0:
 		return "BROADSIDE MAGAZINES DEPLETED — CLOSE TO ENERGY RANGE (1.5 lm)"
@@ -1624,6 +1887,56 @@ func _launch_warspite_broadside() -> void:
 		return
 	_warspite_salvo_intercept_time = earliest_intercept
 	warspite_salvo_state = OffensiveMissileState.IN_FLIGHT
+	if _enemy_cm_salvos_remaining > 0 and not are_cruisers_neutralized() and _enemy_cm_pending_launch_time < 0.0:
+		# Vaelor Hegemony cruisers react after brief fire-control delay and ripple counter-missiles!
+		var flight_dur: float = maxf(16.0, earliest_intercept - _simulation.sim_time_seconds)
+		_enemy_cm_pending_launch_time = _simulation.sim_time_seconds + minf(14.0, flight_dur * 0.28)
+
+
+func _launch_enemy_counter_missiles() -> void:
+	_enemy_cm_pending_launch_time = -1.0
+	if _enemy_cm_salvos_remaining <= 0 or are_cruisers_neutralized():
+		return
+	var live_targets: Array[Dictionary] = []
+	for wmsl in _warspite_missiles:
+		if wmsl["state"] == OffensiveMissileState.IN_FLIGHT:
+			live_targets.append(wmsl)
+	if live_targets.is_empty():
+		return
+	_enemy_cm_salvos_remaining -= 1
+	_enemy_cm_salvo_seq += 1
+	var flagship: Dictionary = _simulation.get_entity_state("flagship")
+	var cruisers: Dictionary = _simulation.get_entity_state("cruisers")
+	var count: int = mini(4, live_targets.size())
+	var hit_p: float = 0.38 if sensor_mode == SensorMode.ACTIVE else 0.52
+	for i in range(count):
+		var target_msl: Dictionary = live_targets[i]
+		var target_ent: Dictionary = _simulation.get_entity_state(target_msl["id"])
+		var rem_time: float = maxf(6.0, target_msl["intercept_time"] - _simulation.sim_time_seconds)
+		var meet_dt: float = clampf(rem_time * 0.62, 4.0, maxf(4.5, rem_time - 2.0))
+		var meet_pos: PackedFloat64Array = _vector(
+			target_ent["position"][0] + target_ent["velocity"][0] * meet_dt,
+			target_ent["position"][1] + target_ent["velocity"][1] * meet_dt
+		)
+		var launch_pos: PackedFloat64Array = _vector(
+			cruisers["position"][0],
+			cruisers["position"][1] + (float(i) - float(count - 1) * 0.5) * 0.05 * LIGHT_MINUTE_M
+		)
+		var vel: PackedFloat64Array = _vector(
+			(meet_pos[0] - launch_pos[0]) / meet_dt,
+			(meet_pos[1] - launch_pos[1]) / meet_dt
+		)
+		var ecm_id: String = "enemy_cm_s%d_%d" % [_enemy_cm_salvo_seq, i]
+		_simulation.register_entity(ecm_id, launch_pos, vel, _vector(0.0, 0.0))
+		_enemy_counter_missiles.append({
+			"id": ecm_id,
+			"target_id": target_msl["id"],
+			"state": CounterMissileState.IN_FLIGHT,
+			"origin_lm": _relative_light_minutes(launch_pos, flagship["position"]),
+			"intercept_position_lm": _relative_light_minutes(meet_pos, flagship["position"]),
+			"intercept_time": _simulation.sim_time_seconds + meet_dt,
+			"hit_probability": hit_p
+		})
 
 
 func apply_cruiser_damage(damage: float) -> void:
@@ -1647,6 +1960,8 @@ func can_hail_contact(contact_id: String) -> bool:
 
 
 func get_hail_round_trip_seconds(contact_id: String) -> float:
+	if contact_id == "inbound_salvo":
+		return 0.0
 	assert(CONTACT_DEFINITIONS.has(contact_id), "Unknown contact ID: " + contact_id)
 	return CONTACT_DEFINITIONS[contact_id]["report_delay_seconds"] * 2.0
 
@@ -1952,10 +2267,12 @@ func order_intercept_course(target_course: int) -> bool:
 func get_intercept_options() -> Array[Dictionary]:
 	if not can_plot_cruiser_intercept():
 		return []
-	var cruiser_report: Dictionary = get_contact_report("cruisers")
-	if not cruiser_report.get("available", false):
+	var target_report: Dictionary = get_contact_report("cruisers")
+	if not target_report.get("available", false) or are_cruisers_neutralized():
+		target_report = get_contact_report("destroyers")
+	if not target_report.get("available", false):
 		return []
-	var target_lm: Vector2 = cruiser_report["predicted_position_lm"]
+	var target_lm: Vector2 = target_report["predicted_position_lm"]
 	var options: Array[Dictionary] = []
 
 	var elapsed_on_course: float = (
@@ -1964,34 +2281,33 @@ func get_intercept_options() -> Array[Dictionary]:
 		else 0.0
 	)
 
+	var to_target_dir: Vector2 = target_lm.normalized() if target_lm.length_squared() > 1.0e-6 else Vector2.RIGHT
+	var perp: Vector2 = Vector2(-to_target_dir.y, to_target_dir.x)
+
+	# OPT 1 (Center / Red): High-G Direct Intercept — meets enemy closing to engage or holding ambush
+	var direct_end: Vector2 = target_lm - to_target_dir * 0.9
 	var flank_pts: Array[Vector2] = [
 		Vector2.ZERO,
-		target_lm * 0.35,
-		target_lm * 0.70,
-		target_lm
+		direct_end * 0.35,
+		direct_end * 0.70,
+		direct_end
 	]
 	options.append({
 		"course": InterceptCourse.FLANK_INTERCEPT,
 		"id": "FLANK_INTERCEPT",
-		"short_label": "OPT 1: DIRECT",
+		"short_label": "OPT 2: DIRECT",
 		"title": "HIGH-G DIRECT INTERCEPT",
 		"waypoints_lm": flank_pts,
-		"intercept_point_lm": target_lm,
-		"eta_seconds": (
-			maxf(0.0, 960.0 - elapsed_on_course)
-			if intercept_course == InterceptCourse.FLANK_INTERCEPT
-			else 960.0
-		),
-		"tradeoff": "Fastest closure; exposes FORE throat during burn.",
+		"intercept_point_lm": direct_end,
+		"eta_seconds": _estimate_intercept_eta_seconds(direct_end, 20000.0, LIGHT_SPEED_MPS * 0.12),
+		"tradeoff": "Fastest closure (meets CLOSE TO ENGAGE); exposes FORE throat during burn.",
 		"selected": intercept_course == InterceptCourse.FLANK_INTERCEPT
 	})
 
-	var perp: Vector2 = Vector2(-target_lm.y, target_lm.x).normalized()
-	if perp.length_squared() <= 1.0e-6:
-		perp = Vector2(0.0, 1.0)
-	var broadside_mid_1: Vector2 = target_lm * 0.30 + perp * 1.6
-	var broadside_mid_2: Vector2 = target_lm * 0.68 + perp * 1.2
-	var broadside_end: Vector2 = target_lm + perp * 0.4
+	# OPT 2 (North Arc / Cyan): Oblique Broadside Intercept — cuts off FLANK NORTH while keeping sidewall angled
+	var broadside_mid_1: Vector2 = target_lm * 0.32 + perp * 2.1
+	var broadside_mid_2: Vector2 = target_lm * 0.68 + perp * 1.9
+	var broadside_end: Vector2 = target_lm + perp * 1.3
 	var broadside_pts: Array[Vector2] = [
 		Vector2.ZERO,
 		broadside_mid_1,
@@ -2001,41 +2317,119 @@ func get_intercept_options() -> Array[Dictionary]:
 	options.append({
 		"course": InterceptCourse.BROADSIDE_CLOSURE,
 		"id": "BROADSIDE_CLOSURE",
-		"short_label": "OPT 2: BROADSIDE",
-		"title": "OBLIQUE BROADSIDE CLOSURE",
+		"short_label": "OPT 1: NORTH BROADSIDE",
+		"title": "NORTH OBLIQUE BROADSIDE INTERCEPT",
 		"waypoints_lm": broadside_pts,
 		"intercept_point_lm": broadside_end,
-		"eta_seconds": (
-			maxf(0.0, 1380.0 - elapsed_on_course)
-			if intercept_course == InterceptCourse.BROADSIDE_CLOSURE
-			else 1380.0
-		),
-		"tradeoff": "Keeps Sidewall angled to cruisers; +10% lateral PD evasion.",
+		"eta_seconds": _estimate_intercept_eta_seconds(broadside_end, 12000.0, LIGHT_SPEED_MPS * 0.08),
+		"tradeoff": "Matches FLANK NORTH; keeps Sidewall angled & broadsides unmasked (+10% PD).",
 		"selected": intercept_course == InterceptCourse.BROADSIDE_CLOSURE
 	})
 
-	var hold_end: Vector2 = Vector2(0.0, -1.2)
+	# OPT 3 (South Arc / Blue): South Flank & Stand-Off Intercept — cuts off FLANK / DISENGAGE & bleeds enemy missiles
+	var south_mid_1: Vector2 = target_lm * 0.28 - perp * 2.0
+	var south_mid_2: Vector2 = target_lm * 0.56 - perp * 2.2
+	var hold_end: Vector2 = target_lm * 0.80 - perp * 1.6
 	var hold_pts: Array[Vector2] = [
 		Vector2.ZERO,
-		Vector2(-0.2, -0.6),
+		south_mid_1,
+		south_mid_2,
 		hold_end
 	]
 	options.append({
 		"course": InterceptCourse.HOLD_COURSE,
 		"id": "HOLD_COURSE",
-		"short_label": "OPT 3: STAND-OFF",
-		"title": "DEFENSIVE STAND-OFF",
+		"short_label": "OPT 3: SOUTH STAND-OFF",
+		"title": "SOUTH FLANK / STAND-OFF INTERCEPT",
 		"waypoints_lm": hold_pts,
 		"intercept_point_lm": hold_end,
-		"eta_seconds": (
-			maxf(0.0, 600.0 - elapsed_on_course)
-			if intercept_course == InterceptCourse.HOLD_COURSE
-			else 600.0
-		),
-		"tradeoff": "Holds defensive stand-off; maximizes missile interception time.",
+		"eta_seconds": _estimate_intercept_eta_seconds(hold_end, 6000.0, LIGHT_SPEED_MPS * 0.04),
+		"tradeoff": "Matches FLANK / DISENGAGE; opens lateral angle to bleed enemy missile fuel.",
 		"selected": intercept_course == InterceptCourse.HOLD_COURSE
 	})
 	return options
+
+
+func _estimate_intercept_eta_seconds(
+	target_rel_lm: Vector2,
+	max_accel_mps2: float,
+	max_speed_mps: float
+) -> float:
+	var dist_m: float = target_rel_lm.length() * LIGHT_MINUTE_M
+	if dist_m <= 0.15 * LIGHT_MINUTE_M:
+		return 0.0
+	var flagship: Dictionary = _simulation.get_entity_state("warspite")
+	var dir: Vector2 = target_rel_lm.normalized()
+	var v_close: float = maxf(
+		0.0,
+		flagship["velocity"][0] * dir.x + flagship["velocity"][1] * dir.y
+	)
+	var accel_time: float = maxf(0.0, (max_speed_mps - v_close) / maxf(max_accel_mps2, 1.0))
+	var accel_dist: float = v_close * accel_time + 0.5 * max_accel_mps2 * accel_time * accel_time
+	if dist_m <= accel_dist:
+		return maxf(0.0, (-v_close + sqrt(v_close * v_close + 2.0 * max_accel_mps2 * dist_m)) / maxf(max_accel_mps2, 1.0))
+	return accel_time + (dist_m - accel_dist) / maxf(max_speed_mps, 1.0)
+
+
+func get_enemy_probable_courses(contact_id: String) -> Array[Dictionary]:
+	# Computes the enemy's probable courses during the light-speed signal delay window
+	# (handles both stationary ambush contacts like Mission 01 and already-moving contacts for future missions!)
+	var flagship: Dictionary = _simulation.get_entity_state("warspite")
+	var entity_id: String = "cruisers" if contact_id == "cruisers" else "forward_wing"
+	if entity_id == "cruisers" and (
+		_simulation.sim_time_seconds < mission_data.cruiser_report_time_seconds - ORDER_TIME_EPSILON
+		or are_cruisers_neutralized()
+	):
+		return []
+	if entity_id == "forward_wing" and (
+		_simulation.sim_time_seconds < mission_data.destroyer_report_time_seconds - ORDER_TIME_EPSILON
+		or forward_wing_defeated
+	):
+		return []
+
+	var target_state: Dictionary = _simulation.get_entity_state(entity_id)
+	var origin_lm: Vector2 = _relative_light_minutes(target_state["position"], flagship["position"])
+	var vel_lm_s: Vector2 = Vector2(target_state["velocity"][0], target_state["velocity"][1]) / LIGHT_MINUTE_M
+	var delay_s: float = maxf(120.0, origin_lm.length() * 60.0)
+	var speed_c: float = (vel_lm_s.length() * LIGHT_MINUTE_M) / LIGHT_SPEED_MPS
+	var courses: Array[Dictionary] = []
+
+	if speed_c > 0.002:
+		# Enemy is already traveling on a course -> extrapolate straight + port/starboard evasive turns
+		var fwd_dir: Vector2 = vel_lm_s.normalized()
+		var travel_lm: float = clampf(vel_lm_s.length() * delay_s * 1.4, 0.8, 3.2)
+		courses.append({
+			"label": "MAINTAIN COURSE",
+			"points_lm": [origin_lm, origin_lm + fwd_dir * (travel_lm * 0.5), origin_lm + fwd_dir * travel_lm]
+		})
+		var port_dir: Vector2 = fwd_dir.rotated(deg_to_rad(28.0))
+		courses.append({
+			"label": "PORT TURN",
+			"points_lm": [origin_lm, origin_lm + fwd_dir * (travel_lm * 0.35) + port_dir * (travel_lm * 0.25), origin_lm + port_dir * travel_lm]
+		})
+		var stbd_dir: Vector2 = fwd_dir.rotated(deg_to_rad(-28.0))
+		courses.append({
+			"label": "STBD TURN",
+			"points_lm": [origin_lm, origin_lm + fwd_dir * (travel_lm * 0.35) + stbd_dir * (travel_lm * 0.25), origin_lm + stbd_dir * travel_lm]
+		})
+	else:
+		# Enemy stayed hidden/stationary in ambush -> show likely maneuvers during the light-delay gap
+		var to_tg: Vector2 = (-origin_lm).normalized() if origin_lm.length_squared() > 0.01 else Vector2.LEFT
+		var perp: Vector2 = Vector2(-to_tg.y, to_tg.x)
+		var reach_lm: float = clampf((delay_s / 480.0) * 1.65, 0.55, 2.1)
+		courses.append({
+			"label": "CLOSE TO ENGAGE",
+			"points_lm": [origin_lm, origin_lm + to_tg * (reach_lm * 0.5), origin_lm + to_tg * reach_lm]
+		})
+		courses.append({
+			"label": "FLANK NORTH",
+			"points_lm": [origin_lm, origin_lm + (to_tg * 0.4 + perp * 0.6) * (reach_lm * 0.55), origin_lm + (to_tg * 0.35 + perp * 0.9) * reach_lm]
+		})
+		courses.append({
+			"label": "FLANK / DISENGAGE",
+			"points_lm": [origin_lm, origin_lm + (-to_tg * 0.45 - perp * 0.55) * (reach_lm * 0.55), origin_lm + (-to_tg * 0.65 - perp * 0.75) * reach_lm]
+		})
+	return courses
 
 
 func _update_intercept_events() -> void:
@@ -2047,6 +2441,8 @@ func _update_intercept_events() -> void:
 		intercept_course = _pending_intercept_course
 		intercept_order_state = InterceptOrderState.ACTIVE
 		_intercept_activation_time = _simulation.sim_time_seconds
+		bearing_driven_aspect = false
+		_has_custom_waypoint = false
 		_lock_active_intercept_waypoints(intercept_course)
 		if intercept_course == InterceptCourse.FLANK_INTERCEPT:
 			presented_aspect = PresentedAspect.FORE
@@ -2129,6 +2525,39 @@ func _flagship_intercept_acceleration() -> PackedFloat64Array:
 			dy_p / dist_p * HYPER_BURN_ACCELERATION_MPS2
 		)
 
+	if intercept_course == InterceptCourse.TURNOVER_BRAKE:
+		var vx_b: float = flagship["velocity"][0]
+		var vy_b: float = flagship["velocity"][1]
+		var spd_b: float = sqrt(vx_b * vx_b + vy_b * vy_b)
+		if spd_b < 50.0:
+			return _vector(0.0, 0.0)
+		var brake_a: float = 20000.0 * clampf(flagship_throttle, 0.25, 1.0)
+		return _vector(-vx_b / spd_b * brake_a, -vy_b / spd_b * brake_a)
+
+	if intercept_course == InterceptCourse.CUSTOM_WAYPOINT:
+		if flagship_throttle <= 0.01 or not _has_custom_waypoint:
+			return _vector(0.0, 0.0)
+		var max_a_c: float = 20000.0 * clampf(flagship_throttle, 0.0, 1.0)
+		var max_s_c: float = LIGHT_SPEED_MPS * 0.12
+		var to_cw: PackedFloat64Array = _vector(
+			_custom_waypoint_m[0] - flagship["position"][0],
+			_custom_waypoint_m[1] - flagship["position"][1]
+		)
+		var d_cw: float = _vector_length(to_cw)
+		if d_cw <= 0.12 * LIGHT_MINUTE_M:
+			return _vector(0.0, 0.0)
+		var des_s: float = minf(max_s_c, sqrt(2.0 * max_a_c * d_cw))
+		var des_vx: float = to_cw[0] / d_cw * des_s
+		var des_vy: float = to_cw[1] / d_cw * des_s
+		var steer_t: float = 18.0
+		var cax: float = (des_vx - flagship["velocity"][0]) / steer_t
+		var cay: float = (des_vy - flagship["velocity"][1]) / steer_t
+		var cam: float = sqrt(cax * cax + cay * cay)
+		if cam > max_a_c:
+			cax = cax / cam * max_a_c
+			cay = cay / cam * max_a_c
+		return _vector(cax, cay)
+
 	var max_accel: float = 12000.0
 	var max_speed: float = LIGHT_SPEED_MPS * 0.08
 	match intercept_course:
@@ -2172,6 +2601,23 @@ func _flagship_intercept_acceleration() -> PackedFloat64Array:
 		target_wp[1] - flagship["position"][1]
 	)
 	var dist: float = _vector_length(to_wp)
+	# If we reached the final locked waypoint (e.g. from an earlier destroyer intercept) but living cruisers are still > 1.35 lm away,
+	# automatically re-lock the intercept curve onto the live cruisers so the ship never stalls in empty space!
+	if (
+		_active_intercept_waypoint_index == _active_intercept_waypoints_m.size() - 1
+		and dist <= 0.30 * LIGHT_MINUTE_M
+		and can_plot_cruiser_intercept()
+		and not are_cruisers_neutralized()
+		and get_cruiser_live_range_lm() > 1.35
+	):
+		_lock_active_intercept_waypoints(intercept_course)
+		if not _active_intercept_waypoints_m.is_empty():
+			target_wp = _active_intercept_waypoints_m[0]
+			to_wp = _vector(
+				target_wp[0] - flagship["position"][0],
+				target_wp[1] - flagship["position"][1]
+			)
+			dist = _vector_length(to_wp)
 	if dist <= SCREEN_POSITION_TOLERANCE_M:
 		return _vector(0.0, 0.0)
 
@@ -2269,6 +2715,169 @@ func get_boarding_status_text() -> String:
 	if cruiser_group_state == CruiserGroupState.HYPERED_OUT:
 		return "HOSTILE CRUISERS HYPERED OUT — NO TARGETS TO BOARD"
 	return "AWAITING ENEMY SURRENDER TO DISPATCH MARINE BOARDING TEAM"
+
+
+func set_flagship_throttle(throttle: float) -> void:
+	flagship_throttle = clampf(throttle, 0.0, 1.0)
+
+
+func plot_custom_waypoint_lm(relative_target_lm: Vector2, throttle: float = -1.0) -> bool:
+	if mission_outcome != MissionOutcome.IN_PROGRESS:
+		return false
+	if throttle >= 0.0:
+		flagship_throttle = clampf(throttle, 0.0, 1.0)
+	elif flagship_throttle < 0.05:
+		flagship_throttle = 0.75
+	var flagship: Dictionary = _simulation.get_entity_state("warspite")
+	_custom_waypoint_m = _vector(
+		flagship["position"][0] + relative_target_lm.x * LIGHT_MINUTE_M,
+		flagship["position"][1] + relative_target_lm.y * LIGHT_MINUTE_M
+	)
+	_has_custom_waypoint = true
+	intercept_course = InterceptCourse.CUSTOM_WAYPOINT
+	intercept_order_state = InterceptOrderState.ACTIVE
+	bearing_driven_aspect = true
+	return true
+
+
+func get_flagship_speed_c() -> float:
+	var flagship: Dictionary = _simulation.get_entity_state("warspite")
+	return _vector_length(flagship["velocity"]) / LIGHT_SPEED_MPS
+
+
+func order_turnover_brake() -> bool:
+	if mission_outcome != MissionOutcome.IN_PROGRESS:
+		return false
+	var flagship: Dictionary = _simulation.get_entity_state("warspite")
+	if _vector_length(flagship["velocity"]) < 50.0:
+		return false
+	intercept_course = InterceptCourse.TURNOVER_BRAKE
+	intercept_order_state = InterceptOrderState.ACTIVE
+	_has_custom_waypoint = false
+	bearing_driven_aspect = true
+	if flagship_throttle < 0.25:
+		flagship_throttle = 1.0
+	return true
+
+
+func order_roll_ship() -> bool:
+	if mission_outcome != MissionOutcome.IN_PROGRESS or flagship_rolling:
+		return false
+	flagship_rolling = true
+	_roll_complete_time = _simulation.sim_time_seconds + 30.0
+	bearing_driven_aspect = true
+	return true
+
+
+func get_relative_bearing_to_cruisers_deg() -> float:
+	var flagship: Dictionary = _simulation.get_entity_state("warspite")
+	var cruisers: Dictionary = _simulation.get_entity_state("cruisers")
+	var rel: Vector2 = _relative_light_minutes(cruisers["position"], flagship["position"])
+	if rel.length_squared() < 1.0e-8:
+		return 90.0
+	var threat_angle: float = atan2(rel.y, rel.x)
+	var diff: float = wrapf(threat_angle - flagship_heading_rad, -PI, PI)
+	return rad_to_deg(diff)
+
+
+func is_broadside_bearing_on_cruisers() -> bool:
+	var abs_deg: float = absf(get_relative_bearing_to_cruisers_deg())
+	return abs_deg >= 32.0 and abs_deg <= 148.0
+
+
+func get_heading_bearing_status_text() -> String:
+	var rel_deg: float = get_relative_bearing_to_cruisers_deg()
+	var abs_deg: float = absf(rel_deg)
+	var aspect_str: String = get_presented_aspect_name()
+	if flagship_rolling:
+		var rem: float = maxf(0.0, _roll_complete_time - _simulation.sim_time_seconds)
+		return "ROLLING SHIP 180° (%s)  ·  BEARING %.0f°" % [_format_duration(rem), abs_deg]
+	if abs_deg < 32.0:
+		return "BEARING %.0f° FORE — BOW THROAT EXPOSED (NO BROADSIDE)" % abs_deg
+	if abs_deg > 148.0:
+		return "BEARING %.0f° AFT — STERN THROAT EXPOSED (NO BROADSIDE)" % abs_deg
+	return "BEARING %.0f° %s — SIDEWALL & BROADSIDE UNMASKED" % [abs_deg, aspect_str]
+
+
+func preview_custom_trajectory_lm(relative_target_lm: Vector2, throttle: float = -1.0) -> Dictionary:
+	var th: float = flagship_throttle if throttle < 0.0 else clampf(throttle, 0.0, 1.0)
+	if th < 0.05:
+		th = 0.75
+	var flagship: Dictionary = _simulation.get_entity_state("warspite")
+	var cruisers: Dictionary = _simulation.get_entity_state("cruisers")
+	var pos: Vector2 = Vector2.ZERO
+	var vel: Vector2 = Vector2(flagship["velocity"][0], flagship["velocity"][1]) / LIGHT_MINUTE_M
+	var c_pos: Vector2 = _relative_light_minutes(cruisers["position"], flagship["position"])
+	var c_vel: Vector2 = Vector2(cruisers["velocity"][0], cruisers["velocity"][1]) / LIGHT_MINUTE_M
+	var max_a_lm: float = (20000.0 * th) / LIGHT_MINUTE_M
+	var max_s_lm: float = (LIGHT_SPEED_MPS * 0.12) / LIGHT_MINUTE_M
+	var pts: Array[Vector2] = [Vector2.ZERO]
+	var dt: float = 30.0
+	var min_cpa: float = pos.distance_to(c_pos)
+	var cpa_t: float = 0.0
+	var eta: float = 0.0
+	for step in range(1, 25):
+		var to_wp: Vector2 = relative_target_lm - pos
+		var dist: float = to_wp.length()
+		if dist <= 0.18:
+			eta = float(step) * dt
+			pts.append(relative_target_lm)
+			break
+		var des_s: float = minf(max_s_lm, sqrt(2.0 * max_a_lm * dist))
+		var des_v: Vector2 = to_wp / dist * des_s
+		var acc: Vector2 = (des_v - vel) / 18.0
+		if acc.length() > max_a_lm:
+			acc = acc.normalized() * max_a_lm
+		pos += vel * dt + 0.5 * acc * dt * dt
+		vel += acc * dt
+		c_pos += c_vel * dt
+		var d_c: float = pos.distance_to(c_pos)
+		if d_c < min_cpa:
+			min_cpa = d_c
+			cpa_t = float(step) * dt
+		if step % 2 == 0:
+			pts.append(pos)
+		eta = float(step) * dt
+	return {
+		"waypoints_lm": pts,
+		"eta_seconds": eta,
+		"cpa_lm": min_cpa,
+		"cpa_time_seconds": cpa_t,
+		"final_speed_c": (vel.length() * LIGHT_MINUTE_M) / LIGHT_SPEED_MPS
+	}
+
+
+func _update_flagship_heading_and_aspect(dt: float) -> void:
+	var flagship: Dictionary = _simulation.get_entity_state("warspite")
+	var ax: float = flagship["acceleration"][0]
+	var ay: float = flagship["acceleration"][1]
+	var vx: float = flagship["velocity"][0]
+	var vy: float = flagship["velocity"][1]
+	var desired_heading: float = flagship_heading_rad
+	if ax * ax + ay * ay > 100.0:
+		desired_heading = atan2(ay, ax)
+	elif vx * vx + vy * vy > 100.0:
+		desired_heading = atan2(vy, vx)
+	var diff: float = wrapf(desired_heading - flagship_heading_rad, -PI, PI)
+	var max_turn: float = 0.055 * dt
+	flagship_heading_rad = wrapf(flagship_heading_rad + clampf(diff, -max_turn, max_turn), -PI, PI)
+
+	if flagship_rolling and _simulation.sim_time_seconds >= _roll_complete_time - ORDER_TIME_EPSILON:
+		flagship_rolling = false
+		flagship_roll_inverted = not flagship_roll_inverted
+
+	if bearing_driven_aspect:
+		var rel_deg: float = get_relative_bearing_to_cruisers_deg()
+		var abs_deg: float = absf(rel_deg)
+		if abs_deg < 32.0:
+			presented_aspect = PresentedAspect.FORE
+		elif abs_deg > 148.0:
+			presented_aspect = PresentedAspect.AFT
+		else:
+			var port_facing: bool = rel_deg > 0.0
+			if flagship_roll_inverted:
+				port_facing = not port_facing
+			presented_aspect = PresentedAspect.PORT if port_facing else PresentedAspect.STARBOARD
 
 
 func get_defense_summary() -> Dictionary:
@@ -2432,6 +3041,30 @@ func _before_simulation_step() -> void:
 
 
 func _update_missile_guidance() -> void:
+	# Smart PN-guided enemy missiles (maneuver toward Warspite within finite drive fuel endurance!)
+	var flagship_state: Dictionary = _simulation.get_entity_state("warspite")
+	var warspite_moved: bool = (
+		flagship_state["position"][0] * flagship_state["position"][0]
+		+ flagship_state["position"][1] * flagship_state["position"][1]
+	) > (0.10 * LIGHT_MINUTE_M) * (0.10 * LIGHT_MINUTE_M)
+	for enemy_msl in _enemy_missiles:
+		if enemy_msl["state"] != EnemyMissileState.INBOUND:
+			continue
+		if not warspite_moved:
+			_simulation.set_entity_acceleration(enemy_msl["id"], _vector(0.0, 0.0))
+			continue
+		var fuel_end: float = enemy_msl.get("fuel_end_time", enemy_msl["impact_time"] + 180.0)
+		if _simulation.sim_time_seconds >= fuel_end:
+			_simulation.set_entity_acceleration(enemy_msl["id"], _vector(0.0, 0.0))
+			continue
+		var e_accel: PackedFloat64Array = _compute_pn_guidance(
+			enemy_msl["id"],
+			"warspite",
+			3.2,
+			280000.0
+		)
+		_simulation.set_entity_acceleration(enemy_msl["id"], e_accel)
+
 	for counter_msl in _counter_missiles:
 		if counter_msl["state"] != CounterMissileState.IN_FLIGHT:
 			continue
@@ -2473,6 +3106,7 @@ func _update_missile_guidance() -> void:
 			_simulation.set_entity_acceleration(warspite_msl["id"], w_accel)
 
 	# Close-range automatic energy weapons (lasers/grasers) within 1.5 lm — BOTH sides exchange fire!
+	_update_flagship_heading_and_aspect(mission_data.fixed_step_seconds)
 	energy_weapons_firing = false
 	enemy_energy_weapons_firing = false
 	if (
@@ -2639,17 +3273,37 @@ func _update_missile_events() -> void:
 			else:
 				counter_msl["state"] = CounterMissileState.MISSED
 
+	var flagship_for_hit: Dictionary = _simulation.get_entity_state("warspite")
+	var flagship_moved: bool = (
+		flagship_for_hit["position"][0] * flagship_for_hit["position"][0]
+		+ flagship_for_hit["position"][1] * flagship_for_hit["position"][1]
+	) > (0.10 * LIGHT_MINUTE_M) * (0.10 * LIGHT_MINUTE_M)
 	for enemy_msl in _enemy_missiles:
-		if (
-			enemy_msl["state"] == EnemyMissileState.INBOUND
-			and _simulation.sim_time_seconds
-			>= enemy_msl["impact_time"] - ORDER_TIME_EPSILON
-		):
-			if _mission_rng.randf() < get_point_defense_probability():
-				enemy_msl["state"] = EnemyMissileState.PD_INTERCEPTED
-			else:
-				enemy_msl["state"] = EnemyMissileState.IMPACTED
-				apply_missile_impact_damage(enemy_msl["damage"])
+		if enemy_msl["state"] != EnemyMissileState.INBOUND:
+			continue
+		if not flagship_moved:
+			if _simulation.sim_time_seconds >= enemy_msl["impact_time"] - ORDER_TIME_EPSILON:
+				if _mission_rng.randf() < get_point_defense_probability():
+					enemy_msl["state"] = EnemyMissileState.PD_INTERCEPTED
+				else:
+					enemy_msl["state"] = EnemyMissileState.IMPACTED
+					apply_missile_impact_damage(enemy_msl["damage"])
+		else:
+			var msl_state: Dictionary = _simulation.get_entity_state(enemy_msl["id"])
+			var dx_m: float = flagship_for_hit["position"][0] - msl_state["position"][0]
+			var dy_m: float = flagship_for_hit["position"][1] - msl_state["position"][1]
+			var dist_m: float = sqrt(dx_m * dx_m + dy_m * dy_m)
+			var fuel_end: float = enemy_msl.get("fuel_end_time", enemy_msl["impact_time"] + 180.0)
+			if dist_m <= 0.22 * LIGHT_MINUTE_M:
+				if _mission_rng.randf() < get_point_defense_probability():
+					enemy_msl["state"] = EnemyMissileState.PD_INTERCEPTED
+				else:
+					enemy_msl["state"] = EnemyMissileState.IMPACTED
+					apply_missile_impact_damage(enemy_msl["damage"])
+			elif _simulation.sim_time_seconds >= fuel_end:
+				# Missile drive fuel exhausted before reaching Warspite — evaded!
+				enemy_msl["state"] = EnemyMissileState.EVADED
+				last_defense_outcome = "ENEMY MISSILE OUT OF FUEL — EVADED"
 
 	if (
 		offensive_missile_state == OffensiveMissileState.TRANSMITTING
@@ -2680,6 +3334,28 @@ func _update_missile_events() -> void:
 		>= _warspite_salvo_launch_time - ORDER_TIME_EPSILON
 	):
 		_launch_warspite_broadside()
+
+	if (
+		_enemy_cm_pending_launch_time > 0.0
+		and _simulation.sim_time_seconds >= _enemy_cm_pending_launch_time - ORDER_TIME_EPSILON
+	):
+		_launch_enemy_counter_missiles()
+
+	for ecm in _enemy_counter_missiles:
+		if (
+			ecm["state"] == CounterMissileState.IN_FLIGHT
+			and _simulation.sim_time_seconds >= ecm["intercept_time"] - ORDER_TIME_EPSILON
+		):
+			var target_live: Dictionary = {}
+			for wmsl in _warspite_missiles:
+				if wmsl["id"] == ecm["target_id"] and wmsl["state"] == OffensiveMissileState.IN_FLIGHT:
+					target_live = wmsl
+					break
+			if not target_live.is_empty() and _mission_rng.randf() < ecm["hit_probability"]:
+				ecm["state"] = CounterMissileState.INTERCEPTED
+				target_live["state"] = OffensiveMissileState.MISSED
+			else:
+				ecm["state"] = CounterMissileState.MISSED
 
 	for warspite_msl in _warspite_missiles:
 		if (
@@ -2815,9 +3491,15 @@ func _launch_enemy_wave(
 			origin_lm.x * LIGHT_MINUTE_M,
 			origin_lm.y * LIGHT_MINUTE_M
 		)
-		var velocity_m: PackedFloat64Array = _vector(
-			-origin_m[0] / flight_seconds,
-			-origin_m[1] / flight_seconds
+		var flagship_now: Dictionary = _simulation.get_entity_state("warspite")
+		var aim_dx: float = flagship_now["position"][0] - origin_m[0]
+		var aim_dy: float = flagship_now["position"][1] - origin_m[1]
+		var aim_dist: float = sqrt(aim_dx * aim_dx + aim_dy * aim_dy)
+		var nom_speed: float = _vector_length(origin_m) / flight_seconds
+		var velocity_m: PackedFloat64Array = (
+			_vector(aim_dx / aim_dist * nom_speed, aim_dy / aim_dist * nom_speed)
+			if aim_dist > 1.0
+			else _vector(-origin_m[0] / flight_seconds, -origin_m[1] / flight_seconds)
 		)
 		var missile_id: String = "enemy_missile_%s_%d" % [wave_tag.to_lower(), i]
 		_simulation.register_entity(
@@ -2834,6 +3516,7 @@ func _launch_enemy_wave(
 			"target_lm": Vector2.ZERO,
 			"report_time": report_time,
 			"impact_time": impact_time,
+			"fuel_end_time": impact_time + 180.0,
 			"damage": mission_data.enemy_missile_data.warhead_damage
 		})
 	enemy_missile_state = EnemyMissileState.INBOUND

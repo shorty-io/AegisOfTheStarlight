@@ -1,6 +1,8 @@
 extends RefCounted
 
 static var _missile_glb_cache: Dictionary = {}
+static var _turret_glb_cache: Dictionary = {}
+static var _ship_glb_cache: Dictionary = {}
 
 # Procedural high-detail faceted 3D warship builder for Aegis of the Starlight:
 # - Republic Light Cruiser (Style C: RANS Warspite)
@@ -65,7 +67,15 @@ static func build_republic_cruiser(hull_number: String = "CL-14") -> Dictionary:
 			Vector3(-7.98, -0.55, 2.82)
 		],
 		0.36,
-		hull_number
+		hull_number,
+		false,
+		[
+			Vector2(5.1, 0.0),
+			Vector2(0.4, -1.15),
+			Vector2(0.4, 1.15),
+			Vector2(-2.5, -1.25),
+			Vector2(-2.5, 1.25)
+		]
 	)
 	if not glb_result.is_empty():
 		return glb_result
@@ -176,7 +186,12 @@ static func build_republic_destroyer(hull_number: String = "DD-42") -> Dictionar
 			Vector3(-3.04, -0.60, 0.58)
 		],
 		0.17,
-		hull_number
+		hull_number,
+		false,
+		[
+			Vector2(1.45, 0.0),
+			Vector2(-0.45, 0.0)
+		]
 	)
 	if not glb_result.is_empty():
 		return glb_result
@@ -279,14 +294,22 @@ static func build_raider_cruiser() -> Dictionary:
 		Color(1.0, 0.42, 0.22),
 		true,
 		[
-			Vector3(-8.85, 0.52, -1.65),
-			Vector3(-8.85, 0.52, 1.65),
-			Vector3(-8.85, -0.45, -1.65),
-			Vector3(-8.85, -0.45, 1.65)
+			Vector3(-9.15, 0.72, -0.62),
+			Vector3(-9.15, 0.72, 0.62),
+			Vector3(-9.15, 0.72, 1.85),
+			Vector3(-9.15, -0.35, -0.62),
+			Vector3(-9.15, -0.35, 0.62),
+			Vector3(-9.15, -0.35, 1.85)
 		],
-		0.40,
+		0.42,
 		"",
-		true
+		true,
+		[
+			Vector2(5.0, 0.55),
+			Vector2(3.4, 0.55),
+			Vector2(1.5, 0.55),
+			Vector2(-5.5, 0.55)
+		]
 	)
 	if not glb_result.is_empty():
 		return glb_result
@@ -368,7 +391,13 @@ static func build_raider_destroyer() -> Dictionary:
 			Vector3(-2.85, -0.28, 0.89),
 			Vector3(-2.85, -0.30, -0.69)
 		],
-		0.18
+		0.18,
+		"",
+		false,
+		[
+			Vector2(0.80, 0.0),
+			Vector2(-0.80, 0.0)
+		]
 	)
 	if not glb_result.is_empty():
 		return glb_result
@@ -768,44 +797,62 @@ static func _try_load_glb_ship(
 	custom_nozzles: Array = [],
 	plume_radius: float = 0.0,
 	hull_number: String = "",
-	keep_largest_island: bool = false
+	keep_largest_island: bool = false,
+	custom_pd_xz: Array = [],
+	skip_pd_turrets: bool = false
 ) -> Dictionary:
-	var model_instance: Node = null
-	if ResourceLoader.exists(res_path):
-		var scene_res: Resource = ResourceLoader.load(res_path)
-		if scene_res != null and scene_res is PackedScene:
-			model_instance = (scene_res as PackedScene).instantiate()
-	if model_instance == null:
-		var abs_path: String = ProjectSettings.globalize_path(res_path)
-		if not FileAccess.file_exists(abs_path):
+	var model_3d: Node3D = null
+	var aabb: AABB = AABB()
+	var hull_verts: PackedVector3Array = PackedVector3Array()
+	var cached_entry: Dictionary = _ship_glb_cache.get(res_path, {})
+	if not cached_entry.is_empty() and is_instance_valid(cached_entry.get("template", null)):
+		model_3d = (cached_entry["template"] as Node3D).duplicate() as Node3D
+		aabb = cached_entry["aabb"]
+		hull_verts = cached_entry["hull_verts"]
+	else:
+		var model_instance: Node = null
+		if ResourceLoader.exists(res_path):
+			var scene_res: Resource = ResourceLoader.load(res_path)
+			if scene_res != null and scene_res is PackedScene:
+				model_instance = (scene_res as PackedScene).instantiate()
+		if model_instance == null:
+			var abs_path: String = ProjectSettings.globalize_path(res_path)
+			if not FileAccess.file_exists(abs_path):
+				return {}
+			var gltf_doc: GLTFDocument = GLTFDocument.new()
+			var gltf_state: GLTFState = GLTFState.new()
+			if gltf_doc.append_from_file(abs_path, gltf_state) != OK:
+				return {}
+			model_instance = gltf_doc.generate_scene(gltf_state)
+		if model_instance == null or not (model_instance is Node3D):
 			return {}
-		var gltf_doc: GLTFDocument = GLTFDocument.new()
-		var gltf_state: GLTFState = GLTFState.new()
-		if gltf_doc.append_from_file(abs_path, gltf_state) != OK:
-			return {}
-		model_instance = gltf_doc.generate_scene(gltf_state)
-	if model_instance == null or not (model_instance is Node3D):
-		return {}
+
+		var template_3d: Node3D = model_instance as Node3D
+		if keep_largest_island:
+			_keep_largest_mesh_island(template_3d)
+		aabb = _compute_combined_aabb(template_3d)
+		var max_axis_t: float = maxf(aabb.size.x, maxf(aabb.size.y, aabb.size.z))
+		if max_axis_t > 1.0e-4:
+			var sf_t: float = target_length / max_axis_t
+			template_3d.scale = Vector3(sf_t, sf_t, sf_t)
+			var yaw_t: float = 180.0
+			if aabb.size.z > aabb.size.x * 1.15:
+				yaw_t = -90.0
+			template_3d.rotation_degrees = Vector3(0.0, yaw_t, 0.0)
+			var rot_c: Vector3 = Basis(Vector3.UP, deg_to_rad(yaw_t)) * (aabb.get_center() * sf_t)
+			template_3d.position = -rot_c
+		if not skip_pd_turrets:
+			_collect_mesh_vertices(template_3d, template_3d.transform, hull_verts)
+		_ship_glb_cache[res_path] = {
+			"template": template_3d,
+			"aabb": aabb,
+			"hull_verts": hull_verts
+		}
+		model_3d = template_3d.duplicate() as Node3D
 
 	var root: Node3D = Node3D.new()
-	var model_3d: Node3D = model_instance as Node3D
-	if keep_largest_island:
-		_keep_largest_mesh_island(model_3d)
 	root.add_child(model_3d)
-
-	# Auto-normalize model scale & center based on its combined mesh AABB
-	var aabb: AABB = _compute_combined_aabb(model_3d)
 	var max_axis: float = maxf(aabb.size.x, maxf(aabb.size.y, aabb.size.z))
-	if max_axis > 1.0e-4:
-		var scale_factor: float = target_length / max_axis
-		model_3d.scale = Vector3(scale_factor, scale_factor, scale_factor)
-		# Meshy image-to-3D hulls align bow toward -X; rotate 180 deg so bow faces +X and stern meets exhausts at -X
-		var yaw_deg: float = 180.0
-		if aabb.size.z > aabb.size.x * 1.15:
-			yaw_deg = -90.0
-		model_3d.rotation_degrees = Vector3(0.0, yaw_deg, 0.0)
-		var rotated_center: Vector3 = Basis(Vector3.UP, deg_to_rad(yaw_deg)) * (aabb.get_center() * scale_factor)
-		model_3d.position = -rotated_center
 
 	var exhaust_mat: ShaderMaterial = _make_exhaust_shader_mat(exhaust_core, exhaust_outer)
 
@@ -843,23 +890,32 @@ static func _try_load_glb_ship(
 			)
 		)
 
-	# Invisible PD hardpoints flush on the GLB hull's own PD turret positions (muzzle flash + tracers only)
+	# Flush-seated Meshy PBR articulated PD railgun turrets snapped directly to the GLB dorsal hull surface!
 	var pd_turrets: Array[Node3D] = []
-	var mounts: Array = (
-		[
-			Vector3(half_l * 0.34, half_h * 0.42, -half_w * 0.32),
-			Vector3(half_l * 0.34, half_h * 0.42, half_w * 0.32),
-			Vector3(-half_l * 0.08, half_h * 0.52, -half_w * 0.42),
-			Vector3(-half_l * 0.08, half_h * 0.52, half_w * 0.42)
-		]
-		if is_cruiser
-		else [
-			Vector3(half_l * 0.28, half_h * 0.38, -half_w * 0.22),
-			Vector3(half_l * 0.28, half_h * 0.38, half_w * 0.22)
-		]
-	)
-	for mount in mounts:
-		pd_turrets.append(_create_invisible_pd_hardpoint(root, mount, pd_color))
+	if not skip_pd_turrets:
+		var is_raider: bool = (pd_color.r > pd_color.b)
+		if hull_verts.is_empty():
+			_collect_mesh_vertices(model_3d, model_3d.transform, hull_verts)
+		var xz_mounts: Array = custom_pd_xz if not custom_pd_xz.is_empty() else (
+			[
+				Vector2(half_l * 0.34, -half_w * 0.28),
+				Vector2(half_l * 0.34, half_w * 0.28),
+				Vector2(-half_l * 0.08, -half_w * 0.36),
+				Vector2(-half_l * 0.08, half_w * 0.36)
+			]
+			if is_cruiser
+			else [
+				Vector2(half_l * 0.25, 0.0),
+				Vector2(-half_l * 0.18, -half_w * 0.32),
+				Vector2(-half_l * 0.18, half_w * 0.32)
+			]
+		)
+		var turret_scale: float = (0.54 if is_raider else 0.52) if is_cruiser else 0.28
+		var sample_rad: float = 0.26 if is_cruiser else 0.16
+		for xz in xz_mounts:
+			var top_y: float = _sample_hull_top_y(hull_verts, xz.x, xz.y, half_h * 0.35, sample_rad)
+			var seat_pos: Vector3 = Vector3(xz.x, top_y - 0.14 * turret_scale, xz.y)
+			pd_turrets.append(_create_glb_pd_turret(root, seat_pos, pd_color, is_raider, turret_scale))
 
 	if not hull_number.is_empty():
 		_apply_republic_glb_decals(root, hull_number, is_cruiser)
@@ -920,6 +976,235 @@ static func _add_plume_only(
 	plume.position = Vector3(-plume_length * 0.5, 0.0, 0.0)
 	plume_pivot.add_child(plume)
 	return plume_pivot
+
+
+static func _collect_mesh_vertices(node: Node, xform: Transform3D, out: PackedVector3Array) -> void:
+	if node is MeshInstance3D:
+		var mi: MeshInstance3D = node as MeshInstance3D
+		if mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var arr: Array = mi.mesh.surface_get_arrays(s)
+				if arr.size() > Mesh.ARRAY_VERTEX and arr[Mesh.ARRAY_VERTEX] is PackedVector3Array:
+					var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+					for v in verts:
+						out.append(xform * v)
+	for child in node.get_children():
+		if child is Node3D:
+			_collect_mesh_vertices(child, xform * (child as Node3D).transform, out)
+		else:
+			_collect_mesh_vertices(child, xform, out)
+
+
+static func _sample_hull_top_y(
+	verts: PackedVector3Array,
+	x: float,
+	z: float,
+	fallback_y: float,
+	sample_radius: float = 0.26
+) -> float:
+	var ys: Array[float] = []
+	for v in verts:
+		if absf(v.x - x) < sample_radius and absf(v.z - z) < sample_radius:
+			ys.append(v.y)
+	if ys.is_empty():
+		return fallback_y
+	ys.sort()
+	# Filter to upper-hull vertices (above midpoint of local column) and use 75th percentile so turrets sit flush on the deck
+	var mid_y: float = (ys[0] + ys[ys.size() - 1]) * 0.5
+	var top_ys: Array[float] = []
+	for yv in ys:
+		if yv >= mid_y:
+			top_ys.append(yv)
+	if top_ys.is_empty():
+		return ys[int(ys.size() * 0.80)]
+	return top_ys[int(top_ys.size() * 0.72)]
+
+
+static func _load_glb_turret_template(is_raider: bool) -> Node3D:
+	var cache_key: String = "RAIDER" if is_raider else "REPUBLIC"
+	if _turret_glb_cache.has(cache_key):
+		var cached = _turret_glb_cache[cache_key]
+		if cached != null and is_instance_valid(cached):
+			return (cached as Node3D).duplicate()
+	var res_path: String = (
+		"res://assets/models/pd_turret_raider.glb" if is_raider
+		else "res://assets/models/pd_turret_republic.glb"
+	)
+	var model_instance: Node = null
+	if ResourceLoader.exists(res_path):
+		var scene_res: Resource = ResourceLoader.load(res_path)
+		if scene_res != null and scene_res is PackedScene:
+			model_instance = (scene_res as PackedScene).instantiate()
+	if model_instance == null:
+		var abs_path: String = ProjectSettings.globalize_path(res_path)
+		if not FileAccess.file_exists(abs_path):
+			return null
+		var gltf_doc: GLTFDocument = GLTFDocument.new()
+		var gltf_state: GLTFState = GLTFState.new()
+		if gltf_doc.append_from_file(abs_path, gltf_state) != OK:
+			return null
+		model_instance = gltf_doc.generate_scene(gltf_state)
+	if model_instance == null or not (model_instance is Node3D):
+		return null
+	var template: Node3D = model_instance as Node3D
+	_turret_glb_cache[cache_key] = template
+	return template.duplicate()
+
+
+static func _create_glb_pd_turret(
+	parent: Node3D,
+	mount_pos: Vector3,
+	accent_color: Color,
+	is_raider: bool,
+	turret_scale: float = 0.85
+) -> Node3D:
+	# High-detail Meshy PBR twin-railgun turret that slews in yaw, pitches slightly, recoils, and fires from exact barrel tips!
+	var model_3d: Node3D = _load_glb_turret_template(is_raider)
+	if model_3d == null:
+		return _create_articulated_pd_turret(parent, mount_pos, accent_color, is_raider, turret_scale)
+
+	var base: Node3D = Node3D.new()
+	base.position = mount_pos
+	parent.add_child(base)
+
+	var yaw_pivot: Node3D = Node3D.new()
+	base.add_child(yaw_pivot)
+
+	var pitch_pivot: Node3D = Node3D.new()
+	pitch_pivot.name = "PitchPivot"
+	yaw_pivot.add_child(pitch_pivot)
+
+	# Meshy turret GLB has twin barrels pointing -X and bottom ring at y=-0.34;
+	# rotate 180° around Y so barrels point +X, seat ring flush at y=0, and center pivot over the circular barbette!
+	model_3d.rotation_degrees = Vector3(0.0, 180.0, 0.0)
+	model_3d.scale = Vector3(turret_scale, turret_scale, turret_scale)
+	model_3d.position = Vector3(0.18 * turret_scale, 0.34 * turret_scale, 0.0)
+	pitch_pivot.add_child(model_3d)
+
+	# Exact muzzle tip anchor at the front of the twin Meshy railgun barrels
+	var muzzle: Node3D = Node3D.new()
+	muzzle.name = "MuzzlePoint"
+	muzzle.position = Vector3(1.12 * turret_scale, (0.48 if is_raider else 0.42) * turret_scale, 0.0)
+	pitch_pivot.add_child(muzzle)
+
+	var flash: MeshInstance3D = MeshInstance3D.new()
+	flash.name = "MuzzleFlash"
+	var fm: SphereMesh = SphereMesh.new()
+	fm.radius = 0.09 * turret_scale
+	fm.height = 0.18 * turret_scale
+	fm.material = _make_emissive_mat(accent_color, 5.0)
+	flash.mesh = fm
+	flash.visible = false
+	muzzle.add_child(flash)
+
+	return yaw_pivot
+
+
+static func _create_articulated_pd_turret(
+	parent: Node3D,
+	mount_pos: Vector3,
+	accent_color: Color,
+	is_raider: bool,
+	turret_scale: float = 1.0
+) -> Node3D:
+	# Sleek, flush-seated multi-part PBR twin-barrel PD railgun turret that visibly slews (yaw + pitch) and recoils!
+	var armor_mat: StandardMaterial3D = (
+		_make_metal_mat(Color(0.18, 0.15, 0.16), 0.68, 0.38) if is_raider
+		else _make_metal_mat(Color(0.27, 0.32, 0.39), 0.72, 0.30)
+	)
+	var trim_mat: StandardMaterial3D = (
+		_make_metal_mat(Color(0.42, 0.13, 0.13), 0.55, 0.40) if is_raider
+		else _make_metal_mat(Color(0.46, 0.53, 0.62), 0.75, 0.28)
+	)
+	var barrel_mat: StandardMaterial3D = _make_metal_mat(Color(0.11, 0.12, 0.15), 0.82, 0.26)
+	var rail_glow_mat: StandardMaterial3D = _make_emissive_mat(accent_color, 2.2)
+
+	# Fixed armored barbette base embedded slightly into the deck so it never floats
+	var base: Node3D = Node3D.new()
+	base.position = mount_pos
+	parent.add_child(base)
+
+	var barbette: MeshInstance3D = MeshInstance3D.new()
+	var b_cyl: CylinderMesh = CylinderMesh.new()
+	b_cyl.top_radius = 0.24 * turret_scale
+	b_cyl.bottom_radius = 0.30 * turret_scale
+	b_cyl.height = 0.26 * turret_scale
+	b_cyl.radial_segments = 16
+	b_cyl.material = armor_mat
+	barbette.mesh = b_cyl
+	barbette.position = Vector3(0.0, 0.02 * turret_scale, 0.0)
+	base.add_child(barbette)
+
+	# Rotating Yaw Pivot (returned as the turret handle)
+	var yaw_pivot: Node3D = Node3D.new()
+	yaw_pivot.position = Vector3(0.0, 0.14 * turret_scale, 0.0)
+	base.add_child(yaw_pivot)
+
+	# Sleek faceted turret cupola
+	var cupola: MeshInstance3D = MeshInstance3D.new()
+	var c_cyl: CylinderMesh = CylinderMesh.new()
+	c_cyl.top_radius = 0.17 * turret_scale
+	c_cyl.bottom_radius = 0.22 * turret_scale
+	c_cyl.height = 0.14 * turret_scale
+	c_cyl.radial_segments = 8
+	c_cyl.material = trim_mat
+	cupola.mesh = c_cyl
+	cupola.position = Vector3(-0.02 * turret_scale, 0.06 * turret_scale, 0.0)
+	yaw_pivot.add_child(cupola)
+
+	# Elevating Pitch Cradle (rotates around local Z to elevate/depress barrels onto target missile)
+	var pitch_pivot: Node3D = Node3D.new()
+	pitch_pivot.name = "PitchPivot"
+	pitch_pivot.position = Vector3(0.08 * turret_scale, 0.08 * turret_scale, 0.0)
+	yaw_pivot.add_child(pitch_pivot)
+
+	var breech: MeshInstance3D = _add_box(
+		pitch_pivot,
+		Vector3(0.24 * turret_scale, 0.10 * turret_scale, 0.20 * turret_scale),
+		Vector3(0.06 * turret_scale, 0.0, 0.0),
+		armor_mat
+	)
+	breech.name = "Breech"
+
+	var barrel_len: float = 0.72 * turret_scale
+	for z_sign in [-1.0, 1.0]:
+		var barrel: MeshInstance3D = MeshInstance3D.new()
+		var bar_cyl: CylinderMesh = CylinderMesh.new()
+		bar_cyl.top_radius = 0.026 * turret_scale
+		bar_cyl.bottom_radius = 0.036 * turret_scale
+		bar_cyl.height = barrel_len
+		bar_cyl.radial_segments = 10
+		bar_cyl.material = barrel_mat
+		barrel.mesh = bar_cyl
+		barrel.rotation_degrees = Vector3(0.0, 0.0, -90.0)
+		barrel.position = Vector3(0.14 * turret_scale + barrel_len * 0.5, 0.0, z_sign * 0.065 * turret_scale)
+		pitch_pivot.add_child(barrel)
+
+	# Subtle glowing electromagnetic accelerator rail between the twin barrels
+	_add_box(
+		pitch_pivot,
+		Vector3(barrel_len * 0.78, 0.016 * turret_scale, 0.022 * turret_scale),
+		Vector3(0.14 * turret_scale + barrel_len * 0.44, 0.0, 0.0),
+		rail_glow_mat
+	)
+
+	# Exact muzzle tip anchor for tracers & muzzle flash!
+	var muzzle: Node3D = Node3D.new()
+	muzzle.name = "MuzzlePoint"
+	muzzle.position = Vector3(0.14 * turret_scale + barrel_len, 0.0, 0.0)
+	pitch_pivot.add_child(muzzle)
+
+	var flash: MeshInstance3D = MeshInstance3D.new()
+	flash.name = "MuzzleFlash"
+	var fm: SphereMesh = SphereMesh.new()
+	fm.radius = 0.08 * turret_scale
+	fm.height = 0.16 * turret_scale
+	fm.material = _make_emissive_mat(accent_color, 4.8)
+	flash.mesh = fm
+	flash.visible = false
+	muzzle.add_child(flash)
+
+	return yaw_pivot
 
 
 static func _create_invisible_pd_hardpoint(
@@ -998,7 +1283,8 @@ static func build_3d_missile(variant: String = "RAIDER") -> Node3D:
 		return glb_missile
 
 	var root: Node3D = Node3D.new()
-	var is_cm: bool = (variant == "COUNTER_MISSILE")
+	var is_cm: bool = (variant == "COUNTER_MISSILE" or variant == "RAIDER_CM")
+	var is_raider_cm: bool = (variant == "RAIDER_CM")
 	var is_raider: bool = (variant == "RAIDER")
 
 	var body_len: float = 1.45 if is_cm else 2.25
@@ -1028,11 +1314,11 @@ static func build_3d_missile(variant: String = "RAIDER") -> Node3D:
 	var seeker_mat: StandardMaterial3D = _make_emissive_mat(seeker_color, 4.5)
 
 	var exhaust_core: Color = (
-		Color(1.0, 0.94, 0.72, 1.0) if is_raider
+		Color(1.0, 0.94, 0.72, 1.0) if (is_raider or is_raider_cm)
 		else (Color(1.0, 0.98, 0.82, 1.0) if is_cm else Color(0.90, 0.98, 1.0, 1.0))
 	)
 	var exhaust_outer: Color = (
-		Color(1.0, 0.30, 0.10, 0.96) if is_raider
+		Color(1.0, 0.30, 0.10, 0.96) if (is_raider or is_raider_cm)
 		else (Color(1.0, 0.68, 0.16, 0.95) if is_cm else Color(0.18, 0.78, 1.0, 0.95))
 	)
 	var exhaust_mat: ShaderMaterial = _make_exhaust_shader_mat(exhaust_core, exhaust_outer)
@@ -1146,18 +1432,22 @@ static func build_3d_missile(variant: String = "RAIDER") -> Node3D:
 
 
 static func _try_load_glb_missile(variant: String) -> Node3D:
-	var is_cm: bool = (variant == "COUNTER_MISSILE")
+	var is_cm: bool = (variant == "COUNTER_MISSILE" or variant == "RAIDER_CM")
+	var is_raider_cm: bool = (variant == "RAIDER_CM")
 	var is_raider: bool = (variant == "RAIDER")
 	var res_path: String = (
-		"res://assets/models/missile_raider.glb" if is_raider
+		"res://assets/models/missile_raider_cm.glb" if is_raider_cm
 		else (
-			"res://assets/models/missile_republic_cm.glb" if is_cm
-			else "res://assets/models/missile_republic_strike.glb"
+			"res://assets/models/missile_raider.glb" if is_raider
+			else (
+				"res://assets/models/missile_republic_cm.glb" if is_cm
+				else "res://assets/models/missile_republic_strike.glb"
+			)
 		)
 	)
-	var target_len: float = 1.95 if is_cm else 2.65
-	var plume_len: float = 2.6 if is_cm else 4.0
-	var plume_rad: float = 0.14 if is_cm else 0.19
+	var target_len: float = 0.64 if is_cm else 0.92
+	var plume_len: float = 1.25 if is_cm else 1.75
+	var plume_rad: float = 0.048 if is_cm else 0.068
 
 	var template: Node3D = _missile_glb_cache.get(res_path, null)
 	if template == null or not is_instance_valid(template):
@@ -1194,11 +1484,11 @@ static func _try_load_glb_missile(variant: String) -> Node3D:
 	root.add_child(model_copy)
 
 	var exhaust_core: Color = (
-		Color(1.0, 0.94, 0.72, 1.0) if is_raider
+		Color(1.0, 0.94, 0.72, 1.0) if (is_raider or is_raider_cm)
 		else (Color(1.0, 0.98, 0.82, 1.0) if is_cm else Color(0.90, 0.98, 1.0, 1.0))
 	)
 	var exhaust_outer: Color = (
-		Color(1.0, 0.30, 0.10, 0.96) if is_raider
+		Color(1.0, 0.30, 0.10, 0.96) if (is_raider or is_raider_cm)
 		else (Color(1.0, 0.68, 0.16, 0.95) if is_cm else Color(0.18, 0.78, 1.0, 0.95))
 	)
 	var exhaust_mat: ShaderMaterial = _make_exhaust_shader_mat(exhaust_core, exhaust_outer)
@@ -1444,7 +1734,18 @@ static func build_marine_boarding_shuttle() -> Dictionary:
 		Color(0.88, 0.98, 1.0, 1.0),
 		Color(0.22, 0.84, 1.0, 0.92),
 		Color(0.45, 0.95, 1.0),
-		false
+		false,
+		[
+			Vector3(-1.78, 0.10, -0.48),
+			Vector3(-1.78, 0.10, 0.48),
+			Vector3(-1.78, -0.22, -0.48),
+			Vector3(-1.78, -0.22, 0.48)
+		],
+		0.11,
+		"",
+		false,
+		[],
+		true
 	)
 	if not glb_result.is_empty():
 		return glb_result

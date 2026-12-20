@@ -14,14 +14,18 @@ Working roadmap notes based on [GDD_Aegis_of_the_Starlight.md](GDD_Aegis_of_the_
 - Added modular Godot `Resource` data classes (`ShipData`, `MissileData`, `MissionData`) and generalized Mission 01 bridge state from single missiles to multi-missile salvos (default 4 incoming cruiser missiles, 4 *Spitfire* counter-missiles, 2 *Gallant* strike missiles; validated up to 120 simultaneous guided missiles).
 - Upgraded the bridge UI to `1920×1080` (`1.25x` canvas_items scale), refactored into a station-driven command console (`ASTROGATOR`, `TACTICAL`, `EW`, `FLAG COMMS`, `ENGINEERING`) with live status badges, collision-avoiding holotank labels with leader lines, directional missile chevrons with flight paths, unified `TG 14.2 [PD SCREEN]` indicator, and interactive hover tooltip cards.
 - Added staged Mission 01 enemy AI waves (`WAVE_1`, conditional `FLANK` destroyer salvo prevented if forward wing is defeated before `T+20:00`, and `WAVE_2` at `T+24:00`), finite salvo magazines with `02:00` reload timers and live Tactical tube readouts, spoiler-free diplomatic briefing & after-action debriefing/replay overlays, Astrogator curve-following cruiser intercepts (`DIRECT`, `BROADSIDE`, `STAND-OFF`) with distinct velocity/thrust vectors and live ETAs, always-available `HYPER OUT` escape (contested normal time vs. `60x` auto-warp clear escape), *RANS Warspite* broadside salvos & close-range lasers (`<= 1.5 lm`), enemy cruiser outcomes (`DESTROYED`, `SURRENDERED`, `HYPERED_OUT`), and the **Plot Orbit: Caledon Prime** diplomatic delivery victory objective (`180x` auto-warp), and promoted `scenes/bridge_ui_mockup.tscn` to the default playable main scene in `project.godot`.
-- Added enemy commander morale personalities (`CAUTIOUS`, `BALANCED`, `FANATICAL` with seeded threshold variance revealed at debriefing), Flag Comms light-speed contact hailing (personality taunts or radio silence), and a standalone **3D Optical / Drone Action Window** (`scripts/cinematic_action_window.gd`, native second-monitor `Window` toggled via `3D CAM: ON/OFF`) with an automatic cinematic director covering Task Force cruise, escort screen maneuvering, engine ignition, missile launches, mid-space counter-missile intercepts, strike impacts, and PD laser defense.
-- Validation: the tactical math, Mission 01 timing, and bridge command-state tests pass in Godot 4.8 headless; the bridge scene (with the 3D action window wired) starts headlessly without errors. The math constants and models are still prototype assumptions, not final balance.
+- Added enemy commander morale personalities (`CAUTIOUS`, `BALANCED`, `FANATICAL` with seeded threshold variance revealed at debriefing), Flag Comms light-speed contact hailing (personality taunts or radio silence), and **Marine Boarding & Intelligence Capture** (dispatching *RANS Talon-1* *Valkyrie* assault cutter onto surrendered battlecruisers to unmask **The Vaelor Hegemony**, granting `+10%` EW Track Quality and unlocking *Operation Starfall*).
+- Upgraded the standalone **3D Optical / Drone Action Window** (`scripts/cinematic_action_window.gd`, native second-monitor `Window`) with full Meshy 2K PBR `.glb` warships (*Warspite* `CL-14`, *Spitfire* `DD-42`, *Gallant* `DD-47`, Vaelor Battlecruisers with 6 staggered exhausts, Raider Destroyers, *Valkyrie* Marine Shuttle), flush-seated articulated faction PD railgun turrets (`pd_turret_republic.glb` & `pd_turret_raider.glb`) with live 3D yaw/pitch tracking and recoil, 4 realistically-scaled missile classes (`0.92`/`0.64` units, staggered outer-hull bay launches, exact hull-surface impacts), Voronoi GLB mesh-shattered wreckage, 3-layer procedural shader planet **Caledon Prime**, 4 non-repeating camera variants per scene, procedural nebula skybox + ACES bloom, velocity speed-streaks, camera shake, RAM GLB caching + deferred startup staging, and the standalone `F6` **`scenes/cinematic_showcase.tscn`** harness.
+- Added **Admiral-Level Astrogator & Target-Driven Tactical UX**: 2.8× Tactical Zoom Magnifier Inset showing light-delayed probable enemy courses alongside 3 matching intercept arcs, click-target auto-open Tactical with yellow-amber Holotank lock brackets, scannable rule-based weapon readiness cards (`0–100%`), `20x`/`50x` time compression with automatic `1x` battle & pre-intercept (`<= 6s`) slowdown, **two-way counter-missile defense** (Vaelor battlecruisers firing *Talon Cluster* `missile_raider_cm.glb` interceptors), and hostile close-range energy weapons (`<= 1.5 lm`).
+- Added **Bridge CIC Immersion & Audio (`scripts/bridge_audio.gd`)**: steady low-light charcoal Battle Stations lighting with top 3px crimson alert bar, top-left visual *Warspite* Port/Hull/Starboard/PD mini-diagram, 1-line Live Bridge Officer Callout Strip, pulsing station notification badges, subtle Holotank radar sweep & vignette, authentic single-blast submarine warning klaxon (`assets/audio/klaxon_single.wav`), synthesized readiness/comms/General Quarters tones, and ambient reactor hum (`SFX: ON/MUTE`).
+- Expanded the campaign design in [GDD_Aegis_of_the_Starlight.md](GDD_Aegis_of_the_Starlight.md) (§4.2–4.4) with the 6-stat **`FactionData.gd`** strategic architecture, story-tree modifiers, 6 sector factions (**Republic of Alcyone `RANS`**, **Vaelor Hegemony `VHN`**, **Caledon `CSDF`**, **United Star Federation `USFN`**, **Talos Confederacy `TDF`**, **Ashari Syndicate**), and the Sector Hyper-Junction Star Map.
+- Validation: the tactical math, Mission 01 timing, and bridge command-state tests pass in Godot 4.8 headless (`exit 0`); both `scenes/bridge_ui_mockup.tscn` and `scenes/cinematic_showcase.tscn` boot cleanly headlessly with zero script errors.
 
 ## Current assessment
 
-Phases 0, 1, 2, and 3 (the **Mission 01 Combat Vertical Slice**) are complete. The game is now playable from briefing through multi-wave combat and after-action debriefing/replay, with all core tactical layers represented and verified in Godot 4.8 headless tests.
+Phases 0, 1, 2, and 3 (the **Mission 01 Combat Vertical Slice**, full 3D PBR Optical Feed, and Bridge CIC Immersion overhaul) are complete and verified in Godot 4.8 headless.
 
-Next up is **Phase 4 (Expand fleet and campaign systems)** — or polishing/playtesting Mission 01 balance and Engineering station actions before expanding into additional ship classes and missions.
+Next up is **Phase 4 (Expand fleet, faction & campaign systems)**: implementing `FactionData.gd` + story-tree modifiers, wiring active **Engineering** station actions, and building the campaign star-map & **Mission 02 (*Operation Starfall*)**.
 
 ## Mission 01: "Diplomatic Immunity"
 
@@ -161,11 +165,19 @@ The math helpers are now exercised together without rendering:
 
 **Result:** All three headless test suites pass in Godot 4.8, covering staged wave auto-pauses, flanking salvo launch vs. prevention, magazine expenditure and reload cooldowns, Wave 2 counter-salvo engagement, and debriefing totals; `scenes/bridge_ui_mockup.tscn` boots cleanly headlessly.
 
-## Immediate next step: Phase 4 planning & Engineering / playtest polish
+## Completed milestone: 3D PBR optical feed, Admiral UX, CIC immersion & two-way counter-fire
 
-- Playtest the complete Mission 01 vertical slice in Godot and tune warhead damage, EW values, reload timers, and wave timing based on feel.
+- Replaced procedural ships/missiles with calibrated Meshy 2K PBR `.glb` assets (`warspite.glb`, `republic_destroyer.glb`, `raider_cruiser.glb`, `raider_destroyer.glb`, `marine_shuttle.glb`, `pd_turret_republic.glb`, `pd_turret_raider.glb`, `missile_republic_strike.glb`, `missile_republic_cm.glb`, `missile_raider.glb`, `missile_raider_cm.glb`) plus a 3-layer procedural shader planet (**Caledon Prime**) and Voronoi GLB mesh-shattered wreckage.
+- Upgraded `scripts/cinematic_action_window.gd` with 4 non-repeating camera variants per scene, procedural nebula skybox + ACES bloom, velocity speed-streaks, launch flashes, 3D trauma camera shake, staggered outer-hull bay launches, exact hull-surface impacts, RAM template caching + deferred ship builds, and the standalone `F6` showcase (`scenes/cinematic_showcase.tscn`).
+- Added Admiral-level Astrogator 3-plot intercepts with a 2.8× Tactical Zoom Inset showing light-delayed probable enemy courses, target-driven rule-based Tactical action cards + click-to-Tactical lock brackets, two-way counter-missile defense (Vaelor *Talon Cluster* interceptors), close-range hostile energy weapons, Marine Boarding & Vaelor Hegemony intel capture, and Bridge CIC immersion (`bridge_audio.gd` with single-blast submarine klaxon, steady low-light Battle Stations theme, *Warspite* status mini-diagram, 1-line Officer Callout Strip, and pulsing station badges).
+
+**Result:** `scenes/bridge_ui_mockup.tscn`, `scenes/cinematic_showcase.tscn`, and `tests/test_bridge_command_state.gd` all pass cleanly in Godot 4.8 headless.
+
+## Immediate next step: Phase 4 (Campaign, Factions & Engineering)
+
+- Implement `FactionData.gd` `Resource` with the 6 core strategic stats + story-tree modifiers (`Base Value + Story Modifiers`) from GDD §4.2–4.4 and seed the 6 sector factions.
 - Wire up **Engineering** station actions (damage control / sidewall recharge or reactor overdrive) so all 5 bridge stations have active decisions.
-- Begin **Phase 4**: additional ship classes, division formations, and Mission 02 / between-mission campaign loop.
+- Build the Sector Hyper-Junction Star Map & between-mission campaign loop leading into **Mission 02 (*Operation Starfall*)**.
 
 ## Core simulation math: sandbox v0 proposal
 
@@ -277,11 +289,11 @@ Clamp probabilities to `[0, 1]`; define non-negative strengths and a non-zero ba
 
 ### 4. Expand fleet and campaign systems
 
-- Add ship classes, formations/divisions, and fleet/loadout setup.
-- Add mission variety and the between-mission campaign loop.
-- Introduce officer progression and additional bridge/visual presentation where they support the core loop.
+- Implement `FactionData.gd` (6 strategic stats + story-tree modifiers) and the 6-faction Sector Hyper-Junction Star Map (`RANS`, `VHN`, `CSDF`, `USFN`, `TDF`, Ashari Syndicate).
+- Wire active **Engineering** station orders (damage control / sidewall recharge / reactor overdrive).
+- Add ship classes, divisions, fleet/loadout setup, officer progression, and **Mission 02 (*Operation Starfall*)** + between-mission campaign loop.
 
-**Exit:** The campaign can progress across multiple missions with meaningful fleet and crew choices.
+**Exit:** The campaign can progress across multiple missions with meaningful faction-stat, fleet, and crew choices.
 
 ### 5. Validate scale and prepare for release
 
