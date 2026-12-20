@@ -1905,7 +1905,7 @@ func _launch_enemy_counter_missiles() -> void:
 		return
 	_enemy_cm_salvos_remaining -= 1
 	_enemy_cm_salvo_seq += 1
-	var flagship: Dictionary = _simulation.get_entity_state("flagship")
+	var flagship: Dictionary = _simulation.get_entity_state("warspite")
 	var cruisers: Dictionary = _simulation.get_entity_state("cruisers")
 	var count: int = mini(4, live_targets.size())
 	var hit_p: float = 0.38 if sensor_mode == SensorMode.ACTIVE else 0.52
