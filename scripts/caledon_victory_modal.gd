@@ -3,6 +3,7 @@ extends Control
 
 signal inspect_requested
 signal replay_requested
+signal sector_map_requested
 
 const COLOR_BACKDROP: Color = Color(0.012, 0.025, 0.040, 0.92)
 const COLOR_PANEL: Color = Color(0.036, 0.068, 0.098, 0.98)
@@ -428,12 +429,12 @@ func _build_ui() -> void:
 	frow.add_child(_status_label)
 
 	var replay_comm_btn: Button = _make_button("REPLAY COMM", COLOR_GHOST)
-	replay_comm_btn.custom_minimum_size = Vector2(130.0, 38.0)
+	replay_comm_btn.custom_minimum_size = Vector2(122.0, 38.0)
 	replay_comm_btn.pressed.connect(func() -> void: start_victory_call(_intel_captured, _summary_label.text, _muted))
 	frow.add_child(replay_comm_btn)
 
-	var inspect_btn: Button = _make_button("INSPECT HOLOTANK", COLOR_MUTED)
-	inspect_btn.custom_minimum_size = Vector2(155.0, 38.0)
+	var inspect_btn: Button = _make_button("INSPECT", COLOR_MUTED)
+	inspect_btn.custom_minimum_size = Vector2(94.0, 38.0)
 	inspect_btn.pressed.connect(
 		func() -> void:
 			stop_call()
@@ -441,11 +442,20 @@ func _build_ui() -> void:
 	)
 	frow.add_child(inspect_btn)
 
-	var replay_btn: Button = _make_button("REPLAY MISSION", COLOR_CALEDON)
-	replay_btn.custom_minimum_size = Vector2(155.0, 38.0)
+	var replay_btn: Button = _make_button("REPLAY M01", COLOR_MUTED)
+	replay_btn.custom_minimum_size = Vector2(114.0, 38.0)
 	replay_btn.pressed.connect(
 		func() -> void:
 			stop_call()
 			replay_requested.emit()
 	)
 	frow.add_child(replay_btn)
+
+	var sector_btn: Button = _make_button("PROCEED TO SECTOR MAP →", COLOR_CALEDON)
+	sector_btn.custom_minimum_size = Vector2(205.0, 38.0)
+	sector_btn.pressed.connect(
+		func() -> void:
+			stop_call()
+			sector_map_requested.emit()
+	)
+	frow.add_child(sector_btn)

@@ -3,25 +3,54 @@ extends Resource
 
 @export var ship_id: String = ""
 @export var display_name: String = ""
+@export var faction_id: String = "RANS"
 @export var hull_class: String = "DD"
 @export var class_name_label: String = ""
 @export var role: String = ""
 @export var iff_origin: String = "Allied Independent Republic"
 @export var transponder_status: String = "Verified"
+
+# Survivability (Sidewalls + Armor + Internal Structure)
 @export var max_hull_hp: float = 100.0
 @export var max_sidewall_hp: float = 100.0
+@export var sidewall_regen_per_s: float = 0.25
+@export var armor_rating: float = 0.20
+
+# Propulsion & Newtonian Maneuverability
 @export var max_acceleration_mps2: float = 25000.0
+@export var max_acceleration_g: float = 430.0
 @export var max_speed_c: float = 0.01
+@export var turnover_time_s: float = 16.0
+@export var roll_time_s: float = 10.0
+
+# Ordnance Tubes, Magazines & Close-Range Energy Weapons
+@export var broadside_tubes: int = 4
+@export var missile_magazine_capacity: int = 24
+@export var external_pod_racks: int = 0
+@export var tube_reload_seconds: float = 18.0
+@export var cm_tubes: int = 4
+@export var cm_magazine_capacity: int = 12
+@export var primary_missile_id: String = "rans_starlance"
+@export var counter_missile_id: String = "rans_sparrow_cm"
+@export var energy_weapon_dps: float = 12.0
+@export var energy_range_lm: float = 1.5
+
+# Point Defense & Sensors
 @export var base_pd_probability: float = 0.25
 @export var screen_pd_bonus: float = 0.35
 @export var sensor_strength_passive: float = 8.0
 @export var sensor_strength_active: float = 16.0
 
 
+func get_broadside_salvos_capacity() -> int:
+	return maxi(1, int(floor(float(missile_magazine_capacity) / float(maxi(1, broadside_tubes)))))
+
+
 static func create(config: Dictionary) -> Resource:
 	var data: Resource = new()
 	data.ship_id = config.get("ship_id", "")
 	data.display_name = config.get("display_name", "")
+	data.faction_id = config.get("faction_id", "RANS")
 	data.hull_class = config.get("hull_class", "DD")
 	data.class_name_label = config.get("class_name_label", "")
 	data.role = config.get("role", "")
@@ -29,10 +58,257 @@ static func create(config: Dictionary) -> Resource:
 	data.transponder_status = config.get("transponder_status", "Verified")
 	data.max_hull_hp = config.get("max_hull_hp", 100.0)
 	data.max_sidewall_hp = config.get("max_sidewall_hp", 100.0)
+	data.sidewall_regen_per_s = config.get("sidewall_regen_per_s", 0.25)
+	data.armor_rating = config.get("armor_rating", 0.20)
 	data.max_acceleration_mps2 = config.get("max_acceleration_mps2", 25000.0)
+	data.max_acceleration_g = config.get("max_acceleration_g", 430.0)
 	data.max_speed_c = config.get("max_speed_c", 0.01)
+	data.turnover_time_s = config.get("turnover_time_s", 16.0)
+	data.roll_time_s = config.get("roll_time_s", 10.0)
+	data.broadside_tubes = config.get("broadside_tubes", 4)
+	data.missile_magazine_capacity = config.get("missile_magazine_capacity", 24)
+	data.external_pod_racks = config.get("external_pod_racks", 0)
+	data.tube_reload_seconds = config.get("tube_reload_seconds", 18.0)
+	data.cm_tubes = config.get("cm_tubes", 4)
+	data.cm_magazine_capacity = config.get("cm_magazine_capacity", 12)
+	data.primary_missile_id = config.get("primary_missile_id", "rans_starlance")
+	data.counter_missile_id = config.get("counter_missile_id", "rans_sparrow_cm")
+	data.energy_weapon_dps = config.get("energy_weapon_dps", 12.0)
+	data.energy_range_lm = config.get("energy_range_lm", 1.5)
 	data.base_pd_probability = config.get("base_pd_probability", 0.25)
 	data.screen_pd_bonus = config.get("screen_pd_bonus", 0.35)
 	data.sensor_strength_passive = config.get("sensor_strength_passive", 8.0)
 	data.sensor_strength_active = config.get("sensor_strength_active", 16.0)
 	return data
+
+
+static func create_catalog() -> Dictionary:
+	return {
+		"rans_spectre_ff": create({
+			"ship_id": "rans_spectre_ff",
+			"display_name": "RANS Spectre (FF-19)",
+			"faction_id": "RANS",
+			"hull_class": "FF",
+			"class_name_label": "Spectre-class Scout Frigate",
+			"role": "Recon, EW Jammer & Ghost-Decoy Picket",
+			"max_hull_hp": 60.0,
+			"max_sidewall_hp": 65.0,
+			"sidewall_regen_per_s": 0.32,
+			"armor_rating": 0.15,
+			"max_acceleration_g": 560.0,
+			"max_acceleration_mps2": 32500.0,
+			"turnover_time_s": 10.0,
+			"roll_time_s": 6.0,
+			"broadside_tubes": 2,
+			"missile_magazine_capacity": 12,
+			"tube_reload_seconds": 15.0,
+			"cm_tubes": 2,
+			"cm_magazine_capacity": 8,
+			"primary_missile_id": "rans_starlance",
+			"counter_missile_id": "rans_sparrow_cm",
+			"energy_weapon_dps": 6.0,
+			"base_pd_probability": 0.22,
+			"sensor_strength_passive": 14.0,
+			"sensor_strength_active": 24.0
+		}),
+		"rans_destroyer": create({
+			"ship_id": "rans_destroyer",
+			"display_name": "RANS Spitfire / Gallant (DD)",
+			"faction_id": "RANS",
+			"hull_class": "DD",
+			"class_name_label": "Courageous-class Destroyer",
+			"role": "Counter-Missile Screen & Strike Escort",
+			"max_hull_hp": 80.0,
+			"max_sidewall_hp": 85.0,
+			"sidewall_regen_per_s": 0.30,
+			"armor_rating": 0.20,
+			"max_acceleration_g": 490.0,
+			"max_acceleration_mps2": 28500.0,
+			"turnover_time_s": 13.0,
+			"roll_time_s": 8.0,
+			"broadside_tubes": 4,
+			"missile_magazine_capacity": 24,
+			"tube_reload_seconds": 16.0,
+			"cm_tubes": 4,
+			"cm_magazine_capacity": 16,
+			"primary_missile_id": "rans_starlance",
+			"counter_missile_id": "rans_sparrow_cm",
+			"energy_weapon_dps": 10.0,
+			"base_pd_probability": 0.30,
+			"sensor_strength_passive": 10.0,
+			"sensor_strength_active": 18.0
+		}),
+		"rans_warspite_cl": create({
+			"ship_id": "rans_warspite_cl",
+			"display_name": "RANS Warspite (CL-14)",
+			"faction_id": "RANS",
+			"hull_class": "CL",
+			"class_name_label": "Vanguard-class Light Cruiser",
+			"role": "Task Group Flagship & Standoff Striker",
+			"max_hull_hp": 100.0,
+			"max_sidewall_hp": 110.0,
+			"sidewall_regen_per_s": 0.35,
+			"armor_rating": 0.25,
+			"max_acceleration_g": 430.0,
+			"max_acceleration_mps2": 25000.0,
+			"turnover_time_s": 16.0,
+			"roll_time_s": 10.0,
+			"broadside_tubes": 6,
+			"missile_magazine_capacity": 36,
+			"external_pod_racks": 1,
+			"tube_reload_seconds": 18.0,
+			"cm_tubes": 4,
+			"cm_magazine_capacity": 12,
+			"primary_missile_id": "rans_starlance",
+			"counter_missile_id": "rans_sparrow_cm",
+			"energy_weapon_dps": 18.0,
+			"base_pd_probability": 0.25,
+			"sensor_strength_passive": 11.0,
+			"sensor_strength_active": 20.0
+		}),
+		"vhn_raider_dd": create({
+			"ship_id": "vhn_raider_dd",
+			"display_name": "VHN Raider Destroyer",
+			"faction_id": "VHN",
+			"hull_class": "DD",
+			"class_name_label": "Jackal-class Raider Destroyer",
+			"role": "Fast-Attack Flanker & Picket",
+			"iff_origin": "Vaelor Hegemony",
+			"transponder_status": "Dark / Unflagged",
+			"max_hull_hp": 85.0,
+			"max_sidewall_hp": 70.0,
+			"sidewall_regen_per_s": 0.16,
+			"armor_rating": 0.32,
+			"max_acceleration_g": 440.0,
+			"max_acceleration_mps2": 25500.0,
+			"turnover_time_s": 16.0,
+			"roll_time_s": 11.0,
+			"broadside_tubes": 4,
+			"missile_magazine_capacity": 20,
+			"tube_reload_seconds": 20.0,
+			"cm_tubes": 2,
+			"cm_magazine_capacity": 8,
+			"primary_missile_id": "vhn_iron_pike",
+			"counter_missile_id": "vhn_talon_cm",
+			"energy_weapon_dps": 11.0,
+			"base_pd_probability": 0.20,
+			"sensor_strength_passive": 7.0,
+			"sensor_strength_active": 13.0
+		}),
+		"vhn_raider_bc": create({
+			"ship_id": "vhn_raider_bc",
+			"display_name": "VHN Raider Battlecruiser",
+			"faction_id": "VHN",
+			"hull_class": "BC",
+			"class_name_label": "Ironclad-class Raider Battlecruiser",
+			"role": "Heavy Commerce Raider & Broadside Brawler",
+			"iff_origin": "Vaelor Hegemony",
+			"transponder_status": "Dark / Unflagged",
+			"max_hull_hp": 140.0,
+			"max_sidewall_hp": 95.0,
+			"sidewall_regen_per_s": 0.18,
+			"armor_rating": 0.45,
+			"max_acceleration_g": 340.0,
+			"max_acceleration_mps2": 20000.0,
+			"turnover_time_s": 24.0,
+			"roll_time_s": 16.0,
+			"broadside_tubes": 8,
+			"missile_magazine_capacity": 48,
+			"tube_reload_seconds": 22.0,
+			"cm_tubes": 4,
+			"cm_magazine_capacity": 16,
+			"primary_missile_id": "vhn_iron_pike",
+			"counter_missile_id": "vhn_talon_cm",
+			"energy_weapon_dps": 24.0,
+			"base_pd_probability": 0.22,
+			"sensor_strength_passive": 7.5,
+			"sensor_strength_active": 14.0
+		}),
+		"vhn_hammerfall_ca": create({
+			"ship_id": "vhn_hammerfall_ca",
+			"display_name": "VHN Hammerfall (Heavy Anchor)",
+			"faction_id": "VHN",
+			"hull_class": "CA",
+			"class_name_label": "Bastion-class Heavy Cruiser / DN-Lite",
+			"role": "Orbital Defense Anchor & Heavy Broadside",
+			"iff_origin": "Vaelor Hegemony",
+			"transponder_status": "Military",
+			"max_hull_hp": 200.0,
+			"max_sidewall_hp": 130.0,
+			"sidewall_regen_per_s": 0.20,
+			"armor_rating": 0.55,
+			"max_acceleration_g": 260.0,
+			"max_acceleration_mps2": 15000.0,
+			"turnover_time_s": 30.0,
+			"roll_time_s": 22.0,
+			"broadside_tubes": 10,
+			"missile_magazine_capacity": 64,
+			"tube_reload_seconds": 24.0,
+			"cm_tubes": 6,
+			"cm_magazine_capacity": 24,
+			"primary_missile_id": "vhn_iron_pike",
+			"counter_missile_id": "vhn_talon_cm",
+			"energy_weapon_dps": 34.0,
+			"base_pd_probability": 0.28,
+			"sensor_strength_passive": 8.0,
+			"sensor_strength_active": 15.0
+		}),
+		"ksdf_corvette": create({
+			"ship_id": "ksdf_corvette",
+			"display_name": "KSDF Escort Corvette",
+			"faction_id": "KSDF",
+			"hull_class": "CT",
+			"class_name_label": "Kaze-class Precision Escort",
+			"role": "High-Tech Neutral Convoy Escort",
+			"iff_origin": "Kagura Commonwealth",
+			"transponder_status": "Neutral Treaty Verified",
+			"max_hull_hp": 65.0,
+			"max_sidewall_hp": 90.0,
+			"sidewall_regen_per_s": 0.42,
+			"armor_rating": 0.18,
+			"max_acceleration_g": 600.0,
+			"max_acceleration_mps2": 35000.0,
+			"turnover_time_s": 9.0,
+			"roll_time_s": 6.0,
+			"broadside_tubes": 3,
+			"missile_magazine_capacity": 18,
+			"tube_reload_seconds": 14.0,
+			"cm_tubes": 4,
+			"cm_magazine_capacity": 16,
+			"primary_missile_id": "ksdf_hayabusa",
+			"counter_missile_id": "rans_sparrow_cm",
+			"energy_weapon_dps": 12.0,
+			"base_pd_probability": 0.38,
+			"sensor_strength_passive": 14.0,
+			"sensor_strength_active": 24.0
+		}),
+		"vhn_blockade_runner": create({
+			"ship_id": "vhn_blockade_runner",
+			"display_name": "Starlight Merchant (Q-Ship)",
+			"faction_id": "VHN",
+			"hull_class": "Q-SHIP",
+			"class_name_label": "Disguised Vaelor Munitions Transport",
+			"role": "Clandestine Logistics & Blockade Runner",
+			"iff_origin": "Spoofed Talos Transponder",
+			"transponder_status": "Forged",
+			"max_hull_hp": 110.0,
+			"max_sidewall_hp": 80.0,
+			"sidewall_regen_per_s": 0.14,
+			"armor_rating": 0.35,
+			"max_acceleration_g": 290.0,
+			"max_acceleration_mps2": 16800.0,
+			"turnover_time_s": 28.0,
+			"roll_time_s": 20.0,
+			"broadside_tubes": 4,
+			"missile_magazine_capacity": 16,
+			"tube_reload_seconds": 24.0,
+			"cm_tubes": 2,
+			"cm_magazine_capacity": 8,
+			"primary_missile_id": "vhn_iron_pike",
+			"counter_missile_id": "vhn_talon_cm",
+			"energy_weapon_dps": 8.0,
+			"base_pd_probability": 0.18,
+			"sensor_strength_passive": 6.0,
+			"sensor_strength_active": 11.0
+		})
+	}

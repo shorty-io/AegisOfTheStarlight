@@ -4,6 +4,7 @@ extends Control
 const SectorMapDataScript = preload("res://scripts/resources/sector_map_data.gd")
 
 signal closed
+signal mission_launch_requested(mission_id: String)
 
 const COLOR_BG: Color = Color(0.025, 0.042, 0.068, 0.98)
 const COLOR_PANEL: Color = Color(0.045, 0.075, 0.115, 0.96)
@@ -22,10 +23,14 @@ var _overlay_mode: bool = false
 
 var _canvas: SectorMapCanvas
 var _close_button: Button
+var _campaign_status_label: Label
 var _sys_title_label: Label
 var _sys_faction_label: Label
 var _sys_mission_banner: PanelContainer
 var _sys_mission_label: Label
+var _sys_mission_desc_label: Label
+var _sys_launch_button: Button
+var _selected_mission_id: String = ""
 var _sys_star_label: Label
 var _sys_hyper_label: Label
 var _sys_planets_box: VBoxContainer
@@ -343,6 +348,32 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_sector_data = SectorMapDataScript.create_default_sector()
 	_build_ui()
+	refresh_from_campaign(true)
+
+
+func _get_campaign() -> Node:
+	return get_node_or_null("/root/CampaignState")
+
+
+func refresh_from_campaign(auto_select_active: bool = false) -> void:
+	var camp: Node = _get_campaign()
+	if camp != null:
+		camp.apply_modifiers_to_factions(_sector_data.factions)
+		_active_mission_system_id = camp.get_active_mission_system_id()
+		if _canvas != null:
+			_canvas.active_mission_system_id = _active_mission_system_id
+			_canvas.queue_redraw()
+		if is_instance_valid(_campaign_status_label):
+			var branch_txt: String = "ACT I  ·  OPERATION READY"
+			if camp.is_mission_completed("mission_01"):
+				branch_txt = (
+					"BRANCH A: UNMASKED (VAELOR INTEL +10%% EW)  ·  NEXT: OPERATION STARFALL"
+					if camp.m01_intel_captured
+					else "BRANCH B: BLIND SPOT (RAIDERS UNIDENTIFIED)  ·  NEXT: GHOST TRAIL"
+				)
+			_campaign_status_label.text = branch_txt
+		if auto_select_active:
+			_selected_system_id = _active_mission_system_id
 	_select_system(_selected_system_id)
 
 
@@ -431,9 +462,22 @@ func _build_ui() -> void:
 	var title_box: VBoxContainer = VBoxContainer.new()
 	title_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_box.add_theme_constant_override("separation", 2)
-	title_box.add_child(_make_label("STRATEGIC SECTOR ATLAS  /  CALEDON RIM", 15, COLOR_TEXT))
-	title_box.add_child(_make_label("16 STAR SYSTEMS  ·  7 FACTIONS  ·  HYPER-JUNCTION NETWORK  (DRAG TO PAN · SCROLL TO ZOOM)", 10, COLOR_MUTED))
+	title_box.add_child(_make_label("STRATEGIC SECTOR ATLAS  /  CAMPAIGN COMMAND HUB", 15, COLOR_TEXT))
+	_campaign_status_label = _make_label("16 STAR SYSTEMS  ·  7 FACTIONS  ·  HYPER-JUNCTION NETWORK  (DRAG TO PAN · SCROLL TO ZOOM)", 10, COLOR_MUTED)
+	title_box.add_child(_campaign_status_label)
 	hrow.add_child(title_box)
+
+	var reset_camp_btn: Button = _make_button("NEW CAMPAIGN", COLOR_ALERT)
+	reset_camp_btn.custom_minimum_size = Vector2(116.0, 32.0)
+	reset_camp_btn.tooltip_text = "Reset saved campaign progress, story modifiers, and unlocked branches back to Mission 01."
+	reset_camp_btn.pressed.connect(
+		func() -> void:
+			var camp: Node = _get_campaign()
+			if camp != null:
+				camp.reset_campaign()
+				refresh_from_campaign(true)
+	)
+	hrow.add_child(reset_camp_btn)
 
 	var reset_btn: Button = _make_button("RESET VIEW", COLOR_ACCENT)
 	reset_btn.custom_minimum_size = Vector2(98.0, 32.0)
@@ -493,8 +537,18 @@ func _build_ui() -> void:
 
 	_sys_mission_banner = PanelContainer.new()
 	_sys_mission_banner.visible = false
-	_sys_mission_label = _make_label("", 10, COLOR_GOLD, true)
-	_sys_mission_banner.add_child(_sys_mission_label)
+	var mbox: VBoxContainer = VBoxContainer.new()
+	mbox.add_theme_constant_override("separation", 5)
+	_sys_mission_label = _make_label("", 11, COLOR_GOLD, true)
+	mbox.add_child(_sys_mission_label)
+	_sys_mission_desc_label = _make_label("", 10, COLOR_TEXT, true)
+	_sys_mission_desc_label.visible = false
+	mbox.add_child(_sys_mission_desc_label)
+	_sys_launch_button = _make_button("LAUNCH MISSION", Color(0.32, 0.94, 0.72))
+	_sys_launch_button.visible = false
+	_sys_launch_button.pressed.connect(_on_launch_mission_pressed)
+	mbox.add_child(_sys_launch_button)
+	_sys_mission_banner.add_child(mbox)
 	dcol.add_child(_sys_mission_banner)
 
 	dcol.add_child(HSeparator.new())
@@ -608,14 +662,42 @@ func _select_system(system_id: String) -> void:
 	]
 	_sys_faction_label.add_theme_color_override("font_color", f_col)
 
+	var camp: Node = _get_campaign()
+	var camp_mission: Dictionary = camp.get_mission_for_system(system_id) if camp != null else {}
 	var m_tag: String = sys.get("mission_tag", "")
-	_sys_mission_banner.visible = not m_tag.is_empty()
-	if not m_tag.is_empty():
+	_selected_mission_id = ""
+	if not camp_mission.is_empty():
+		_selected_mission_id = camp_mission["id"]
+		var is_done: bool = camp.is_mission_completed(_selected_mission_id)
 		var is_active: bool = (system_id == _active_mission_system_id)
 		var b_col: Color = Color(0.32, 0.94, 0.72) if is_active else COLOR_GOLD
+		_sys_mission_banner.visible = true
+		_sys_mission_banner.add_theme_stylebox_override("panel", _make_style(Color(b_col.r * 0.14, b_col.g * 0.14, b_col.b * 0.14), b_col, 5, 8))
+		var status_suffix: String = "  [✓ CLEARED]" if is_done else "  [★ ACTIVE OBJECTIVE]"
+		_sys_mission_label.text = "%s%s\n%s" % [camp_mission["title"], status_suffix, camp_mission["branch_label"]]
+		_sys_mission_label.add_theme_color_override("font_color", b_col)
+		_sys_mission_desc_label.text = camp_mission["summary"]
+		_sys_mission_desc_label.visible = true
+		_sys_launch_button.visible = true
+		var playable: bool = bool(camp_mission.get("playable", false))
+		_sys_launch_button.disabled = not playable
+		_sys_launch_button.text = (
+			("REPLAY " + camp_mission["title"].split(":")[0]) if (playable and is_done)
+			else (("LAUNCH " + camp_mission["title"].split(":")[0]) if playable else "UNLOCKED — NEXT IN DEVELOPMENT")
+		)
+	elif not m_tag.is_empty():
+		var is_active: bool = (system_id == _active_mission_system_id)
+		var b_col: Color = Color(0.32, 0.94, 0.72) if is_active else COLOR_GOLD
+		_sys_mission_banner.visible = true
 		_sys_mission_banner.add_theme_stylebox_override("panel", _make_style(Color(b_col.r * 0.12, b_col.g * 0.12, b_col.b * 0.12), b_col, 5, 6))
 		_sys_mission_label.text = ("★ " if is_active else "◆ ") + m_tag
 		_sys_mission_label.add_theme_color_override("font_color", b_col)
+		_sys_mission_desc_label.visible = false
+		_sys_launch_button.visible = false
+	else:
+		_sys_mission_banner.visible = false
+		_sys_mission_desc_label.visible = false
+		_sys_launch_button.visible = false
 
 	_sys_star_label.text = "Primary Star: %s — %s" % [sys.get("star_name", ""), sys.get("spectral_class", "")]
 	_sys_hyper_label.text = "Hyper-Limit Radius: %.1f light-minutes  (%.2f AU)" % [
@@ -694,9 +776,27 @@ func _select_system(system_id: String) -> void:
 			rbox.add_child(bar)
 
 			var mod_str: String = "" if mod == 0 else (" (%+d)" % mod)
-			var val_l: Label = _make_label("%d/10%s" % [val, mod_str], 10, f_col)
-			val_l.custom_minimum_size.x = 46.0
+			var val_col: Color = Color(0.32, 0.96, 0.68) if mod > 0 else (COLOR_ALERT if mod < 0 else f_col)
+			var val_l: Label = _make_label("%d/10%s" % [val, mod_str], 10, val_col)
+			val_l.custom_minimum_size.x = 58.0
 			val_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			rbox.add_child(val_l)
 
 			_fac_stats_box.add_child(rbox)
+
+
+func _on_launch_mission_pressed() -> void:
+	if _selected_mission_id.is_empty():
+		return
+	var camp: Node = _get_campaign()
+	if camp == null:
+		return
+	var mdef: Dictionary = camp.get_mission_definition(_selected_mission_id)
+	if not bool(mdef.get("playable", false)):
+		return
+	if _overlay_mode:
+		mission_launch_requested.emit(_selected_mission_id)
+	else:
+		var spath: String = str(mdef.get("scene_path", ""))
+		if not spath.is_empty():
+			get_tree().change_scene_to_file(spath)

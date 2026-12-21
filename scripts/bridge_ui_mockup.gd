@@ -2368,7 +2368,7 @@ func _dev_trigger_victory(with_intel: bool) -> void:
 	_show_debriefing()
 
 
-func _open_sector_map() -> void:
+func _open_sector_map(auto_select_active: bool = false) -> void:
 	if _audio != null:
 		_audio.play_click()
 	if not is_instance_valid(_sector_map_overlay):
@@ -2377,15 +2377,24 @@ func _open_sector_map() -> void:
 			return
 		_sector_map_overlay = scene.instantiate()
 		_sector_map_overlay.set_overlay_mode(true)
-		_sector_map_overlay.set_active_mission_system("caledon")
 		_sector_map_overlay.closed.connect(_close_sector_map)
+		if _sector_map_overlay.has_signal("mission_launch_requested"):
+			_sector_map_overlay.mission_launch_requested.connect(_on_sector_mission_launch)
 		add_child(_sector_map_overlay)
+	if _sector_map_overlay.has_method("refresh_from_campaign"):
+		_sector_map_overlay.refresh_from_campaign(auto_select_active)
 	_sector_map_paused_sim = not _paused
 	if not _paused:
 		_paused = true
 		_pause_button.text = "RESUME"
 	_sector_map_overlay.visible = true
 	_sector_map_overlay.move_to_front()
+
+
+func _on_sector_mission_launch(mission_id: String) -> void:
+	_close_sector_map()
+	if mission_id == "mission_01":
+		_restart_mission()
 
 
 func _close_sector_map() -> void:
@@ -3095,15 +3104,25 @@ func _build_debriefing_overlay() -> void:
 	inspect_btn.pressed.connect(func() -> void: _debriefing_overlay.visible = false)
 	btn_row.add_child(inspect_btn)
 
-	var replay_btn: Button = _make_button("REPLAY MISSION", COLOR_FRIENDLY)
-	replay_btn.custom_minimum_size = Vector2(160.0, 38.0)
+	var replay_btn: Button = _make_button("REPLAY MISSION", COLOR_MUTED)
+	replay_btn.custom_minimum_size = Vector2(150.0, 38.0)
 	replay_btn.pressed.connect(_restart_mission)
 	btn_row.add_child(replay_btn)
+
+	var debrief_sector_btn: Button = _make_button("SECTOR MAP →", COLOR_FRIENDLY)
+	debrief_sector_btn.custom_minimum_size = Vector2(150.0, 38.0)
+	debrief_sector_btn.pressed.connect(
+		func() -> void:
+			_debriefing_overlay.visible = false
+			_open_sector_map(true)
+	)
+	btn_row.add_child(debrief_sector_btn)
 	col.add_child(btn_row)
 
 	var v_modal = CaledonVictoryScript.new()
 	_victory_comm_overlay = v_modal
 	v_modal.replay_requested.connect(_restart_mission)
+	v_modal.sector_map_requested.connect(func() -> void: _open_sector_map(true))
 	add_child(_victory_comm_overlay)
 
 
@@ -3128,6 +3147,13 @@ func _begin_mission() -> void:
 func _show_debriefing() -> void:
 	var info: Dictionary = _mission_state.get_debriefing_summary()
 	_debrief_header_button.visible = true
+	var camp: Node = get_node_or_null("/root/CampaignState")
+	if camp != null:
+		camp.record_mission_01_result(
+			info["mission_outcome"],
+			_mission_state.intel_captured,
+			info["sim_time_seconds"]
+		)
 	var is_victory: bool = info["mission_outcome"] == "VICTORY"
 	var is_escaped: bool = info["mission_outcome"] == "ESCAPED"
 	if is_victory:

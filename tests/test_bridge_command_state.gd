@@ -229,6 +229,7 @@ func _initialize() -> void:
 	_run_mission_objectives_and_cruiser_combat_tests()
 	_run_engineering_tests()
 	_run_combat_intensity_tests()
+	_run_campaign_state_tests()
 
 	if failures == 0:
 		print("Bridge command state tests passed.")
@@ -1255,6 +1256,51 @@ func _run_combat_intensity_tests() -> void:
 	# 3. CIC Event Log
 	st.add_cic_log("TACTICAL", "Test CIC log entry")
 	_check_equal(st.cic_log.size(), 1, "CIC Event Log records timestamped entries")
+
+
+func _run_campaign_state_tests() -> void:
+	var CampaignScript = preload("res://scripts/campaign_state.gd")
+	var SectorScript = preload("res://scripts/resources/sector_map_data.gd")
+
+	var camp = CampaignScript.new()
+	camp.save_enabled = false
+	_check_equal(camp.active_mission_id, "mission_01", "Campaign starts on Mission 01")
+
+	# Branch A: Mission 01 Victory WITH intel -> unlocks Mission 02A (Operation Starfall) + RANS EW modifier
+	camp.record_mission_01_result("VICTORY", true, 900.0)
+	_check_equal(camp.active_mission_id, "mission_02a", "Intel victory unlocks Mission 02A (Operation Starfall)")
+	_check(camp.is_mission_unlocked("mission_02a") and not camp.is_mission_unlocked("mission_02b"), "Only Branch A (02A) is unlocked on intel victory")
+	_check_equal(camp.get_active_mission_system_id(), "tarsis_reach", "Active mission system shifts to Tarsis Reach")
+	var sec = SectorScript.create_default_sector()
+	camp.apply_modifiers_to_factions(sec.factions)
+	_check_equal(sec.factions["RANS"].get_stat_modifier("sensor_ew"), 1, "Intel victory applies +1 RANS Sensor/EW story modifier")
+
+	# Serialization round-trip
+	var snap: Dictionary = camp.to_dict()
+	var camp2 = CampaignScript.new()
+	camp2.save_enabled = false
+	camp2.from_dict(snap)
+	_check_equal(camp2.active_mission_id, "mission_02a", "Campaign save/load preserves active branch")
+	_check(camp2.m01_intel_captured, "Campaign save/load preserves intel_captured flag")
+
+	# Branch B: Mission 01 Victory WITHOUT intel -> unlocks Mission 02B (Ghost Trail) in New Geneva
+	camp.record_mission_01_result("VICTORY", false, 920.0)
+	_check_equal(camp.active_mission_id, "mission_02b", "No-intel victory unlocks Mission 02B (Ghost Trail)")
+	_check_equal(camp.get_active_mission_system_id(), "new_geneva", "Active mission system shifts to New Geneva")
+	camp.free()
+	camp2.free()
+
+	# Faction-asymmetric MissileData & ShipData catalogs
+	var MissileScript = preload("res://scripts/resources/missile_data.gd")
+	var ShipScript = preload("res://scripts/resources/ship_data.gd")
+	var m_cat: Dictionary = MissileScript.create_catalog()
+	var s_cat: Dictionary = ShipScript.create_catalog()
+	_check(m_cat["rans_starlance"].max_range_lm > m_cat["vhn_iron_pike"].max_range_lm, "Republic Starlance out-ranges Vaelor Iron Pike")
+	_check(m_cat["ksdf_hayabusa"].max_range_lm > m_cat["rans_starlance"].max_range_lm, "Kagura Hayabusa-9 out-ranges Republic Starlance")
+	_check(m_cat["vhn_iron_pike"].warhead_damage > m_cat["rans_starlance"].warhead_damage, "Vaelor Iron Pike hits harder per warhead than Starlance")
+	_check(s_cat["vhn_raider_bc"].armor_rating > s_cat["rans_warspite_cl"].armor_rating, "Vaelor Battlecruiser has thicker armor than Warspite")
+	_check(s_cat["rans_spectre_ff"].max_acceleration_g > s_cat["rans_warspite_cl"].max_acceleration_g, "Spectre scout frigate accelerates faster than Warspite")
+	_check_equal(s_cat["rans_warspite_cl"].get_broadside_salvos_capacity(), 6, "Warspite 36-missile magazine / 6 tubes yields 6 full broadsides")
 
 
 func _check_equal(actual: Variant, expected: Variant, description: String) -> void:

@@ -1,0 +1,221 @@
+extends Node
+
+signal campaign_updated
+
+const SAVE_PATH: String = "user://campaign_save.json"
+
+var save_enabled: bool = true
+var active_mission_id: String = "mission_01"
+var completed_missions: Dictionary = {}
+var unlocked_missions: Array[String] = ["mission_01"]
+var m01_intel_captured: bool = false
+var vaelor_unmasked: bool = false
+var ew_bonus_vs_vaelor: float = 0.0
+var faction_modifiers: Dictionary = {}
+var campaign_log: Array[String] = []
+
+const MISSION_CATALOG: Dictionary = {
+	"mission_01": {
+		"id": "mission_01",
+		"title": "MISSION 01: DIPLOMATIC IMMUNITY",
+		"system_id": "caledon",
+		"branch_label": "ACT I — OPENING",
+		"summary": "Escort Envoy Elena Rostova aboard RANS Warspite into Caledon Prime parking orbit to sign a covert Mutual Defense Accord.",
+		"scene_path": "res://scenes/bridge_ui_mockup.tscn",
+		"playable": true
+	},
+	"mission_02a": {
+		"id": "mission_02a",
+		"title": "MISSION 02A: OPERATION STARFALL",
+		"system_id": "tarsis_reach",
+		"branch_label": "BRANCH A — UNMASKED (INTEL CAPTURED)",
+		"summary": "Deep-strike stealth raid on Vaelor Depot 09 (Anvil Station) in Tarsis Reach. Reinforced with RANS Spectre (FF-19) and Warspite Missile Pods.",
+		"scene_path": "",
+		"playable": false
+	},
+	"mission_02b": {
+		"id": "mission_02b",
+		"title": "MISSION 02B: GHOST TRAIL",
+		"system_id": "new_geneva",
+		"branch_label": "BRANCH B — BLIND SPOT (NO INTEL)",
+		"summary": "Convoy interdiction & transponder recon in New Geneva. Unmask the disguised Vaelor blockade runner without provoking neutral Kagura (KSDF) escorts.",
+		"scene_path": "",
+		"playable": false
+	}
+}
+
+
+func _ready() -> void:
+	if DisplayServer.get_name().to_lower().contains("headless"):
+		save_enabled = false
+		return
+	load_campaign()
+
+
+func get_mission_definition(mission_id: String) -> Dictionary:
+	return MISSION_CATALOG.get(mission_id, {})
+
+
+func get_mission_for_system(system_id: String) -> Dictionary:
+	for mid in unlocked_missions:
+		var mdef: Dictionary = MISSION_CATALOG.get(mid, {})
+		if mdef.get("system_id", "") == system_id:
+			return mdef
+	return {}
+
+
+func is_mission_unlocked(mission_id: String) -> bool:
+	return unlocked_missions.has(mission_id)
+
+
+func is_mission_completed(mission_id: String) -> bool:
+	return completed_missions.has(mission_id)
+
+
+func get_active_mission_system_id() -> String:
+	var mdef: Dictionary = get_mission_definition(active_mission_id)
+	return mdef.get("system_id", "caledon")
+
+
+func add_faction_modifier(faction_id: String, stat_key: String, delta: int) -> void:
+	if not faction_modifiers.has(faction_id):
+		faction_modifiers[faction_id] = {}
+	var fmods: Dictionary = faction_modifiers[faction_id]
+	fmods[stat_key] = int(fmods.get(stat_key, 0)) + delta
+	if fmods[stat_key] == 0:
+		fmods.erase(stat_key)
+
+
+func set_faction_modifier(faction_id: String, stat_key: String, value: int) -> void:
+	if not faction_modifiers.has(faction_id):
+		faction_modifiers[faction_id] = {}
+	var fmods: Dictionary = faction_modifiers[faction_id]
+	if value == 0:
+		fmods.erase(stat_key)
+	else:
+		fmods[stat_key] = value
+
+
+func apply_modifiers_to_factions(factions: Dictionary) -> void:
+	for fid in factions:
+		var fac = factions[fid]
+		if fac == null:
+			continue
+		var mods: Dictionary = faction_modifiers.get(fid, {})
+		fac.story_modifiers = mods.duplicate()
+
+
+func record_mission_01_result(outcome: String, intel_captured: bool, sim_time_seconds: float = 0.0) -> void:
+	if outcome != "VICTORY" and outcome != "ESCAPED":
+		return
+	completed_missions["mission_01"] = {
+		"outcome": outcome,
+		"intel_captured": intel_captured,
+		"sim_time_seconds": sim_time_seconds
+	}
+	# Recalculate Mission 01 story-tree branch cleanly (idempotent if replayed!)
+	m01_intel_captured = (outcome == "VICTORY" and intel_captured)
+	vaelor_unmasked = m01_intel_captured
+	ew_bonus_vs_vaelor = 0.10 if m01_intel_captured else 0.0
+
+	if m01_intel_captured:
+		set_faction_modifier("RANS", "sensor_ew", 1)
+		set_faction_modifier("CSDF", "political_will", 1)
+		_unlock_mission("mission_02a")
+		unlocked_missions.erase("mission_02b")
+		active_mission_id = "mission_02a"
+		_add_log("M01 VICTORY (INTEL): Vaelor Hegemony unmasked via Marine boarding! +1 RANS Sensor/EW, +1 CSDF Political Will. Unlocked Operation Starfall (Tarsis Reach).")
+	else:
+		set_faction_modifier("RANS", "sensor_ew", 0)
+		set_faction_modifier("CSDF", "political_will", 1 if outcome == "VICTORY" else 0)
+		_unlock_mission("mission_02b")
+		unlocked_missions.erase("mission_02a")
+		active_mission_id = "mission_02b"
+		var tag: String = "M01 VICTORY (NO INTEL)" if outcome == "VICTORY" else "M01 ESCAPED"
+		_add_log("%s: Raiders remain unidentified. Unlocked Ghost Trail recon in New Geneva." % tag)
+
+	save_campaign()
+	campaign_updated.emit()
+
+
+func _unlock_mission(mission_id: String) -> void:
+	if not unlocked_missions.has(mission_id):
+		unlocked_missions.append(mission_id)
+
+
+func _add_log(entry: String) -> void:
+	if campaign_log.is_empty() or campaign_log[campaign_log.size() - 1] != entry:
+		campaign_log.append(entry)
+		if campaign_log.size() > 25:
+			campaign_log.pop_front()
+
+
+func reset_campaign() -> void:
+	active_mission_id = "mission_01"
+	completed_missions.clear()
+	unlocked_missions = ["mission_01"]
+	m01_intel_captured = false
+	vaelor_unmasked = false
+	ew_bonus_vs_vaelor = 0.0
+	faction_modifiers.clear()
+	campaign_log.clear()
+	save_campaign()
+	campaign_updated.emit()
+
+
+func to_dict() -> Dictionary:
+	return {
+		"version": 1,
+		"active_mission_id": active_mission_id,
+		"completed_missions": completed_missions,
+		"unlocked_missions": unlocked_missions,
+		"m01_intel_captured": m01_intel_captured,
+		"vaelor_unmasked": vaelor_unmasked,
+		"ew_bonus_vs_vaelor": ew_bonus_vs_vaelor,
+		"faction_modifiers": faction_modifiers,
+		"campaign_log": campaign_log
+	}
+
+
+func from_dict(data: Dictionary) -> void:
+	active_mission_id = str(data.get("active_mission_id", "mission_01"))
+	completed_missions = data.get("completed_missions", {}).duplicate(true)
+	unlocked_missions.clear()
+	for mid in data.get("unlocked_missions", ["mission_01"]):
+		unlocked_missions.append(str(mid))
+	if unlocked_missions.is_empty():
+		unlocked_missions.append("mission_01")
+	m01_intel_captured = bool(data.get("m01_intel_captured", false))
+	vaelor_unmasked = bool(data.get("vaelor_unmasked", false))
+	ew_bonus_vs_vaelor = float(data.get("ew_bonus_vs_vaelor", 0.0))
+	faction_modifiers = data.get("faction_modifiers", {}).duplicate(true)
+	campaign_log.clear()
+	for item in data.get("campaign_log", []):
+		campaign_log.append(str(item))
+
+
+func save_campaign() -> bool:
+	if not save_enabled:
+		return false
+	var f: FileAccess = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(JSON.stringify(to_dict(), "\t"))
+	f.close()
+	return true
+
+
+func load_campaign() -> bool:
+	if not save_enabled or not FileAccess.file_exists(SAVE_PATH):
+		return false
+	var f: FileAccess = FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if f == null:
+		return false
+	var txt: String = f.get_as_text()
+	f.close()
+	var parsed: Variant = JSON.parse_string(txt)
+	if parsed is Dictionary:
+		from_dict(parsed)
+		campaign_updated.emit()
+		return true
+	return false

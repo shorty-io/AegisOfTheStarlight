@@ -345,3 +345,148 @@ Instead of direct RTS unit micromanagement, the player issues intent-based order
   * **Escaped:** Plot `Hyper Out` and reach the system Hyper-Limit safely.
   * **Defeat:** *RANS Warspite* hull integrity reaches `0%`.
 * **Automated Verification:** Headless Godot 4.8 test suites (`tests/test_tactical_math.gd`, `tests/test_mission_timeline.gd`, `tests/test_bridge_command_state.gd`) validate Newtonian physics, light-delay reporting, EW math, layered defense, boarding intel capture, and mission outcomes.
+
+---
+
+### 4.7 Faction-Asymmetric Weapons & Hull Engineering Matrix (`MissileData.gd` & `ShipData.gd`)
+
+#### Missile Doctrines (`MissileData.gd`)
+Each faction's ordnance is parameterized by **powered envelope (`max_range_lm`)**, **fuel endurance (`burn_duration_s`)**, **drive acceleration (`acceleration_g`)**, **drive stages (`1–3`)**, **ECCM tracking resistance (`tracking_eccm`)**, **warhead damage & armor penetration**, and **PD evasion**.
+
+| **Faction** | **Standard Anti-Ship Missile** | **Stages** | **Envelope** | **Burn** | **Accel** | **ECCM** | **Damage** | **Armor Pen** | **Doctrine Feel** |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **Republic (`RANS`)** | *Mk-14 Starlance* | 2 | `7.5 lm` | `210 s` | `42k G` | `0.85` | `34` | `0.45` | Out-ranges Vaelor, pierces jamming, crisp precision salvos |
+| **Vaelor (`VHN`)** | *Iron Pike Mk-IV* | 1 | `5.8 lm` | `175 s` | `31k G` | `0.55` | `44` | `0.35` | Shorter range & decoy-vulnerable, but brutal warhead punch |
+| **Kagura (`KSDF`)** | *Hayabusa-9* | 3 | `9.2 lm` | `260 s` | `48k G` | `0.95` | `30` | `0.55` | Extreme standoff sniper ordnance; nearly immune to EW |
+| **Caledon (`CSDF`)** | *Claymore-VII* | 2 | `7.0 lm` | `200 s` | `38k G` | `0.80` | `36` | `0.40` | Balanced defensive hyper-junction missile |
+| **Federation (`USFN`)** | *Aegis-XII Heavy* | 2 | `8.0 lm` | `230 s` | `36k G` | `0.75` | `48` | `0.50` | Heavy capital standoff warheads |
+| **Talos (`TDF`)** | *Frontier-III* | 1 | `4.8 lm` | `150 s` | `28k G` | `0.50` | `32` | `0.25` | Older export ordnance; forces closer brawls |
+| **Ashari (`Privateers`)** | *Viper-X* | 1 | `5.5 lm` | `160 s` | `39k G` | `0.65` | `36` | `0.30` | High-G sprint ambush missiles with short fuel burn |
+
+*(Dedicated Counter-Missile variants — e.g. Republic **Mk-9 Sparrow** vs. Vaelor **Talon Cluster** — mirror each faction's acceleration and ECCM profile.)*
+
+#### Ship Propulsion, Layered Survivability & Magazine Specs (`ShipData.gd`)
+Each hull class defines **forward acceleration (`max_acceleration_g`)**, **180° flip-and-burn time (`turnover_time_s`)**, **sidewall roll time (`roll_time_s`)**, **sidewall HP & regen**, **hull armor mitigation (`armor_rating`, `0.0–0.65`)**, **internal hull HP**, **broadside tubes & missile magazine capacity**, **external pod racks**, **counter-missile launchers/magazines**, and **close-range energy DPS**.
+
+| **Ship Class** | **Faction** | **Accel** | **Flip** | **Sidewall** | **Armor** | **Hull** | **Tubes** | **Magazine** | **CM Mag** | **Energy DPS** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| ***RANS Spectre* (`FF-19`)** | `RANS` | `560 G` | `10 s` | `65` | `15%` | `60` | `2` | `12` | `8` | `6 /s` |
+| ***RANS Spitfire / Gallant* (`DD`)** | `RANS` | `490 G` | `13 s` | `85` | `20%` | `80` | `4` | `24` | `16` | `10 /s` |
+| ***RANS Warspite* (`CL-14`)** | `RANS` | `430 G` | `16 s` | `110` | `25%` | `100` | `6` | `36` (+1 Pod) | `12` | `18 /s` |
+| **VHN Raider Destroyer (`DD`)** | `VHN` | `440 G` | `16 s` | `70` | `32%` | `85` | `4` | `20` | `8` | `11 /s` |
+| **VHN Raider Battlecruiser (`BC`)** | `VHN` | `340 G` | `24 s` | `95` | `45%` | `140` | `8` | `48` | `16` | `24 /s` |
+| ***VHN Hammerfall* (`CA/DN-Lite`)** | `VHN` | `260 G` | `30 s` | `130` | `55%` | `200` | `10` | `64` | `24` | `34 /s` |
+| **KSDF Escort Corvette (`CT`)** | `KSDF` | `600 G` | `9 s` | `90` | `18%` | `65` | `3` | `18` | `16` | `12 /s` |
+| **VHN Blockade Runner (`Q-Ship`)** | `VHN` | `290 G` | `28 s` | `80` | `35%` | `110` | `4` | `16` | `8` | `8 /s` |
+
+---
+
+## 8. Campaign Branching & Act I Follow-On Missions
+
+### 8.1 Campaign Branch Logic (Post-Mission 01)
+```mermaid
+flowchart LR
+    M01["Mission 01: Diplomatic Immunity\n(Caledon System)"]
+    M02A["Mission 02A: Operation Starfall\n(Tarsis Reach — Depot Raid)"]
+    M02B["Mission 02B: Ghost Trail\n(New Geneva — Convoy Interdiction)"]
+    M03A["Mission 03: Reinforced Starfall\n(Tarsis Reach — VHN +1 Will)"]
+    M03B["Mission 03: Defense of Vespera\n(Republic Frontier)"]
+
+    M01 -->|"Branch A: intel_captured == true"| M02A
+    M01 -->|"Branch B: intel_captured == false"| M02B
+    M02B -->|"Nav-Core Captured / Partial Intel"| M03A
+    M02B -->|"Convoy Escaped / Hyper Out"| M03B
+    M02A -->|"Aborted Raid"| M03B
+```
+
+* **Branch A — Unmasked (`intel_captured == true`):** You boarded a surrendered cruiser in Mission 01 and extracted Vaelor Hegemony nav-cores. High Command authorizes an immediate retaliatory deep strike → **Mission 02A: *Operation Starfall*** *(Offensive Depot Raid in Tarsis Reach)*.
+* **Branch B — Blind Spot (`intel_captured == false`):** You escaped via *Hyper Out*, or the raiders were destroyed/escaped before boarding. The attackers remain unmasked, and Republic Naval Intelligence must trace their logistics trail through neutral border space → **Mission 02B: *Ghost Trail*** *(Convoy Interdiction & Signals Recon in New Geneva / Eastern Trade Lane)*.
+
+---
+
+### 8.2 Mission 02A: *Operation Starfall* (Intel Branch)
+
+#### 1. Strategic Context & Briefing
+* **Location:** **Tarsis Reach** (`F9V` yellow-white star; `15.2 lm` hyper-limit radius; target zone: *Tarsis IV / Bastion*).
+* **Intelligence Hook:** Nav-cores captured from *VHN Iron Talon* / *Black Spire* in Mission 01 reveal that Vaelor's 3rd Raider Squadron was supplied from a clandestine orbital munitions depot and drydock—**Depot 09 (*Anvil Station*)**—in high orbit above *Tarsis IV*.
+* **Story-Tree Impact (`FactionData.gd`):**
+  * **Primary Victory:** Destroying *Anvil Station* inflicts **`-2` Industrial Capacity** and **`-1` Economic Output** on *The Vaelor Hegemony* for the next 4 missions, starving their raiders of external missile pods.
+  * **Bonus Intel Carryover:** Players who successfully boarded a cruiser in Mission 01 start with **`+10%` EW Track Quality** and pre-mapped orbital patrol lanes around *Tarsis IV*.
+
+#### 2. Force Composition
+* **Friendly Force (Task Group 14.2 — Reinforced):**
+  * *RANS Warspite* (`CL-14`) — Flagship *(now carrying `1×` External Missile Pod rack for a heavy opening Time-on-Target salvo)*.
+  * *RANS Spitfire* (`DD-42`) & *RANS Gallant* (`DD-47`) — Returning escorts.
+  * ***RANS Spectre* (`FF-19`, New Ship Class: Scout Frigate)** — High-output passive/active sensor picket and EW jammer platform; can deploy `2×` Ghost Decoy Drones to spoof Vaelor pickets.
+* **Hostile Force (Vaelor Hegemony Garrison):**
+  * **Orbital Target:** ***Anvil Station*** — Unshielded orbital drydock & munitions stockpile with heavy PD railgun batteries and `2×` stationary counter-missile launchers.
+  * **Inner System Picket:** `2×` Raider Fast-Attack Destroyers patrolling a predictable figure-eight orbit around *Tarsis IV*.
+  * **System Defense Anchor:** ***VHN Hammerfall*** *(Dreadnought-Lite / Heavy Cruiser)* docked at *Anvil Station* with cold reactors (`T+18:00` cold-start spool-up timer once alerted).
+  * **Outer Reinforcements (Timer Pressure):** *VHN Relief Squadron* (`2×` Battlecruisers) scheduled to translate at the Hyper-Limit at `T+32:00`.
+
+#### 3. New Tactical Mechanics Introduced
+1. **Stealth Translation & Emission Discipline (EMCON):**
+   * Task Group 14.2 translates across the `15.2 lm` hyper-limit on **Passive Sensors** only.
+   * Players must coast along a low-thrust ballistic trajectory (or slingshot past *Tarsis IV*'s gravity well) to stay inside the pickets' sensor noise floor until within optimal missile range. Activating **Active Radar** early gives crystal-clear targeting—but immediately triggers *VHN Hammerfall*'s reactor cold-start alarm.
+2. **Time-on-Target (ToT) Pod Salvo:**
+   * Introduces *RANS Warspite*'s external Missile Pods via **TACTICAL**, allowing the player to ripple-fire a staggered salvo so both pod missiles and internal broadside missiles arrive simultaneously to overwhelm *Anvil Station*'s PD grid.
+3. **Ghost Decoy Drones (EW Station):**
+   * *RANS Spectre* can launch a decoy drone on a false vector to draw the Vaelor destroyer picket away from *Tarsis IV*.
+
+#### 4. Timeline & Escalation Beats
+* **`T+00:00` — Silent Translation:** Task Group 14.2 crosses the `15.2 lm` hyper-limit under EMCON. *Anvil Station* and *VHN Hammerfall* appear as distant light-delayed ghost tracks orbiting *Tarsis IV*.
+* **`T+06:00` — Picket Sweep:** The two Vaelor destroyers cross the player's inner approach corridor. The player can slip past using *RANS Spectre*'s Ghost Drone, ambush them quickly before they transmit a warning, or brute-force through.
+* **`T+12:00` — Alarm / Reactor Spool-Up:** Once detected (or once the player opens fire), *Anvil Station* broadcasts an emergency tight-beam to the Hyper-Limit, starting the 20-minute countdown for Vaelor reinforcements while *VHN Hammerfall* begins powering up its gravity wedge and sidewalls.
+* **`T+18:00` — *Hammerfall* Undocks:** If not already crippled in its slipway, *VHN Hammerfall* clears *Anvil Station* and moves to interpose its sidewalls between Task Group 14.2 and the depot.
+* **`T+32:00` — Relief Squadron Translates:** Two fresh Vaelor battlecruisers enter the system at the Hyper-Limit—turning extraction into a tense race to reach the outbound Hyper-Limit before being caught in a crossfire.
+
+#### 5. Mission Outcomes
+* **Decisive Victory:** Destroy *Anvil Station* AND successfully *Hyper Out* with *RANS Warspite* intact.
+* **Tactical Withdrawal:** Destroy *Anvil Station* (or cripple *VHN Hammerfall*) and escape before the Relief Squadron closes, even if an escort is lost.
+* **Aborted Raid:** *Hyper Out* before destroying *Anvil Station* (no Vaelor industrial penalty; campaign branches toward a harder defensive battle in *Vespera*).
+* **Defeat:** *RANS Warspite* is destroyed.
+
+---
+
+### 8.3 Alternate Mission 02B: *Ghost Trail* (No-Intel Branch)
+
+#### 1. Strategic Context & Briefing
+* **Location:** **New Geneva** (`G8V` star; `10.1 lm` hyper-limit radius; contested *Talos Confederacy* border system sitting between *Caledon*, *Alcyone*, and Vaelor-occupied *Oakhaven*).
+* **Intelligence Hook:** With the raiders' home system still unknown, Republic Naval Intelligence tracks anomalous bulk-freighter transponder traffic passing through *New Geneva* toward *Oakhaven*. Task Group 14.2 is dispatched to inspect suspect merchant convoys, capture a live transponder core, and unmask the shadow sponsor.
+* **Story-Tree Impact (`FactionData.gd`):**
+  * **Primary Victory:** Capturing or scanning the rogue freighter's nav-computer unmasks *The Vaelor Hegemony* and reveals the *Tarsis Reach* supply route—re-merging into a harder version of *Operation Starfall* in Mission 03 (where Vaelor has had extra time to reinforce *Anvil Station*, giving them **`+1` Political Will**).
+  * **Diplomatic Risk:** Firing on innocent *Talos* or *Kagura* (`KSDF`) merchant vessels without scanning them first incurs **`-1` Political Will** and strains neutral relations.
+
+#### 2. Force Composition
+* **Friendly Force (Task Group 14.2):**
+  * *RANS Warspite* (`CL-14`) — Flagship.
+  * *RANS Spitfire* (`DD-42`) & *RANS Gallant* (`DD-47`) — Escorts.
+  * ***RANS Spectre* (`FF-19`, Scout Frigate)** — Equipped with high-resolution active/passive directional scanners needed to pierce spoofed civilian transponders.
+* **Neutral & Hostile Contacts (High Holotank Clutter):**
+  * `3×` **Civilian Merchant Convoys:**
+    1. *Convoy Alpha* (*Talos* Bulk Ore Haulers) — Legitimate civilian traffic.
+    2. *Convoy Beta* (*Kagura `KSDF`* High-Tech Component Freighter + `1×` *KSDF* Escort Corvette) — Neutral armed merchantmen traveling under the *Kagura Neutrality Accord*.
+    3. ***Convoy Gamma*** (*"Starlight Merchant"* — Blockade Runner) — A disguised Vaelor Q-ship / munitions transport broadcasting a cloned *Talos* transponder ID.
+  * **Hidden Raider Escort Wing:** `2×` Raider Fast-Attack Destroyers + `1×` Raider Battlecruiser (***VHN Shadow Fang***) lurking cold behind *New Geneva II*'s outer moon, ready to spring an ambush once *Convoy Gamma* is challenged.
+
+#### 3. New Tactical Mechanics Introduced
+1. **Close-Range Transponder Interrogation & Active Ping (EW + FLAG COMMS):**
+   * Civilian convoys crowd the Holotank with overlapping tracks.
+   * Players must maneuver *RANS Spectre* (or *Warspite*) within `4.0 lm` and execute an **Active Sensor Scan + Comms Challenge** (`FLAG COMMS`) to unmask *Convoy Gamma*'s forged transponder without provoking the neutral *Kagura* (`KSDF`) escort.
+2. **Disabling Fire & Boarding Under Pressure:**
+   * Unlike Mission 01's duel, destroying *Convoy Gamma* outright vaporizes its nav-core (resulting in a Partial/Pyrrhic outcome). Players must use **Targeted Energy Fire** (`<= 1.5 lm`) or precision salvos to strip its sidewalls and force a surrender, then launch *RANS Talon-1* (Marine Boarding Shuttle) while *RANS Spitfire* and *Gallant* screen off *VHN Shadow Fang*.
+3. **Neutral Crossfire Rules of Engagement (ROE):**
+   * If stray fire or an unguided salvo hits *Convoy Beta*, the *Kagura* (`KSDF`) corvette turns defensive and threatens diplomatic sanctions—teaching discipline with active radar and target locks.
+
+#### 4. Timeline & Escalation Beats
+* **`T+00:00` — Cluttered Approach:** Task Group 14.2 enters *New Geneva* (`10.1 lm` hyper-limit). Three distinct merchant convoys appear on passive sensors; ROE strictly forbids firing on unverified civilian hulls.
+* **`T+05:00` — Kagura Challenge (`FLAG COMMS`):** *Convoy Beta*'s `KSDF` escort hails *Warspite* on open channels, warning Republic warships to keep a `2.0 lm` exclusion zone around Kagura sovereign cargo.
+* **`T+10:00` — Blockade Runner Unmasked:** Once *Convoy Gamma* is scanned or hailed, it drops its civilian disguise, burns hard toward the *Oakhaven* hyper-limit, and transmits a distress burst.
+* **`T+12:00` — Ambush Sprung:** *VHN Shadow Fang* and two Raider Destroyers ignite drives from behind *New Geneva II*'s moon on an intercept vector to cover *Convoy Gamma*'s escape.
+* **`T+22:00` — Hyper-Limit Deadline:** If *Convoy Gamma* is not disabled/boarded before reaching the *Oakhaven* hyper-limit, it jumps out with the nav-core.
+
+#### 5. Mission Outcomes
+* **Decisive Victory:** Disable and board *Convoy Gamma* to capture the nav-core AND drive off/destroy *VHN Shadow Fang* with zero neutral casualties *(unlocks Operation Starfall for Mission 03 with full intel)*.
+* **Tactical Victory (Partial Intel):** Destroy *Convoy Gamma* and defeat the ambush wing; salvaged wreckage confirms Vaelor origin, though *Tarsis Reach* coordinates take longer to triangulate.
+* **Failed Interdiction:** *Convoy Gamma* escapes to *Oakhaven*, or Task Group 14.2 is forced to *Hyper Out* *(Vaelor launches a surprise offensive into Vespera in Mission 03)*.
+* **Defeat:** *RANS Warspite* is destroyed.
