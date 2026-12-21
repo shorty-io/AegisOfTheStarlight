@@ -1,0 +1,639 @@
+class_name SubspaceBriefingModal
+extends Control
+
+signal command_assumed
+
+const COLOR_BACKDROP: Color = Color(0.015, 0.025, 0.042, 0.92)
+const COLOR_PANEL: Color = Color(0.042, 0.072, 0.112, 0.98)
+const COLOR_EDGE: Color = Color(0.20, 0.42, 0.58, 0.95)
+const COLOR_TEXT: Color = Color(0.90, 0.95, 0.99)
+const COLOR_MUTED: Color = Color(0.56, 0.70, 0.80)
+const COLOR_GHOST: Color = Color(0.32, 0.86, 1.0)
+const COLOR_GOLD: Color = Color(1.0, 0.82, 0.36)
+const COLOR_ALERT: Color = Color(0.96, 0.34, 0.32)
+const COLOR_FRIENDLY: Color = Color(0.32, 0.92, 0.68)
+
+const BRIEFING_SEGMENTS: Array[Dictionary] = [
+	{
+		"clip": "briefing_m01_01",
+		"sub": "\"Captain. Before Task Group 14.2 crosses the Caledon hyper-limit, this transmission is strictly eyes-only — purge it from your bridge buffer the moment we sign off.\""
+	},
+	{
+		"clip": "briefing_m01_02",
+		"sub": "\"Officially, RANS Warspite is conducting a routine trade courtesy call to Caledon Prime.\""
+	},
+	{
+		"clip": "briefing_m01_03",
+		"sub": "\"In reality, you are carrying Special Envoy Elena Rostova to sign a covert Mutual Defense and Sensor-Sharing Accord with the Caledon Parliament.\""
+	},
+	{
+		"clip": "briefing_m01_04",
+		"sub": "\"Intelligence confirms Vaelor expansionists have been probing the Northern Junction. If they learn Rostova is aboard before you make orbit, they will move to stop you — quietly, and without flags.\""
+	},
+	{
+		"clip": "briefing_m01_05",
+		"sub": "\"Keep your sidewalls ready, protect the envoy, and get Warspite into Caledon Prime parking orbit. Vance out.\""
+	}
+]
+
+const VIDEO_BRIEFING_PATH: String = "res://assets/video/briefing_m01.ogv"
+
+const VIDEO_SUBTITLE_CUES: Array[Dictionary] = [
+	{"t": 0.0, "sub": "\"Captain, this is eyes-only. Officially, Warspite is making a courtesy call to Caledon Prime.\""},
+	{"t": 8.5, "sub": "\"In reality, you carry Envoy Elena Rostova to sign a covert defense accord.\""},
+	{"t": 15.0, "sub": "\"Since taking Oakhaven, Vaelor wants the Northern Junction.\""},
+	{"t": 18.2, "sub": "\"This accord shuts them out. Expect unflagged raiders — they dare not provoke Concordia.\""},
+	{"t": 22.8, "sub": "\"Vance out.\""}
+]
+
+var _portrait_rect: TextureRect
+var _video_player: VideoStreamPlayer
+var _has_video_briefing: bool = false
+var _video_start_delay: float = 0.0
+var _tex_closed: Texture2D
+var _tex_mid: Texture2D
+var _tex_open: Texture2D
+var _tex_blink: Texture2D
+var _feed_overlay: SubspaceFeedOverlay
+var _subtitle_label: Label
+var _status_label: Label
+var _replay_button: Button
+var _begin_button: Button
+var _voice_player: AudioStreamPlayer
+var _comm_bus_idx: int = -1
+var _speech_level: float = 0.0
+var _blink_timer: float = 3.2
+var _blink_duration: float = 0.0
+var _viseme_hold: float = 0.0
+var _segment_index: int = -1
+var _segment_pause_timer: float = 0.0
+var _speaking: bool = false
+var _elapsed: float = 0.0
+var _muted: bool = false
+var _clip_cache: Dictionary = {}
+
+
+class SubspaceFeedOverlay extends Control:
+	var elapsed: float = 0.0
+	var speaking: bool = false
+	var speech_level: float = 0.0
+	var transmission_ended: bool = false
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var font: Font = ThemeDB.fallback_font
+		var w: float = size.x
+		var h: float = size.y
+		if w <= 2.0 or h <= 2.0:
+			return
+
+		# Subtle horizontal CRT / subspace scanlines
+		var y: float = 0.0
+		while y < h:
+			draw_line(Vector2(0.0, y), Vector2(w, y), Color(0.0, 0.08, 0.14, 0.18), 1.0)
+			y += 3.0
+
+		# Slow cyan holo-refresh bar
+		var scan_y: float = fmod(elapsed * 52.0, h + 40.0) - 20.0
+		draw_rect(Rect2(0.0, scan_y, w, 14.0), Color(0.28, 0.84, 1.0, 0.06), true)
+
+		# Occasional brief quantum-relay glitch line
+		var glitch_phase: float = fmod(elapsed, 5.3)
+		if glitch_phase > 5.16 and not transmission_ended:
+			var gy: float = fmod(elapsed * 217.0, h * 0.8) + h * 0.1
+			draw_rect(Rect2(0.0, gy, w, 4.0), Color(0.45, 0.92, 1.0, 0.22), true)
+
+		# Dark vignette strips top & bottom for crisp telemetry legibility
+		draw_rect(Rect2(0.0, 0.0, w, 30.0), Color(0.01, 0.02, 0.04, 0.72), true)
+		draw_rect(Rect2(0.0, h - 42.0, w, 42.0), Color(0.01, 0.02, 0.04, 0.78), true)
+
+		# Corner tactical brackets
+		var b_col: Color = Color(0.32, 0.86, 1.0, 0.70)
+		var bl: float = 16.0
+		draw_line(Vector2(6, 6), Vector2(6 + bl, 6), b_col, 1.8)
+		draw_line(Vector2(6, 6), Vector2(6, 6 + bl), b_col, 1.8)
+		draw_line(Vector2(w - 6, 6), Vector2(w - 6 - bl, 6), b_col, 1.8)
+		draw_line(Vector2(w - 6, 6), Vector2(w - 6, 6 + bl), b_col, 1.8)
+		draw_line(Vector2(6, h - 6), Vector2(6 + bl, h - 6), b_col, 1.8)
+		draw_line(Vector2(6, h - 6), Vector2(6, h - 6 - bl), b_col, 1.8)
+		draw_line(Vector2(w - 6, h - 6), Vector2(w - 6 - bl, h - 6), b_col, 1.8)
+		draw_line(Vector2(w - 6, h - 6), Vector2(w - 6, h - 6 - bl), b_col, 1.8)
+
+		# Top-left live relay indicator
+		var blink: bool = fmod(elapsed, 1.1) < 0.65
+		var dot_col: Color = Color(0.45, 0.55, 0.62) if transmission_ended else (Color(0.96, 0.28, 0.26) if blink else Color(0.42, 0.12, 0.12))
+		draw_circle(Vector2(20.0, 15.0), 4.2, dot_col)
+		var relay_txt: String = "SIGNAL TERMINATED  ·  BUFFER PURGED" if transmission_ended else "LIVE QUANTUM RELAY  ·  ALCYONE HIGHGATE"
+		draw_string(font, Vector2(30.0, 19.0), relay_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.76, 0.90, 0.98))
+
+		# Top-right EYES ONLY classification tag
+		draw_string(
+			font,
+			Vector2(w - 192.0, 19.0),
+			"EYES ONLY // STARLIGHT-OMEGA",
+			HORIZONTAL_ALIGNMENT_LEFT,
+			-1,
+			10,
+			Color(0.98, 0.42, 0.38, 0.92)
+		)
+
+		# Bottom-left 18-bar live audio waveform equalizer
+		var bar_x: float = 16.0
+		var bar_base_y: float = h - 10.0
+		for i in range(18):
+			var energy: float = 0.08
+			if speaking and not transmission_ended:
+				var f1: float = absf(sin(elapsed * (10.0 + float(i) * 0.9) + float(i) * 1.3))
+				var f2: float = absf(cos(elapsed * (15.0 - float(i) * 0.4) + float(i) * 0.7))
+				var bell: float = 1.0 - absf((float(i) / 17.0) - 0.5) * 1.05
+				var amp: float = maxf(0.22, speech_level)
+				energy = clampf((0.18 + 0.88 * f1 * f2) * bell * amp * 1.25, 0.08, 1.0)
+			var bh: float = 3.0 + energy * 22.0
+			var wcol: Color = Color(0.32, 0.88, 1.0, 0.85) if speaking else Color(0.32, 0.54, 0.66, 0.45)
+			draw_rect(Rect2(bar_x + float(i) * 6.0, bar_base_y - bh, 4.0, bh), wcol, true)
+
+		# Bottom-right Admiral nameplate
+		draw_string(
+			font,
+			Vector2(w - 282.0, h - 22.0),
+			"FLEET ADMIRAL ALISTAIR VANCE",
+			HORIZONTAL_ALIGNMENT_LEFT,
+			-1,
+			11,
+			Color(1.0, 0.86, 0.48)
+		)
+		draw_string(
+			font,
+			Vector2(w - 282.0, h - 9.0),
+			"CINC REPUBLIC HOME FLEET  (RANS)",
+			HORIZONTAL_ALIGNMENT_LEFT,
+			-1,
+			9,
+			Color(0.68, 0.82, 0.92)
+		)
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_build_ui()
+	_setup_admiral_comm_bus()
+	_voice_player = AudioStreamPlayer.new()
+	_voice_player.bus = "ADMIRAL_COMM" if _comm_bus_idx >= 0 else "Master"
+	_voice_player.volume_db = 0.5
+	_voice_player.finished.connect(_on_segment_finished)
+	add_child(_voice_player)
+	_load_portraits()
+	_load_video_briefing()
+
+
+func _load_video_briefing() -> void:
+	if not is_instance_valid(_video_player):
+		return
+	var abs_path: String = ProjectSettings.globalize_path(VIDEO_BRIEFING_PATH)
+	if not ResourceLoader.exists(VIDEO_BRIEFING_PATH) and not FileAccess.file_exists(abs_path):
+		_has_video_briefing = false
+		return
+	var stream: VideoStreamTheora = VideoStreamTheora.new()
+	stream.file = VIDEO_BRIEFING_PATH
+	_video_player.stream = stream
+	_video_player.bus = "ADMIRAL_COMM" if _comm_bus_idx >= 0 else "Master"
+	_has_video_briefing = true
+
+
+func _setup_admiral_comm_bus() -> void:
+	if DisplayServer.get_name().to_lower().contains("headless"):
+		return
+	_comm_bus_idx = AudioServer.get_bus_index("ADMIRAL_COMM")
+	if _comm_bus_idx >= 0:
+		return
+	_comm_bus_idx = AudioServer.bus_count
+	AudioServer.add_bus(_comm_bus_idx)
+	AudioServer.set_bus_name(_comm_bus_idx, "ADMIRAL_COMM")
+	AudioServer.set_bus_send(_comm_bus_idx, "Master")
+	# Warm deep-baritone subspace comm bus: keeps 85 Hz-260 Hz chest resonance intact!
+	var hp: AudioEffectHighPassFilter = AudioEffectHighPassFilter.new()
+	hp.cutoff_hz = 85.0
+	AudioServer.add_bus_effect(_comm_bus_idx, hp)
+	var lp: AudioEffectLowPassFilter = AudioEffectLowPassFilter.new()
+	lp.cutoff_hz = 4400.0
+	AudioServer.add_bus_effect(_comm_bus_idx, lp)
+	var eq: AudioEffectEQ6 = AudioEffectEQ6.new()
+	eq.set_band_gain_db(0, 3.5)
+	eq.set_band_gain_db(1, 2.5)
+	AudioServer.add_bus_effect(_comm_bus_idx, eq)
+	var comp: AudioEffectCompressor = AudioEffectCompressor.new()
+	comp.threshold = -14.0
+	comp.ratio = 3.0
+	AudioServer.add_bus_effect(_comm_bus_idx, comp)
+
+
+func start_briefing(muted: bool = false) -> void:
+	_muted = muted
+	visible = true
+	move_to_front()
+	_segment_index = -1
+	_segment_pause_timer = 0.45
+	_speaking = false
+	if _feed_overlay != null:
+		_feed_overlay.transmission_ended = false
+		_feed_overlay.speaking = false
+	_status_label.text = "DECRYPTING QUANTUM SUBSPACE CARRIER..."
+	_status_label.add_theme_color_override("font_color", COLOR_GHOST)
+	_subtitle_label.text = "[ESTABLISHING ENCRYPTED LINK WITH HIGHGATE COMMAND, ALCYONE...]"
+	if is_instance_valid(_voice_player):
+		_voice_player.stop()
+	if _has_video_briefing and is_instance_valid(_video_player):
+		_portrait_rect.visible = true
+		_video_player.visible = false
+		_video_player.stop()
+		_video_player.volume_db = -80.0 if _muted else 1.5
+		_speaking = false
+		_segment_pause_timer = 0.0
+		# Brief decryption handshake lets Godot finish frame-0 startup/3D staging so initial A/V playback starts in lockstep!
+		_video_start_delay = 0.95
+		_status_label.text = "DECRYPTING QUANTUM SUBSPACE CARRIER..."
+		_status_label.add_theme_color_override("font_color", COLOR_GHOST)
+		_subtitle_label.text = "[LOCKING ENCRYPTED SUBSPACE VIDEO CARRIER...]"
+
+
+func stop_briefing() -> void:
+	_speaking = false
+	_segment_pause_timer = 0.0
+	_video_start_delay = 0.0
+	if is_instance_valid(_voice_player):
+		_voice_player.stop()
+	if is_instance_valid(_video_player):
+		_video_player.stop()
+	visible = false
+
+
+func _on_video_finished() -> void:
+	_speaking = false
+	if _feed_overlay != null:
+		_feed_overlay.transmission_ended = true
+		_feed_overlay.speaking = false
+	_status_label.text = "TRANSMISSION COMPLETE — BUFFER PURGED. READY TO ASSUME COMMAND."
+	_status_label.add_theme_color_override("font_color", COLOR_FRIENDLY)
+
+
+func _process(delta: float) -> void:
+	if not visible:
+		return
+	_elapsed += delta
+
+	if _video_start_delay > 0.0:
+		_video_start_delay -= minf(delta, 0.05)
+		if _video_start_delay <= 0.0 and _has_video_briefing and is_instance_valid(_video_player):
+			_portrait_rect.visible = false
+			_video_player.visible = true
+			if not DisplayServer.get_name().to_lower().contains("headless"):
+				_video_player.stop()
+				_video_player.play()
+			_speaking = true
+			_status_label.text = "ENCRYPTED FULL-MOTION SUBSPACE RELAY ACTIVE"
+			_status_label.add_theme_color_override("font_color", COLOR_GOLD)
+			_subtitle_label.text = VIDEO_SUBTITLE_CUES[0]["sub"]
+
+	# Sample live audio amplitude from ADMIRAL_COMM bus to drive real-time lip-sync & waveform
+	var video_playing: bool = _has_video_briefing and is_instance_valid(_video_player) and _video_player.is_playing()
+	var target_level: float = 0.0
+	if (video_playing or (_speaking and is_instance_valid(_voice_player) and _voice_player.playing)) and _comm_bus_idx >= 0:
+		var peak_db: float = maxf(
+			AudioServer.get_bus_peak_volume_left_db(_comm_bus_idx, 0),
+			AudioServer.get_bus_peak_volume_right_db(_comm_bus_idx, 0)
+		)
+		target_level = clampf((peak_db + 42.0) / 34.0, 0.0, 1.0)
+	elif _speaking:
+		# Fallback syllable cadence when muted
+		target_level = clampf(0.45 + 0.45 * sin(_elapsed * 14.0) * cos(_elapsed * 7.3), 0.0, 1.0)
+	_speech_level = lerpf(_speech_level, target_level, minf(1.0, delta * 26.0))
+
+	if video_playing:
+		var vt: float = _video_player.stream_position
+		var active_sub: String = VIDEO_SUBTITLE_CUES[0]["sub"]
+		for cue in VIDEO_SUBTITLE_CUES:
+			if vt >= float(cue["t"]):
+				active_sub = cue["sub"]
+		if _subtitle_label.text != active_sub:
+			_subtitle_label.text = active_sub
+
+	# Natural eye-blink cycle (every 3.0-5.0s, 0.14s blink)
+	if _blink_duration > 0.0:
+		_blink_duration = maxf(0.0, _blink_duration - delta)
+	else:
+		_blink_timer -= delta
+		if _blink_timer <= 0.0:
+			_blink_duration = 0.14
+			_blink_timer = 3.1 + fmod(_elapsed * 1.73, 2.2)
+
+	# Select live talking-head frame (closed / mid / open / blink)
+	if is_instance_valid(_portrait_rect):
+		_viseme_hold = maxf(0.0, _viseme_hold - delta)
+		var desired_tex: Texture2D = _tex_closed
+		if _blink_duration > 0.0 and _tex_blink != null and _speech_level < 0.28:
+			desired_tex = _tex_blink
+		elif _speaking:
+			if _speech_level >= 0.56 and _tex_open != null:
+				desired_tex = _tex_open
+				_viseme_hold = 0.06
+			elif (_speech_level >= 0.22 or _viseme_hold > 0.0) and _tex_mid != null:
+				desired_tex = _tex_mid
+		if desired_tex != null and _portrait_rect.texture != desired_tex:
+			_portrait_rect.texture = desired_tex
+
+		# Subtle living-camera micro-drift + slight authoritative head-nod synced to speech
+		var nod: float = _speech_level * 2.2 * sin(_elapsed * 6.5)
+		var dx: float = sin(_elapsed * 0.55) * 4.0
+		var dy: float = cos(_elapsed * 0.85) * 2.5 + nod
+		_portrait_rect.position = Vector2(-12.0 + dx, -8.0 + dy)
+
+	if is_instance_valid(_feed_overlay):
+		_feed_overlay.elapsed = _elapsed
+		_feed_overlay.speaking = _speaking
+		_feed_overlay.speech_level = _speech_level
+		_feed_overlay.queue_redraw()
+	if _segment_pause_timer > 0.0:
+		_segment_pause_timer -= delta
+		if _segment_pause_timer <= 0.0:
+			_play_next_segment()
+
+
+func _play_next_segment() -> void:
+	_segment_index += 1
+	if _segment_index >= BRIEFING_SEGMENTS.size():
+		_speaking = false
+		if _feed_overlay != null:
+			_feed_overlay.transmission_ended = true
+		_status_label.text = "TRANSMISSION COMPLETE — BUFFER PURGED. READY TO ASSUME COMMAND."
+		_status_label.add_theme_color_override("font_color", COLOR_FRIENDLY)
+		return
+
+	var seg: Dictionary = BRIEFING_SEGMENTS[_segment_index]
+	_subtitle_label.text = seg["sub"]
+	_status_label.text = "ENCRYPTED BRIEFING IN PROGRESS  (%d / %d)" % [_segment_index + 1, BRIEFING_SEGMENTS.size()]
+	_status_label.add_theme_color_override("font_color", COLOR_GOLD)
+
+	if _muted or DisplayServer.get_name().to_lower().contains("headless"):
+		_speaking = true
+		_segment_pause_timer = 4.2
+		return
+
+	var stream: AudioStream = _load_voice_clip(seg["clip"])
+	if stream != null:
+		_voice_player.stream = stream
+		_voice_player.play()
+		_speaking = true
+	else:
+		_speaking = true
+		_segment_pause_timer = 4.2
+
+
+func _on_segment_finished() -> void:
+	_speaking = false
+	if visible:
+		_segment_pause_timer = 0.42
+
+
+func _load_voice_clip(clip_id: String) -> AudioStream:
+	if _clip_cache.has(clip_id):
+		return _clip_cache[clip_id]
+	var res_path: String = "res://assets/audio/voices/%s.mp3" % clip_id
+	if ResourceLoader.exists(res_path):
+		var res: Resource = ResourceLoader.load(res_path)
+		if res is AudioStream:
+			_clip_cache[clip_id] = res
+			return res as AudioStream
+	var abs_path: String = ProjectSettings.globalize_path(res_path)
+	if not FileAccess.file_exists(abs_path):
+		return null
+	var raw: PackedByteArray = FileAccess.get_file_as_bytes(abs_path)
+	if raw.is_empty():
+		return null
+	var mp3: AudioStreamMP3 = AudioStreamMP3.new()
+	mp3.data = raw
+	_clip_cache[clip_id] = mp3
+	return mp3
+
+
+func _load_texture_variant(base_name: String) -> Texture2D:
+	for ext in ["jpg", "png", "webp"]:
+		var res_path: String = "res://assets/portraits/%s.%s" % [base_name, ext]
+		if ResourceLoader.exists(res_path):
+			var tex: Resource = ResourceLoader.load(res_path)
+			if tex is Texture2D:
+				return tex as Texture2D
+		var abs_path: String = ProjectSettings.globalize_path(res_path)
+		if FileAccess.file_exists(abs_path):
+			var img: Image = Image.new()
+			if img.load(abs_path) == OK:
+				return ImageTexture.create_from_image(img)
+	return null
+
+
+func _load_portraits() -> void:
+	_tex_closed = _load_texture_variant("admiral_vance")
+	_tex_mid = _load_texture_variant("admiral_vance_mid")
+	_tex_open = _load_texture_variant("admiral_vance_open")
+	_tex_blink = _load_texture_variant("admiral_vance_blink")
+	if is_instance_valid(_portrait_rect) and _tex_closed != null:
+		_portrait_rect.texture = _tex_closed
+
+
+func _make_style(fill: Color, edge: Color, radius: int = 8, pad: int = 12) -> StyleBoxFlat:
+	var sb: StyleBoxFlat = StyleBoxFlat.new()
+	sb.bg_color = fill
+	sb.border_color = edge
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(radius)
+	sb.content_margin_left = pad
+	sb.content_margin_right = pad
+	sb.content_margin_top = pad
+	sb.content_margin_bottom = pad
+	return sb
+
+
+func _make_label(txt: String, font_size: int, col: Color, wrap: bool = false) -> Label:
+	var l: Label = Label.new()
+	l.text = txt
+	l.add_theme_font_size_override("font_size", font_size)
+	l.add_theme_color_override("font_color", col)
+	if wrap:
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return l
+
+
+func _make_button(txt: String, accent: Color) -> Button:
+	var b: Button = Button.new()
+	b.text = txt
+	b.add_theme_font_size_override("font_size", 12)
+	b.add_theme_color_override("font_color", COLOR_TEXT)
+	b.add_theme_stylebox_override("normal", _make_style(Color(0.055, 0.095, 0.145), accent, 6, 8))
+	b.add_theme_stylebox_override("hover", _make_style(Color(0.09, 0.15, 0.22), accent.lightened(0.2), 6, 8))
+	b.add_theme_stylebox_override("pressed", _make_style(Color(0.12, 0.20, 0.28), accent, 6, 8))
+	return b
+
+
+func _build_ui() -> void:
+	var backdrop: ColorRect = ColorRect.new()
+	backdrop.color = COLOR_BACKDROP
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(backdrop)
+
+	var center: CenterContainer = CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
+
+	var card: PanelContainer = PanelContainer.new()
+	card.custom_minimum_size = Vector2(980.0, 560.0)
+	card.add_theme_stylebox_override("panel", _make_style(COLOR_PANEL, COLOR_EDGE, 10, 16))
+	center.add_child(card)
+
+	var root_col: VBoxContainer = VBoxContainer.new()
+	root_col.add_theme_constant_override("separation", 12)
+	card.add_child(root_col)
+
+	# Header
+	var hdr: HBoxContainer = HBoxContainer.new()
+	var hdr_left: VBoxContainer = VBoxContainer.new()
+	hdr_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr_left.add_theme_constant_override("separation", 2)
+	hdr_left.add_child(_make_label("REPUBLIC OF ALCYONE NAVY  ·  HOME FLEET COMMAND", 11, COLOR_GHOST))
+	hdr_left.add_child(_make_label("MISSION 01: DIPLOMATIC IMMUNITY  —  EYES-ONLY BRIEFING", 18, COLOR_TEXT))
+	hdr.add_child(hdr_left)
+
+	var class_badge: PanelContainer = PanelContainer.new()
+	class_badge.add_theme_stylebox_override("panel", _make_style(Color(0.22, 0.04, 0.04, 0.9), COLOR_ALERT, 5, 8))
+	class_badge.add_child(_make_label("CLEARANCE: STARLIGHT-OMEGA", 10, COLOR_ALERT))
+	hdr.add_child(class_badge)
+	root_col.add_child(hdr)
+
+	root_col.add_child(HSeparator.new())
+
+	# Split body: Left Video Monitor (60%) + Right Scannable Tactical Card (40%)
+	var body: HBoxContainer = HBoxContainer.new()
+	body.add_theme_constant_override("separation", 16)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root_col.add_child(body)
+
+	# --- LEFT: VIDEO COMM FEED + SUBTITLES ---
+	var left_col: VBoxContainer = VBoxContainer.new()
+	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_col.size_flags_stretch_ratio = 1.45
+	left_col.add_theme_constant_override("separation", 8)
+	body.add_child(left_col)
+
+	var monitor_frame: PanelContainer = PanelContainer.new()
+	monitor_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	monitor_frame.add_theme_stylebox_override("panel", _make_style(Color(0.01, 0.02, 0.035), COLOR_GHOST, 6, 3))
+	left_col.add_child(monitor_frame)
+
+	var clip_box: Control = Control.new()
+	clip_box.clip_contents = true
+	clip_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	clip_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	monitor_frame.add_child(clip_box)
+
+	_portrait_rect = TextureRect.new()
+	_portrait_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_portrait_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_portrait_rect.anchor_left = 0.0
+	_portrait_rect.anchor_top = 0.0
+	_portrait_rect.anchor_right = 1.0
+	_portrait_rect.anchor_bottom = 1.0
+	_portrait_rect.offset_left = -12.0
+	_portrait_rect.offset_top = -8.0
+	_portrait_rect.offset_right = 12.0
+	_portrait_rect.offset_bottom = 8.0
+	clip_box.add_child(_portrait_rect)
+
+	_video_player = VideoStreamPlayer.new()
+	_video_player.expand = true
+	_video_player.buffering_msec = 500
+	_video_player.visible = false
+	_video_player.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_video_player.finished.connect(_on_video_finished)
+	clip_box.add_child(_video_player)
+
+	_feed_overlay = SubspaceFeedOverlay.new()
+	_feed_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	clip_box.add_child(_feed_overlay)
+
+	var sub_panel: PanelContainer = PanelContainer.new()
+	sub_panel.custom_minimum_size.y = 66.0
+	sub_panel.add_theme_stylebox_override("panel", _make_style(Color(0.02, 0.036, 0.058), COLOR_EDGE, 6, 10))
+	left_col.add_child(sub_panel)
+	_subtitle_label = _make_label("", 12, COLOR_TEXT, true)
+	sub_panel.add_child(_subtitle_label)
+
+	# --- RIGHT: SCANNABLE TACTICAL DOSSIER ---
+	var right_panel: PanelContainer = PanelContainer.new()
+	right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_panel.size_flags_stretch_ratio = 1.0
+	right_panel.add_theme_stylebox_override("panel", _make_style(Color(0.03, 0.052, 0.082), COLOR_EDGE, 6, 12))
+	body.add_child(right_panel)
+
+	var rcol: VBoxContainer = VBoxContainer.new()
+	rcol.add_theme_constant_override("separation", 10)
+	right_panel.add_child(rcol)
+
+	rcol.add_child(_make_label("TACTICAL SUMMARY  ·  CALEDON SYSTEM", 11, COLOR_GHOST))
+
+	rcol.add_child(_make_label("TASK GROUP 14.2", 10, COLOR_MUTED))
+	rcol.add_child(_make_label(
+		"• RANS Warspite (CL-14) — Flagship\n• RANS Spitfire (DD-42) — Counter-Missile & PD\n• RANS Gallant (DD-47) — Strike & Screen",
+		11,
+		COLOR_TEXT,
+		true
+	))
+
+	rcol.add_child(HSeparator.new())
+	rcol.add_child(_make_label("CLASSIFIED CARGO  (EYES ONLY)", 10, COLOR_ALERT))
+	rcol.add_child(_make_label(
+		"Special Envoy Elena Rostova\nCovert Mutual Defense & Sensor-Sharing Accord with the Caledon Parliament.",
+		11,
+		COLOR_GOLD,
+		true
+	))
+
+	rcol.add_child(HSeparator.new())
+	rcol.add_child(_make_label("PRIMARY OBJECTIVE", 10, COLOR_MUTED))
+	rcol.add_child(_make_label(
+		"Escort Warspite safely into Caledon Prime parking orbit (11.1 lm). Expect unflagged Vaelor interference.",
+		11,
+		COLOR_FRIENDLY,
+		true
+	))
+
+	rcol.add_child(HSeparator.new())
+	rcol.add_child(_make_label("STANDING ORDERS", 10, COLOR_MUTED))
+	rcol.add_child(_make_label(
+		"• Maintain passive watch until threatened\n• Present sidewalls & deploy escorts if fired upon\n• Unmask hostile raiders if an opportunity arises",
+		11,
+		COLOR_MUTED,
+		true
+	))
+
+	# Footer
+	var frow: HBoxContainer = HBoxContainer.new()
+	frow.add_theme_constant_override("separation", 10)
+	root_col.add_child(frow)
+
+	_status_label = _make_label("DECRYPTING...", 11, COLOR_GHOST)
+	_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	frow.add_child(_status_label)
+
+	_replay_button = _make_button("REPLAY COMM", COLOR_GHOST)
+	_replay_button.custom_minimum_size = Vector2(130.0, 38.0)
+	_replay_button.pressed.connect(func() -> void: start_briefing(_muted))
+	frow.add_child(_replay_button)
+
+	_begin_button = _make_button("ASSUME COMMAND", COLOR_FRIENDLY)
+	_begin_button.custom_minimum_size = Vector2(185.0, 38.0)
+	_begin_button.pressed.connect(
+		func() -> void:
+			stop_briefing()
+			command_assumed.emit()
+	)
+	frow.add_child(_begin_button)

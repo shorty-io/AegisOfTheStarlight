@@ -1735,6 +1735,7 @@ var _holotank: HolotankView
 var _map_mode_button: Button
 var _briefing_overlay: Control
 var _debriefing_overlay: Control
+var _victory_comm_overlay: Control
 var _debrief_title_label: Label
 var _debrief_body_label: Label
 var _mission_clock_label: Label
@@ -2332,6 +2333,8 @@ func _refresh_sfx_button() -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if _briefing_overlay.visible or _debriefing_overlay.visible:
 		return
+	if is_instance_valid(_victory_comm_overlay) and _victory_comm_overlay.visible:
+		return
 	if is_instance_valid(_sector_map_overlay) and _sector_map_overlay.visible:
 		return
 	if (
@@ -2343,6 +2346,26 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_toggle_pause()
 		elif event.keycode == KEY_TAB:
 			_toggle_holotank_map_mode()
+		elif event.ctrl_pressed and event.shift_pressed and event.keycode == KEY_1:
+			_dev_trigger_victory(false)
+		elif event.ctrl_pressed and event.shift_pressed and event.keycode == KEY_2:
+			_dev_trigger_victory(true)
+
+
+func _dev_trigger_victory(with_intel: bool) -> void:
+	# Use SURRENDERED / HYPERED_OUT so 3D CinematicActionWindow doesn't Voronoi-shatter 4 ships on the same frame as opening the video modal!
+	_mission_state.cruiser_group_state = (
+		Mission01BridgeState.CruiserGroupState.SURRENDERED
+		if with_intel
+		else Mission01BridgeState.CruiserGroupState.HYPERED_OUT
+	)
+	_mission_state.caledon_orbit_achieved = true
+	_mission_state.intel_captured = with_intel
+	_mission_state.mission_outcome = Mission01BridgeState.MissionOutcome.VICTORY
+	_debrief_shown = true
+	_paused = true
+	_pause_button.text = "RESUME"
+	_show_debriefing()
 
 
 func _open_sector_map() -> void:
@@ -3021,58 +3044,15 @@ func _build_stations(parent: VBoxContainer) -> void:
 		_station_buttons[station] = station_button
 
 
+const SubspaceBriefingScript = preload("res://scripts/subspace_briefing_modal.gd")
+const CaledonVictoryScript = preload("res://scripts/caledon_victory_modal.gd")
+
 func _build_briefing_overlay() -> void:
-	_briefing_overlay = _make_modal_backdrop()
+	var modal = SubspaceBriefingScript.new()
+	_briefing_overlay = modal
 	add_child(_briefing_overlay)
-
-	var center: CenterContainer = CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_briefing_overlay.add_child(center)
-
-	var card: PanelContainer = PanelContainer.new()
-	card.custom_minimum_size = Vector2(680.0, 0.0)
-	card.add_theme_stylebox_override(
-		"panel",
-		_make_style(Color(0.024, 0.05, 0.088, 0.98), COLOR_FRIENDLY, 10, 22)
-	)
-	center.add_child(card)
-
-	var col: VBoxContainer = VBoxContainer.new()
-	col.add_theme_constant_override("separation", 10)
-	card.add_child(col)
-
-	col.add_child(_make_label("TACTICAL BRIEFING  ·  TASK GROUP 14.2", 11, COLOR_MUTED))
-	col.add_child(_make_label("MISSION 01: DIPLOMATIC IMMUNITY", 19, COLOR_FRIENDLY))
-	col.add_child(_make_label("Caledon System  ·  Allied Independent Republic", 11, COLOR_TEXT))
-	col.add_child(HSeparator.new())
-
-	var brief_body: Label = _make_label(
-		"ORDERS — ROUTINE DIPLOMATIC ESCORT:\n"
-		+ "Task Group 14.2 is assigned to escort the Republic diplomatic envoy aboard RANS Warspite (CL, Vanguard-class) "
-		+ "into high orbit above Caledon Prime. High Command considers this courtesy visit tedious but politically essential "
-		+ "to improve trade and security relations with the Caledon system government.\n\n"
-		+ "ASSIGNED FORCE (TASK GROUP 14.2):\n"
-		+ "• RANS Warspite (CL, Vanguard-class) — Flagship & Diplomatic Transport\n"
-		+ "• RANS Spitfire (DD) — Close Escort\n"
-		+ "• RANS Gallant (DD) — Escort & Sensor Picket\n\n"
-		+ "STANDING INSTRUCTIONS:\n"
-		+ "• Maintain Cruise Condition on final approach; local space is assessed as quiet and secure.\n"
-		+ "• Keep passive navigational watch and log any routine traffic or sensor anomalies near the outer gas giant.\n"
-		+ "• Use the Bridge Stations bar below to review station status and issue orders; hover over holotank contacts for details.",
-		11,
-		COLOR_TEXT
-	)
-	brief_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(brief_body)
-
-	col.add_child(HSeparator.new())
-	var btn_row: HBoxContainer = HBoxContainer.new()
-	btn_row.alignment = BoxContainer.ALIGNMENT_END
-	var begin_btn: Button = _make_button("BEGIN MISSION", COLOR_FRIENDLY)
-	begin_btn.custom_minimum_size = Vector2(180.0, 40.0)
-	begin_btn.pressed.connect(_begin_mission)
-	btn_row.add_child(begin_btn)
-	col.add_child(btn_row)
+	modal.command_assumed.connect(_begin_mission)
+	modal.start_briefing(_audio != null and _audio.is_muted())
 
 
 func _build_debriefing_overlay() -> void:
@@ -3121,6 +3101,11 @@ func _build_debriefing_overlay() -> void:
 	btn_row.add_child(replay_btn)
 	col.add_child(btn_row)
 
+	var v_modal = CaledonVictoryScript.new()
+	_victory_comm_overlay = v_modal
+	v_modal.replay_requested.connect(_restart_mission)
+	add_child(_victory_comm_overlay)
+
 
 func _make_modal_backdrop() -> ColorRect:
 	var backdrop: ColorRect = ColorRect.new()
@@ -3131,7 +3116,10 @@ func _make_modal_backdrop() -> ColorRect:
 
 
 func _begin_mission() -> void:
-	_briefing_overlay.visible = false
+	if _briefing_overlay != null and _briefing_overlay.has_method("stop_briefing"):
+		_briefing_overlay.stop_briefing()
+	else:
+		_briefing_overlay.visible = false
 	_paused = false
 	_pause_button.text = "PAUSE"
 	_set_status("MISSION 01 UNDERWAY  ·  Select Bridge Stations below to issue orders.", COLOR_FRIENDLY)
@@ -3202,7 +3190,17 @@ func _show_debriefing() -> void:
 		info["offensive_salvos_used"],
 		info["offensive_salvos_max"]
 	]
-	_debriefing_overlay.visible = true
+	if is_victory and is_instance_valid(_victory_comm_overlay) and _victory_comm_overlay.has_method("start_victory_call"):
+		_debriefing_overlay.visible = false
+		_victory_comm_overlay.start_victory_call(
+			_mission_state.intel_captured,
+			_debrief_body_label.text,
+			_audio != null and _audio.is_muted()
+		)
+	else:
+		if is_instance_valid(_victory_comm_overlay) and _victory_comm_overlay.has_method("stop_call"):
+			_victory_comm_overlay.stop_call()
+		_debriefing_overlay.visible = true
 
 
 func _restart_mission() -> void:
@@ -3213,6 +3211,8 @@ func _restart_mission() -> void:
 		_action_window.set_mission_state(_mission_state)
 	_debrief_shown = false
 	_debriefing_overlay.visible = false
+	if is_instance_valid(_victory_comm_overlay) and _victory_comm_overlay.has_method("stop_call"):
+		_victory_comm_overlay.stop_call()
 	_briefing_overlay.visible = false
 	_debrief_header_button.visible = false
 	_selected_contact = "ghost"

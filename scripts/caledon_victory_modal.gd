@@ -1,0 +1,451 @@
+class_name CaledonVictoryModal
+extends Control
+
+signal inspect_requested
+signal replay_requested
+
+const COLOR_BACKDROP: Color = Color(0.012, 0.025, 0.040, 0.92)
+const COLOR_PANEL: Color = Color(0.036, 0.068, 0.098, 0.98)
+const COLOR_EDGE: Color = Color(0.20, 0.56, 0.48, 0.95)
+const COLOR_TEXT: Color = Color(0.90, 0.96, 0.98)
+const COLOR_MUTED: Color = Color(0.56, 0.72, 0.78)
+const COLOR_CALEDON: Color = Color(0.32, 0.92, 0.68)
+const COLOR_GHOST: Color = Color(0.36, 0.86, 1.0)
+const COLOR_GOLD: Color = Color(1.0, 0.84, 0.38)
+const COLOR_ALERT: Color = Color(0.96, 0.36, 0.34)
+
+const VIDEO_INTEL_PATH: String = "res://assets/video/victory_caledon_intel.ogv"
+const VIDEO_UNID_PATH: String = "res://assets/video/victory_caledon_unid.ogv"
+
+const CUES_INTEL: Array[Dictionary] = [
+	{"t": 0.0, "sub": "[MACALLISTER] \"Welcome to Caledon Prime orbit, Warspite. Please accept our deepest apologies that our pickets failed to detect and pursue those raiders ourselves.\""},
+	{"t": 7.4, "sub": "[HALDANE] \"This criminal attack by the Vaelor Hegemony disgusts us. We will file a formal protest with the USFN — and build a lasting, fruitful partnership with the Republic.\""}
+]
+
+const CUES_UNID: Array[Dictionary] = [
+	{"t": 0.0, "sub": "[MACALLISTER] \"Welcome to Caledon Prime orbit, Warspite. Please accept our deepest apologies that our pickets failed to detect and pursue those raiders ourselves.\""},
+	{"t": 7.4, "sub": "[HALDANE] \"This criminal ambush by unflagged raiders disgusts us all. We will investigate thoroughly — and Caledon is eager to build a lasting, fruitful partnership with the Republic.\""}
+]
+
+var _portrait_rect: TextureRect
+var _video_player: VideoStreamPlayer
+var _stream_intel: VideoStreamTheora
+var _stream_unid: VideoStreamTheora
+var _feed_overlay: CaledonFeedOverlay
+var _subtitle_label: Label
+var _status_label: Label
+var _intel_badge_label: Label
+var _summary_label: Label
+var _comm_bus_idx: int = -1
+var _has_video: bool = false
+var _intel_captured: bool = false
+var _muted: bool = false
+var _elapsed: float = 0.0
+var _speech_level: float = 0.0
+var _speaking: bool = false
+var _video_start_delay: float = 0.0
+
+
+class CaledonFeedOverlay extends Control:
+	var elapsed: float = 0.0
+	var speaking: bool = false
+	var speech_level: float = 0.0
+	var transmission_ended: bool = false
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var font: Font = ThemeDB.fallback_font
+		var w: float = size.x
+		var h: float = size.y
+		if w <= 2.0 or h <= 2.0:
+			return
+
+		var y: float = 0.0
+		while y < h:
+			draw_line(Vector2(0.0, y), Vector2(w, y), Color(0.0, 0.10, 0.12, 0.16), 1.0)
+			y += 3.0
+
+		var scan_y: float = fmod(elapsed * 46.0, h + 40.0) - 20.0
+		draw_rect(Rect2(0.0, scan_y, w, 12.0), Color(0.30, 0.92, 0.72, 0.05), true)
+
+		draw_rect(Rect2(0.0, 0.0, w, 30.0), Color(0.01, 0.025, 0.035, 0.72), true)
+		draw_rect(Rect2(0.0, h - 42.0, w, 42.0), Color(0.01, 0.025, 0.035, 0.78), true)
+
+		var b_col: Color = Color(0.32, 0.92, 0.68, 0.75)
+		var bl: float = 16.0
+		draw_line(Vector2(6, 6), Vector2(6 + bl, 6), b_col, 1.8)
+		draw_line(Vector2(6, 6), Vector2(6, 6 + bl), b_col, 1.8)
+		draw_line(Vector2(w - 6, 6), Vector2(w - 6 - bl, 6), b_col, 1.8)
+		draw_line(Vector2(w - 6, 6), Vector2(w - 6, 6 + bl), b_col, 1.8)
+		draw_line(Vector2(6, h - 6), Vector2(6 + bl, h - 6), b_col, 1.8)
+		draw_line(Vector2(6, h - 6), Vector2(6, h - 6 - bl), b_col, 1.8)
+		draw_line(Vector2(w - 6, h - 6), Vector2(w - 6 - bl, h - 6), b_col, 1.8)
+		draw_line(Vector2(w - 6, h - 6), Vector2(w - 6, h - 6 - bl), b_col, 1.8)
+
+		var blink: bool = fmod(elapsed, 1.1) < 0.65
+		var dot_col: Color = Color(0.45, 0.55, 0.62) if transmission_ended else (Color(0.32, 0.94, 0.68) if blink else Color(0.10, 0.36, 0.26))
+		draw_circle(Vector2(20.0, 15.0), 4.2, dot_col)
+		var relay_txt: String = "TRANSMISSION ENDED  ·  ORBITAL DOCKING CLEARED" if transmission_ended else "ORBITAL RELAY  ·  HIGHWATCH CONTROL (CALEDON PRIME)"
+		draw_string(font, Vector2(30.0, 19.0), relay_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.76, 0.96, 0.90))
+
+		draw_string(
+			font,
+			Vector2(w - 208.0, 19.0),
+			"DIPLOMATIC CHANNEL // CSDF",
+			HORIZONTAL_ALIGNMENT_LEFT,
+			-1,
+			10,
+			Color(1.0, 0.84, 0.42, 0.92)
+		)
+
+		var bar_x: float = 16.0
+		var bar_base_y: float = h - 10.0
+		for i in range(18):
+			var energy: float = 0.08
+			if speaking and not transmission_ended:
+				var f1: float = absf(sin(elapsed * (10.0 + float(i) * 0.9) + float(i) * 1.3))
+				var f2: float = absf(cos(elapsed * (15.0 - float(i) * 0.4) + float(i) * 0.7))
+				var bell: float = 1.0 - absf((float(i) / 17.0) - 0.5) * 1.05
+				var amp: float = maxf(0.22, speech_level)
+				energy = clampf((0.18 + 0.88 * f1 * f2) * bell * amp * 1.25, 0.08, 1.0)
+			var bh: float = 3.0 + energy * 22.0
+			var wcol: Color = Color(0.32, 0.92, 0.68, 0.88) if speaking else Color(0.32, 0.56, 0.52, 0.45)
+			draw_rect(Rect2(bar_x + float(i) * 6.0, bar_base_y - bh, 4.0, bh), wcol, true)
+
+		draw_string(
+			font,
+			Vector2(w - 318.0, h - 22.0),
+			"F. MACALLISTER (HIGHWATCH) & AMB. D. HALDANE",
+			HORIZONTAL_ALIGNMENT_LEFT,
+			-1,
+			10,
+			Color(1.0, 0.86, 0.48)
+		)
+		draw_string(
+			font,
+			Vector2(w - 318.0, h - 9.0),
+			"CALEDON ORBITAL CONTROL & PARLIAMENTARY DELEGATION",
+			HORIZONTAL_ALIGNMENT_LEFT,
+			-1,
+			9,
+			Color(0.68, 0.88, 0.84)
+		)
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	visible = false
+	_comm_bus_idx = AudioServer.get_bus_index("ADMIRAL_COMM")
+	_build_ui()
+	_load_portrait()
+	_preload_videos()
+
+
+func _preload_videos() -> void:
+	if ResourceLoader.exists(VIDEO_INTEL_PATH) or FileAccess.file_exists(ProjectSettings.globalize_path(VIDEO_INTEL_PATH)):
+		_stream_intel = VideoStreamTheora.new()
+		_stream_intel.file = VIDEO_INTEL_PATH
+	if ResourceLoader.exists(VIDEO_UNID_PATH) or FileAccess.file_exists(ProjectSettings.globalize_path(VIDEO_UNID_PATH)):
+		_stream_unid = VideoStreamTheora.new()
+		_stream_unid.file = VIDEO_UNID_PATH
+
+
+func start_victory_call(intel_captured: bool, summary_text: String, muted: bool = false) -> void:
+	_intel_captured = intel_captured
+	_muted = muted
+	_summary_label.text = summary_text
+	if _intel_captured:
+		_intel_badge_label.text = "VAELOR HEGEMONY UNMASKED — USFN PROTEST FILED"
+		_intel_badge_label.add_theme_color_override("font_color", COLOR_GOLD)
+	else:
+		_intel_badge_label.text = "RAIDERS UNIDENTIFIED — CALEDON INQUIRY OPENED"
+		_intel_badge_label.add_theme_color_override("font_color", COLOR_GHOST)
+
+	var active_stream: VideoStreamTheora = _stream_intel if _intel_captured else _stream_unid
+	_has_video = active_stream != null
+	if _feed_overlay != null:
+		_feed_overlay.transmission_ended = false
+		_feed_overlay.speaking = false
+	visible = true
+	move_to_front()
+
+	if _has_video and is_instance_valid(_video_player):
+		_video_player.stop()
+		_video_player.stream = active_stream
+		_video_player.bus = "Master"
+		_video_player.volume_db = -80.0 if _muted else 1.5
+		_portrait_rect.visible = false
+		_video_player.visible = true
+		_video_start_delay = 0.0
+		_speaking = true
+		_status_label.text = "INCOMING DIPLOMATIC COMM — CALEDON PRIME"
+		_status_label.add_theme_color_override("font_color", COLOR_GOLD)
+		var cues: Array[Dictionary] = CUES_INTEL if _intel_captured else CUES_UNID
+		_subtitle_label.text = cues[0]["sub"]
+		call_deferred("_begin_video_playback")
+	else:
+		_portrait_rect.visible = true
+		_video_player.visible = false
+		_speaking = false
+		var cues: Array[Dictionary] = CUES_INTEL if _intel_captured else CUES_UNID
+		_subtitle_label.text = cues[0]["sub"] + "\n" + cues[1]["sub"]
+		_status_label.text = "ORBITAL WELCOME RECEIVED — CALEDON PRIME PARKING ORBIT"
+
+
+func _begin_video_playback() -> void:
+	if not visible or not _has_video or not is_instance_valid(_video_player):
+		return
+	if not DisplayServer.get_name().to_lower().contains("headless"):
+		_video_player.play()
+		print("[CALEDON_VICTORY] playing=", _video_player.is_playing(), " intel=", _intel_captured)
+
+
+func stop_call() -> void:
+	_speaking = false
+	_video_start_delay = 0.0
+	if is_instance_valid(_video_player):
+		_video_player.stop()
+	visible = false
+
+
+func _on_video_finished() -> void:
+	_speaking = false
+	if _feed_overlay != null:
+		_feed_overlay.transmission_ended = true
+		_feed_overlay.speaking = false
+	_status_label.text = "TRANSMISSION COMPLETE — MISSION 01 ACCOMPLISHED!"
+	_status_label.add_theme_color_override("font_color", COLOR_CALEDON)
+
+
+func _process(delta: float) -> void:
+	if not visible:
+		return
+	_elapsed += delta
+
+	if _video_start_delay > 0.0:
+		_video_start_delay -= minf(delta, 0.05)
+		if _video_start_delay <= 0.0 and _has_video and is_instance_valid(_video_player):
+			_portrait_rect.visible = false
+			_video_player.visible = true
+			if not DisplayServer.get_name().to_lower().contains("headless"):
+				_video_player.stop()
+				_video_player.play()
+			_speaking = true
+			_status_label.text = "INCOMING DIPLOMATIC COMM — CALEDON PRIME"
+			_status_label.add_theme_color_override("font_color", COLOR_GOLD)
+			var cues: Array[Dictionary] = CUES_INTEL if _intel_captured else CUES_UNID
+			_subtitle_label.text = cues[0]["sub"]
+
+	var video_playing: bool = _has_video and is_instance_valid(_video_player) and _video_player.is_playing()
+	var target_level: float = 0.0
+	if video_playing:
+		var peak_db: float = maxf(
+			AudioServer.get_bus_peak_volume_left_db(0, 0),
+			AudioServer.get_bus_peak_volume_right_db(0, 0)
+		)
+		target_level = clampf((peak_db + 42.0) / 34.0, 0.0, 1.0)
+	_speech_level = lerpf(_speech_level, target_level, minf(1.0, delta * 26.0))
+
+	if video_playing:
+		var vt: float = _video_player.stream_position
+		var cues: Array[Dictionary] = CUES_INTEL if _intel_captured else CUES_UNID
+		var active_sub: String = cues[0]["sub"]
+		for cue in cues:
+			if vt >= float(cue["t"]):
+				active_sub = cue["sub"]
+		if _subtitle_label.text != active_sub:
+			_subtitle_label.text = active_sub
+
+	if is_instance_valid(_feed_overlay):
+		_feed_overlay.elapsed = _elapsed
+		_feed_overlay.speaking = _speaking
+		_feed_overlay.speech_level = _speech_level
+		_feed_overlay.queue_redraw()
+
+
+func _load_portrait() -> void:
+	if not is_instance_valid(_portrait_rect):
+		return
+	var res_path: String = "res://assets/portraits/caledon_welcome.jpg"
+	if ResourceLoader.exists(res_path):
+		var tex: Resource = ResourceLoader.load(res_path)
+		if tex is Texture2D:
+			_portrait_rect.texture = tex as Texture2D
+			return
+	var abs_path: String = ProjectSettings.globalize_path(res_path)
+	if FileAccess.file_exists(abs_path):
+		var img: Image = Image.new()
+		if img.load(abs_path) == OK:
+			_portrait_rect.texture = ImageTexture.create_from_image(img)
+
+
+func _make_style(fill: Color, edge: Color, radius: int = 8, pad: int = 12) -> StyleBoxFlat:
+	var sb: StyleBoxFlat = StyleBoxFlat.new()
+	sb.bg_color = fill
+	sb.border_color = edge
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(radius)
+	sb.content_margin_left = pad
+	sb.content_margin_right = pad
+	sb.content_margin_top = pad
+	sb.content_margin_bottom = pad
+	return sb
+
+
+func _make_label(txt: String, font_size: int, col: Color, wrap: bool = false) -> Label:
+	var l: Label = Label.new()
+	l.text = txt
+	l.add_theme_font_size_override("font_size", font_size)
+	l.add_theme_color_override("font_color", col)
+	if wrap:
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return l
+
+
+func _make_button(txt: String, accent: Color) -> Button:
+	var b: Button = Button.new()
+	b.text = txt
+	b.add_theme_font_size_override("font_size", 12)
+	b.add_theme_color_override("font_color", COLOR_TEXT)
+	b.add_theme_stylebox_override("normal", _make_style(Color(0.05, 0.10, 0.12), accent, 6, 8))
+	b.add_theme_stylebox_override("hover", _make_style(Color(0.08, 0.16, 0.18), accent.lightened(0.2), 6, 8))
+	b.add_theme_stylebox_override("pressed", _make_style(Color(0.11, 0.22, 0.24), accent, 6, 8))
+	return b
+
+
+func _build_ui() -> void:
+	var backdrop: ColorRect = ColorRect.new()
+	backdrop.color = COLOR_BACKDROP
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(backdrop)
+
+	var center: CenterContainer = CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
+
+	var card: PanelContainer = PanelContainer.new()
+	card.custom_minimum_size = Vector2(990.0, 565.0)
+	card.add_theme_stylebox_override("panel", _make_style(COLOR_PANEL, COLOR_EDGE, 10, 16))
+	center.add_child(card)
+
+	var root_col: VBoxContainer = VBoxContainer.new()
+	root_col.add_theme_constant_override("separation", 12)
+	card.add_child(root_col)
+
+	var hdr: HBoxContainer = HBoxContainer.new()
+	var hdr_left: VBoxContainer = VBoxContainer.new()
+	hdr_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr_left.add_theme_constant_override("separation", 2)
+	hdr_left.add_child(_make_label("INCOMING DIPLOMATIC COMM  ·  CALEDON PRIME ORBIT", 11, COLOR_CALEDON))
+	hdr_left.add_child(_make_label("MISSION 01 VICTORY — WELCOME TO CALEDON PRIME", 18, COLOR_TEXT))
+	hdr.add_child(hdr_left)
+
+	var badge: PanelContainer = PanelContainer.new()
+	badge.add_theme_stylebox_override("panel", _make_style(Color(0.04, 0.16, 0.12, 0.92), COLOR_CALEDON, 5, 8))
+	_intel_badge_label = _make_label("DIPLOMATIC ACCORD SECURED", 10, COLOR_GOLD)
+	badge.add_child(_intel_badge_label)
+	hdr.add_child(badge)
+	root_col.add_child(hdr)
+
+	root_col.add_child(HSeparator.new())
+
+	var body: HBoxContainer = HBoxContainer.new()
+	body.add_theme_constant_override("separation", 16)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root_col.add_child(body)
+
+	var left_col: VBoxContainer = VBoxContainer.new()
+	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_col.size_flags_stretch_ratio = 1.45
+	left_col.add_theme_constant_override("separation", 8)
+	body.add_child(left_col)
+
+	var monitor_frame: PanelContainer = PanelContainer.new()
+	monitor_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	monitor_frame.add_theme_stylebox_override("panel", _make_style(Color(0.01, 0.025, 0.035), COLOR_CALEDON, 6, 3))
+	left_col.add_child(monitor_frame)
+
+	var clip_box: Control = Control.new()
+	clip_box.clip_contents = true
+	clip_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	clip_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	monitor_frame.add_child(clip_box)
+
+	_portrait_rect = TextureRect.new()
+	_portrait_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_portrait_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_portrait_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	clip_box.add_child(_portrait_rect)
+
+	_video_player = VideoStreamPlayer.new()
+	_video_player.expand = true
+	_video_player.buffering_msec = 500
+	_video_player.visible = false
+	_video_player.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_video_player.finished.connect(_on_video_finished)
+	clip_box.add_child(_video_player)
+
+	_feed_overlay = CaledonFeedOverlay.new()
+	_feed_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	clip_box.add_child(_feed_overlay)
+
+	var sub_panel: PanelContainer = PanelContainer.new()
+	sub_panel.custom_minimum_size.y = 74.0
+	sub_panel.add_theme_stylebox_override("panel", _make_style(Color(0.02, 0.04, 0.055), COLOR_EDGE, 6, 10))
+	left_col.add_child(sub_panel)
+	_subtitle_label = _make_label("", 11, COLOR_TEXT, true)
+	sub_panel.add_child(_subtitle_label)
+
+	var right_panel: PanelContainer = PanelContainer.new()
+	right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_panel.size_flags_stretch_ratio = 1.0
+	right_panel.add_theme_stylebox_override("panel", _make_style(Color(0.025, 0.05, 0.072), COLOR_EDGE, 6, 12))
+	body.add_child(right_panel)
+
+	var rscroll: ScrollContainer = ScrollContainer.new()
+	rscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	rscroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rscroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_panel.add_child(rscroll)
+
+	var rcol: VBoxContainer = VBoxContainer.new()
+	rcol.add_theme_constant_override("separation", 8)
+	rcol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rscroll.add_child(rcol)
+
+	rcol.add_child(_make_label("AFTER-ACTION DEBRIEFING", 11, COLOR_CALEDON))
+	_summary_label = _make_label("", 11, COLOR_TEXT, true)
+	rcol.add_child(_summary_label)
+
+	var frow: HBoxContainer = HBoxContainer.new()
+	frow.add_theme_constant_override("separation", 10)
+	root_col.add_child(frow)
+
+	_status_label = _make_label("CONNECTING...", 11, COLOR_CALEDON)
+	_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	frow.add_child(_status_label)
+
+	var replay_comm_btn: Button = _make_button("REPLAY COMM", COLOR_GHOST)
+	replay_comm_btn.custom_minimum_size = Vector2(130.0, 38.0)
+	replay_comm_btn.pressed.connect(func() -> void: start_victory_call(_intel_captured, _summary_label.text, _muted))
+	frow.add_child(replay_comm_btn)
+
+	var inspect_btn: Button = _make_button("INSPECT HOLOTANK", COLOR_MUTED)
+	inspect_btn.custom_minimum_size = Vector2(155.0, 38.0)
+	inspect_btn.pressed.connect(
+		func() -> void:
+			stop_call()
+			inspect_requested.emit()
+	)
+	frow.add_child(inspect_btn)
+
+	var replay_btn: Button = _make_button("REPLAY MISSION", COLOR_CALEDON)
+	replay_btn.custom_minimum_size = Vector2(155.0, 38.0)
+	replay_btn.pressed.connect(
+		func() -> void:
+			stop_call()
+			replay_requested.emit()
+	)
+	frow.add_child(replay_btn)

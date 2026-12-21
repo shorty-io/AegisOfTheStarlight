@@ -276,6 +276,14 @@ Hyper-limit radii scale directly with primary stellar mass and luminosity—mean
     2. **Port Mirage (Mirage III):** Moon-sized hollowed nickel-iron planetoid (`0.52 AU`) disguised inside a reflective cometary dust cloud; headquarters of the **Ashari Syndicate** black-market shipyards and mercenary auction houses.
   * **Tactical & Visual Notes:** High sensor ghosting, unpredictable stellar radiation bursts, and unflagged privateer squadrons.
 
+### 4.6 Dramatis Personae (Key Personnel Registry)
+| **Name** | **Faction** | **Role / Function** | **Notes & First Appearance** |
+| :--- | :--- | :--- | :--- |
+| **Fleet Admiral Alistair Vance** | Republic of Alcyone (`RANS`) | Commander-in-Chief, Republic Home Fleet *(Highgate Command, Alcyone)* | Issues eyes-only encrypted subspace briefings to Task Group 14.2 (*Mission 01: Diplomatic Immunity*). |
+| **Special Envoy Elena Rostova** | Republic of Alcyone (`RANS`) | Senior Republic Diplomatic Envoy | Travels covertly aboard *RANS Warspite* to negotiate the Caledon Mutual Defense & Sensor-Sharing Accord (*Mission 01*). |
+| **Station Master Fiona MacAllister** | Caledon (`CSDF`) | Station Master, *Highwatch Orbital Control* *(Caledon Prime)* | Commands Caledon Prime's orbital traffic and customs defense grid; welcomes *TG 14.2* into parking orbit (*Mission 01 Victory*). |
+| **Ambassador Duncan Haldane** | Caledon (`CSDF` / Parliament) | Senior Diplomatic Envoy, Caledon Parliament | Condemns the raider assault (filing an official protest with the `USFN` if *The Vaelor Hegemony* is unmasked) and champions a formal Republic–Caledon partnership (*Mission 01 Victory*). |
+
 ---
 
 ## 5. Bridge Crew, Atmosphere & Campaign Progression
