@@ -285,6 +285,151 @@ static func build_republic_destroyer(hull_number: String = "DD-42") -> Dictionar
 	}
 
 
+static func build_republic_frigate(hull_number: String = "FF-19") -> Dictionary:
+	# RANS Spectre (FF-19) — Battle-worn Republic Scout Frigate & EW Picket
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/rans_spectre.glb",
+		5.2,
+		Color(0.88, 0.98, 1.0, 1.0),
+		Color(0.20, 0.85, 1.0, 0.92),
+		Color(0.45, 0.95, 1.0),
+		false,
+		[
+			Vector3(-2.45, -0.02, -0.44),
+			Vector3(-2.45, -0.02, 0.44),
+			Vector3(-2.18, -0.10, -1.06),
+			Vector3(-2.18, -0.10, 1.06)
+		],
+		0.13,
+		hull_number,
+		false,
+		[
+			Vector2(1.05, 0.0),
+			Vector2(-0.15, 0.0)
+		],
+		false,
+		false,
+		0.22
+	)
+	if not glb_result.is_empty():
+		return glb_result
+
+	# Procedural fallback if GLB is unavailable
+	var root: Node3D = Node3D.new()
+	var hull_mat: StandardMaterial3D = _make_metal_mat(Color(0.24, 0.29, 0.36), 0.60, 0.42)
+	var trim_mat: StandardMaterial3D = _make_metal_mat(Color(0.50, 0.56, 0.64), 0.65, 0.36)
+	var dark_mat: StandardMaterial3D = _make_metal_mat(Color(0.11, 0.14, 0.19), 0.55, 0.48)
+	var glow_mat: StandardMaterial3D = _make_emissive_mat(Color(0.28, 0.92, 1.0), 3.0)
+
+	var main_hull: MeshInstance3D = MeshInstance3D.new()
+	main_hull.mesh = _build_faceted_wedge_hull(
+		[
+			{"x": 2.6, "w": 0.10, "h_top": 0.08, "h_bot": 0.06},
+			{"x": 1.1, "w": 0.55, "h_top": 0.26, "h_bot": 0.22},
+			{"x": -0.8, "w": 0.92, "h_top": 0.34, "h_bot": 0.28},
+			{"x": -2.4, "w": 1.18, "h_top": 0.30, "h_bot": 0.24}
+		],
+		hull_mat
+	)
+	root.add_child(main_hull)
+
+	# Twin cyan EW sensor domes
+	for z_sign in [-1.0, 1.0]:
+		var dome: MeshInstance3D = MeshInstance3D.new()
+		var sm: SphereMesh = SphereMesh.new()
+		sm.radius = 0.24
+		sm.height = 0.32
+		sm.material = glow_mat
+		dome.mesh = sm
+		dome.position = Vector3(-0.95, 0.34, z_sign * 0.44)
+		root.add_child(dome)
+
+	var pd_turrets: Array[Node3D] = []
+	pd_turrets.append(_create_pd_railgun_turret(root, Vector3(1.05, 0.30, 0.0), trim_mat, dark_mat, Color(0.45, 0.95, 1.0)))
+	pd_turrets.append(_create_pd_railgun_turret(root, Vector3(-0.15, 0.36, 0.0), trim_mat, dark_mat, Color(0.45, 0.95, 1.0)))
+
+	var plumes: Array[Node3D] = []
+	var exhaust_mat: ShaderMaterial = _make_exhaust_shader_mat(
+		Color(0.88, 0.98, 1.0, 1.0),
+		Color(0.20, 0.85, 1.0, 0.92)
+	)
+	for z_sign in [-1.0, 1.0]:
+		plumes.append(_add_engine_bell_and_plume(root, Vector3(-2.45, 0.0, z_sign * 0.48), 0.22, 2.8, dark_mat, glow_mat, exhaust_mat))
+
+	return {
+		"root": root,
+		"plumes": plumes,
+		"exhaust_mat": exhaust_mat,
+		"pd_turrets": pd_turrets
+	}
+
+
+static func build_anvil_station() -> Dictionary:
+	# Vaelor Hegemony Depot 09 — Anvil Station (Orbital Drydock & Munitions Depot)
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/anvil_station.glb",
+		24.0,
+		Color(1.0, 0.65, 0.35, 1.0),
+		Color(1.0, 0.28, 0.10, 0.90),
+		Color(1.0, 0.42, 0.22),
+		true,
+		[],
+		0.0,
+		"",
+		false,
+		[
+			Vector2(5.8, -3.2),
+			Vector2(5.8, 3.2),
+			Vector2(0.2, -5.2),
+			Vector2(0.2, 5.2),
+			Vector2(-6.2, -3.0),
+			Vector2(-6.2, 3.0)
+		],
+		false,
+		true,
+		0.62
+	)
+	if not glb_result.is_empty():
+		var st_root: Node3D = glb_result["root"] as Node3D
+		var beacon_light: OmniLight3D = OmniLight3D.new()
+		beacon_light.light_color = Color(1.0, 0.38, 0.16)
+		beacon_light.light_energy = 1.8
+		beacon_light.omni_range = 22.0
+		beacon_light.position = Vector3(0.0, 6.0, 0.0)
+		st_root.add_child(beacon_light)
+		return glb_result
+
+	# Procedural fallback if GLB is unavailable
+	var root: Node3D = Node3D.new()
+	var hull_mat: StandardMaterial3D = _make_metal_mat(Color(0.16, 0.15, 0.17), 0.55, 0.48)
+	var crimson_mat: StandardMaterial3D = _make_metal_mat(Color(0.42, 0.13, 0.13), 0.48, 0.44)
+	var dark_mat: StandardMaterial3D = _make_metal_mat(Color(0.08, 0.08, 0.10), 0.50, 0.52)
+	var glow_mat: StandardMaterial3D = _make_emissive_mat(Color(1.0, 0.34, 0.14), 3.0)
+
+	_add_box(root, Vector3(20.0, 2.2, 12.0), Vector3.ZERO, hull_mat)
+	for x_off in [-6.0, 6.0]:
+		for z_off in [-4.5, 4.5]:
+			_add_box(root, Vector3(4.2, 7.5, 4.2), Vector3(x_off, 1.2, z_off), dark_mat)
+	_add_box(root, Vector3(14.0, 0.6, 1.2), Vector3(0.0, 5.4, 0.0), crimson_mat)
+	_add_box(root, Vector3(13.6, 0.2, 0.3), Vector3(0.0, 5.8, 0.0), glow_mat)
+
+	var pd_turrets: Array[Node3D] = []
+	for mount in [
+		Vector3(6.0, 5.1, -4.5),
+		Vector3(6.0, 5.1, 4.5),
+		Vector3(-6.0, 5.1, -4.5),
+		Vector3(-6.0, 5.1, 4.5)
+	]:
+		pd_turrets.append(_create_pd_railgun_turret(root, mount, crimson_mat, dark_mat, Color(1.0, 0.42, 0.22)))
+
+	return {
+		"root": root,
+		"plumes": [],
+		"exhaust_mat": null,
+		"pd_turrets": pd_turrets
+	}
+
+
 static func build_raider_cruiser() -> Dictionary:
 	var glb_result: Dictionary = _try_load_glb_ship(
 		"res://assets/models/raider_cruiser.glb",
@@ -799,7 +944,9 @@ static func _try_load_glb_ship(
 	hull_number: String = "",
 	keep_largest_island: bool = false,
 	custom_pd_xz: Array = [],
-	skip_pd_turrets: bool = false
+	skip_pd_turrets: bool = false,
+	skip_plumes: bool = false,
+	turret_scale_override: float = 0.0
 ) -> Dictionary:
 	var model_3d: Node3D = null
 	var aabb: AABB = AABB()
@@ -864,31 +1011,32 @@ static func _try_load_glb_ship(
 
 	# Volumetric plasma exhaust plumes only (aligned directly to each GLB's sculpted engine bells!)
 	var plumes: Array[Node3D] = []
-	var stern_x: float = -half_l * 0.94
-	var nozzle_offsets: Array = custom_nozzles if not custom_nozzles.is_empty() else (
-		[
-			Vector3(stern_x, half_h * 0.12, -half_w * 0.36),
-			Vector3(stern_x, half_h * 0.12, half_w * 0.36),
-			Vector3(stern_x, -half_h * 0.10, -half_w * 0.18),
-			Vector3(stern_x, -half_h * 0.10, half_w * 0.18)
-		]
-		if is_cruiser
-		else [
-			Vector3(stern_x, 0.0, -half_w * 0.28),
-			Vector3(stern_x, 0.0, half_w * 0.28)
-		]
-	)
-	var p_rad: float = plume_radius if plume_radius > 0.0 else target_length * (0.028 if is_cruiser else 0.032)
-	for n_pos in nozzle_offsets:
-		plumes.append(
-			_add_plume_only(
-				root,
-				n_pos,
-				p_rad,
-				target_length * 0.34,
-				exhaust_mat
-			)
+	if not skip_plumes:
+		var stern_x: float = -half_l * 0.94
+		var nozzle_offsets: Array = custom_nozzles if not custom_nozzles.is_empty() else (
+			[
+				Vector3(stern_x, half_h * 0.12, -half_w * 0.36),
+				Vector3(stern_x, half_h * 0.12, half_w * 0.36),
+				Vector3(stern_x, -half_h * 0.10, -half_w * 0.18),
+				Vector3(stern_x, -half_h * 0.10, half_w * 0.18)
+			]
+			if is_cruiser
+			else [
+				Vector3(stern_x, 0.0, -half_w * 0.28),
+				Vector3(stern_x, 0.0, half_w * 0.28)
+			]
 		)
+		var p_rad: float = plume_radius if plume_radius > 0.0 else target_length * (0.028 if is_cruiser else 0.032)
+		for n_pos in nozzle_offsets:
+			plumes.append(
+				_add_plume_only(
+					root,
+					n_pos,
+					p_rad,
+					target_length * 0.34,
+					exhaust_mat
+				)
+			)
 
 	# Flush-seated Meshy PBR articulated PD railgun turrets snapped directly to the GLB dorsal hull surface!
 	var pd_turrets: Array[Node3D] = []
@@ -910,7 +1058,7 @@ static func _try_load_glb_ship(
 				Vector2(-half_l * 0.18, half_w * 0.32)
 			]
 		)
-		var turret_scale: float = (0.54 if is_raider else 0.52) if is_cruiser else 0.28
+		var turret_scale: float = turret_scale_override if turret_scale_override > 0.0 else ((0.54 if is_raider else 0.52) if is_cruiser else 0.28)
 		var sample_rad: float = 0.26 if is_cruiser else 0.16
 		for xz in xz_mounts:
 			var top_y: float = _sample_hull_top_y(hull_verts, xz.x, xz.y, half_h * 0.35, sample_rad)
