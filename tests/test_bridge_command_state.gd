@@ -227,6 +227,7 @@ func _initialize() -> void:
 	_run_astrogator_intercept_tests()
 	_run_hyper_out_tests()
 	_run_mission_objectives_and_cruiser_combat_tests()
+	_run_engineering_tests()
 
 	if failures == 0:
 		print("Bridge command state tests passed.")
@@ -1188,6 +1189,35 @@ func _run_mission_objectives_and_cruiser_combat_tests() -> void:
 			break
 	_check(saw_taunt, "Hailing active raiders can produce a taunting reply without revealing origin")
 	_check(saw_silence, "Hailing active raiders can receive complete radio silence (no answer)")
+
+
+func _run_engineering_tests() -> void:
+	var eng = BridgeState.new(20261213)
+	_check(
+		not eng.can_order_sidewall_boost(),
+		"Sidewall Capacitor Boost requires Battle Stations and a damaged sidewall"
+	)
+	_check(
+		not eng.can_toggle_reactor_overdrive(),
+		"Reactor Overdrive requires Battle Stations"
+	)
+	eng.toggle_alert_state()
+	eng.warspite_port_sidewall_hp = 50.0
+	eng.presented_aspect = BridgeState.PresentedAspect.PORT
+	_check(eng.order_sidewall_boost(), "Sidewall Capacitor Boost activates on damaged sidewall under Battle Stations")
+	_check(eng.warspite_reactor_heat >= 25.0, "Sidewall boost adds reactor heat")
+	eng.advance_frame(30.0, 1.0)
+	_check(eng.warspite_port_sidewall_hp >= 85.0, "Sidewall boost recharges presented sidewall over 30s")
+	_check(not eng.can_order_sidewall_boost(), "Sidewall boost enforces 90s capacitor cooldown")
+
+	eng.warspite_hull_hp = 60.0
+	_check(eng.toggle_damage_control(), "Damage Control Teams deploy when hull < 85%")
+	eng.advance_frame(80.0, 1.0)
+	_check(eng.warspite_hull_hp >= 84.9 and not eng.damage_control_active, "Damage Control patches hull up to 85% and stands down")
+
+	_check(eng.toggle_reactor_overdrive(), "Reactor Overdrive engages under Battle Stations")
+	eng.advance_frame(260.0, 1.0)
+	_check(eng.reactor_overheated_tripped and not eng.reactor_overdrive_active, "Reactor Overdrive trips thermal interlock at 95% heat")
 
 
 func _check_equal(actual: Variant, expected: Variant, description: String) -> void:

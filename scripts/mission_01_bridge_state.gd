@@ -3,6 +3,7 @@ extends RefCounted
 const SimulationManager = preload("res://scripts/simulation_manager.gd")
 const TacticalMath = preload("res://scripts/tactical_math.gd")
 const MissionDataScript = preload("res://scripts/resources/mission_data.gd")
+const StarSystemDataScript = preload("res://scripts/resources/star_system_data.gd")
 
 const LIGHT_SPEED_MPS: float = 299792458.0
 const LIGHT_MINUTE_M: float = LIGHT_SPEED_MPS * 60.0
@@ -213,6 +214,7 @@ enum EnemyAIState {
 }
 
 var mission_data
+var star_system_data = StarSystemDataScript.create_caledon_system()
 var alert_state: int = AlertState.CRUISE
 var screen_order_state: int = ScreenOrderState.NOT_ISSUED
 var enemy_missile_state: int = EnemyMissileState.NOT_LAUNCHED
@@ -229,6 +231,12 @@ var _cruiser_surrender_range_lm: float = 3.5
 var _cruiser_retreats_when_winchester: bool = true
 var energy_weapons_firing: bool = false
 var enemy_energy_weapons_firing: bool = false
+var warspite_reactor_heat: float = 0.0
+var reactor_overdrive_active: bool = false
+var reactor_overheated_tripped: bool = false
+var damage_control_active: bool = false
+var sidewall_boost_remaining_seconds: float = 0.0
+var sidewall_boost_cooldown_seconds: float = 0.0
 var caledon_orbit_achieved: bool = false
 var boarding_state: int = BoardingState.NOT_AVAILABLE
 var _boarding_start_time: float = -1.0
@@ -571,6 +579,19 @@ func get_tactical_picture() -> Dictionary:
 	for ecm in _enemy_counter_missiles:
 		if ecm["state"] == CounterMissileState.IN_FLIGHT:
 			var ecm_ent: Dictionary = _simulation.get_entity_state(ecm["id"])
+			var dyn_origin_lm: Vector2 = _relative_light_minutes(
+				ecm.get("launch_pos_m", ecm_ent["position"]),
+				flagship["position"]
+			)
+			var dyn_target_lm: Vector2 = _relative_light_minutes(
+				ecm.get("meet_pos_m", ecm_ent["position"]),
+				flagship["position"]
+			)
+			for wmsl_ref in _warspite_missiles:
+				if wmsl_ref["id"] == ecm["target_id"] and wmsl_ref["state"] == OffensiveMissileState.IN_FLIGHT:
+					var t_ent: Dictionary = _simulation.get_entity_state(wmsl_ref["id"])
+					dyn_target_lm = _relative_light_minutes(t_ent["position"], flagship["position"])
+					break
 			missile_tracks.append({
 				"id": ecm["id"],
 				"kind": "ENEMY_CM",
@@ -578,8 +599,8 @@ func get_tactical_picture() -> Dictionary:
 					ecm_ent["position"],
 					flagship["position"]
 				),
-				"origin_lm": ecm["origin_lm"],
-				"target_lm": ecm["intercept_position_lm"],
+				"origin_lm": dyn_origin_lm,
+				"target_lm": dyn_target_lm,
 				"eta_seconds": maxf(0.0, ecm["intercept_time"] - _simulation.sim_time_seconds),
 				"hit_probability": ecm["hit_probability"]
 			})
@@ -618,9 +639,32 @@ func get_tactical_picture() -> Dictionary:
 			to_cruisers[0] * rel_vel[0] + to_cruisers[1] * rel_vel[1]
 		) / (to_cruisers_len * LIGHT_SPEED_MPS)
 
+	var star_rel_lm: Vector2 = star_system_data.star_world_origin_lm - flagship_pos_lm
+	var system_bodies: Array[Dictionary] = []
+	for b in star_system_data.bodies:
+		var world_b: Vector2 = star_system_data.get_body_world_lm(b)
+		var entry: Dictionary = b.duplicate(true)
+		entry["position_lm"] = world_b - flagship_pos_lm
+		system_bodies.append(entry)
+	var star_system_pic: Dictionary = {
+		"system_name": star_system_data.system_name,
+		"faction_tag": star_system_data.faction_tag,
+		"star_name": star_system_data.star_name,
+		"spectral_class": star_system_data.spectral_class,
+		"star_mass_solar": star_system_data.star_mass_solar,
+		"star_color": star_system_data.star_color,
+		"star_position_lm": star_rel_lm,
+		"hyper_limit_lm": star_system_data.hyper_limit_lm,
+		"hyper_limit_au": star_system_data.hyper_limit_au,
+		"flagship_star_dist_lm": (flagship_pos_lm - star_system_data.star_world_origin_lm).length(),
+		"bodies": system_bodies,
+		"hyper_junctions": star_system_data.hyper_junctions
+	}
+
 	var picture: Dictionary = {
 		"friendly_positions": friendly_positions,
 		"tracks": tracks,
+		"star_system": star_system_pic,
 		"planet_position_lm": Vector2(10.0, 0.0) - flagship_pos_lm,
 		"flagship_origin_offset_lm": -flagship_pos_lm,
 		"flagship_velocity_c": flagship_vel_c,
@@ -1932,6 +1976,8 @@ func _launch_enemy_counter_missiles() -> void:
 			"id": ecm_id,
 			"target_id": target_msl["id"],
 			"state": CounterMissileState.IN_FLIGHT,
+			"launch_pos_m": launch_pos,
+			"meet_pos_m": meet_pos,
 			"origin_lm": _relative_light_minutes(launch_pos, flagship["position"]),
 			"intercept_position_lm": _relative_light_minutes(meet_pos, flagship["position"]),
 			"intercept_time": _simulation.sim_time_seconds + meet_dt,
@@ -2455,7 +2501,10 @@ func _update_intercept_events() -> void:
 			presented_aspect = PresentedAspect.AFT
 		elif intercept_course == InterceptCourse.ORBIT_CALEDON:
 			presented_aspect = PresentedAspect.FORE
-		_simulation.set_entity_acceleration("warspite", _flagship_intercept_acceleration())
+		var ws_accel: PackedFloat64Array = _flagship_intercept_acceleration()
+		if reactor_overdrive_active:
+			ws_accel = _vector(ws_accel[0] * 1.25, ws_accel[1] * 1.25)
+		_simulation.set_entity_acceleration("warspite", ws_accel)
 
 	if (
 		mission_outcome == MissionOutcome.IN_PROGRESS
@@ -2517,12 +2566,19 @@ func _flagship_intercept_acceleration() -> PackedFloat64Array:
 		var dist_p: float = sqrt(dx_p * dx_p + dy_p * dy_p)
 		if dist_p <= CALEDON_ORBIT_RADIUS_LM * LIGHT_MINUTE_M:
 			return _vector(0.0, 0.0)
-		var speed_p: float = _vector_length(flagship["velocity"])
-		if speed_p >= HYPER_BURN_MAX_SPEED_MPS:
+		# Velocity-matching steering: kills any leftover enemy-pursuit velocity and curves cleanly onto Caledon Prime!
+		var des_speed_p: float = minf(
+			HYPER_BURN_MAX_SPEED_MPS,
+			maxf(HYPER_BURN_MAX_SPEED_MPS * 0.25, sqrt(2.0 * HYPER_BURN_ACCELERATION_MPS2 * dist_p))
+		)
+		var dvx_p: float = (dx_p / dist_p) * des_speed_p - flagship["velocity"][0]
+		var dvy_p: float = (dy_p / dist_p) * des_speed_p - flagship["velocity"][1]
+		var dv_len: float = sqrt(dvx_p * dvx_p + dvy_p * dvy_p)
+		if dv_len <= 1.0:
 			return _vector(0.0, 0.0)
 		return _vector(
-			dx_p / dist_p * HYPER_BURN_ACCELERATION_MPS2,
-			dy_p / dist_p * HYPER_BURN_ACCELERATION_MPS2
+			dvx_p / dv_len * HYPER_BURN_ACCELERATION_MPS2,
+			dvy_p / dv_len * HYPER_BURN_ACCELERATION_MPS2
 		)
 
 	if intercept_course == InterceptCourse.TURNOVER_BRAKE:
@@ -2880,6 +2936,114 @@ func _update_flagship_heading_and_aspect(dt: float) -> void:
 			presented_aspect = PresentedAspect.PORT if port_facing else PresentedAspect.STARBOARD
 
 
+func get_engineering_summary() -> Dictionary:
+	return {
+		"reactor_heat": warspite_reactor_heat,
+		"overdrive_active": reactor_overdrive_active,
+		"overdrive_overheated": reactor_overheated_tripped,
+		"damage_control_active": damage_control_active,
+		"sidewall_boost_active": sidewall_boost_remaining_seconds > 0.0,
+		"sidewall_boost_remaining": sidewall_boost_remaining_seconds,
+		"sidewall_boost_cooldown": sidewall_boost_cooldown_seconds,
+		"can_sidewall_boost": can_order_sidewall_boost(),
+		"can_damage_control": can_toggle_damage_control(),
+		"can_toggle_overdrive": can_toggle_reactor_overdrive()
+	}
+
+
+func can_order_sidewall_boost() -> bool:
+	if mission_outcome != MissionOutcome.IN_PROGRESS or alert_state != AlertState.BATTLE_STATIONS:
+		return false
+	if sidewall_boost_remaining_seconds > 0.0 or sidewall_boost_cooldown_seconds > 0.0:
+		return false
+	if warspite_reactor_heat > 72.0:
+		return false
+	var max_sw: float = WARSPITE_MAX_SIDEWALL_HP
+	return warspite_port_sidewall_hp < max_sw - 0.5 or warspite_starboard_sidewall_hp < max_sw - 0.5
+
+
+func order_sidewall_boost() -> bool:
+	if not can_order_sidewall_boost():
+		return false
+	sidewall_boost_remaining_seconds = 30.0
+	sidewall_boost_cooldown_seconds = 90.0
+	warspite_reactor_heat = clampf(warspite_reactor_heat + 26.0, 0.0, 100.0)
+	return true
+
+
+func can_toggle_damage_control() -> bool:
+	if mission_outcome != MissionOutcome.IN_PROGRESS:
+		return false
+	if damage_control_active:
+		return true
+	return warspite_hull_hp > 0.0 and warspite_hull_hp < 85.0
+
+
+func toggle_damage_control() -> bool:
+	if not can_toggle_damage_control():
+		return false
+	damage_control_active = not damage_control_active
+	return true
+
+
+func can_toggle_reactor_overdrive() -> bool:
+	if mission_outcome != MissionOutcome.IN_PROGRESS:
+		return false
+	if reactor_overdrive_active:
+		return true
+	if alert_state != AlertState.BATTLE_STATIONS or reactor_overheated_tripped:
+		return false
+	return warspite_reactor_heat < 85.0
+
+
+func toggle_reactor_overdrive() -> bool:
+	if not can_toggle_reactor_overdrive():
+		return false
+	reactor_overdrive_active = not reactor_overdrive_active
+	return true
+
+
+func _update_engineering_systems(dt: float) -> void:
+	if mission_outcome != MissionOutcome.IN_PROGRESS:
+		reactor_overdrive_active = false
+		damage_control_active = false
+		sidewall_boost_remaining_seconds = 0.0
+		return
+
+	if sidewall_boost_cooldown_seconds > 0.0:
+		sidewall_boost_cooldown_seconds = maxf(0.0, sidewall_boost_cooldown_seconds - dt)
+
+	var max_sw: float = WARSPITE_MAX_SIDEWALL_HP
+	if sidewall_boost_remaining_seconds > 0.0:
+		sidewall_boost_remaining_seconds = maxf(0.0, sidewall_boost_remaining_seconds - dt)
+		var recharge: float = 1.25 * dt
+		if presented_aspect == PresentedAspect.PORT and warspite_port_sidewall_hp < max_sw:
+			warspite_port_sidewall_hp = minf(max_sw, warspite_port_sidewall_hp + recharge)
+		elif presented_aspect == PresentedAspect.STARBOARD and warspite_starboard_sidewall_hp < max_sw:
+			warspite_starboard_sidewall_hp = minf(max_sw, warspite_starboard_sidewall_hp + recharge)
+		elif warspite_port_sidewall_hp <= warspite_starboard_sidewall_hp:
+			warspite_port_sidewall_hp = minf(max_sw, warspite_port_sidewall_hp + recharge)
+		else:
+			warspite_starboard_sidewall_hp = minf(max_sw, warspite_starboard_sidewall_hp + recharge)
+
+	if damage_control_active:
+		if warspite_hull_hp <= 0.0 or warspite_hull_hp >= 85.0:
+			damage_control_active = false
+		else:
+			warspite_hull_hp = minf(85.0, warspite_hull_hp + 0.38 * dt)
+			warspite_reactor_heat = clampf(warspite_reactor_heat + 0.06 * dt, 0.0, 100.0)
+
+	if reactor_overdrive_active:
+		warspite_reactor_heat = clampf(warspite_reactor_heat + 0.42 * dt, 0.0, 100.0)
+		if warspite_reactor_heat >= 95.0:
+			reactor_overdrive_active = false
+			reactor_overheated_tripped = true
+	else:
+		warspite_reactor_heat = maxf(0.0, warspite_reactor_heat - 0.14 * dt)
+		if reactor_overheated_tripped and warspite_reactor_heat <= 60.0:
+			reactor_overheated_tripped = false
+
+
 func get_defense_summary() -> Dictionary:
 	return {
 		"presented_aspect": get_presented_aspect_name(),
@@ -3021,7 +3185,10 @@ func _before_simulation_step() -> void:
 	_update_salvo_warning()
 	_update_missile_events()
 	_update_missile_guidance()
-	_simulation.set_entity_acceleration("warspite", _flagship_intercept_acceleration())
+	var ws_accel: PackedFloat64Array = _flagship_intercept_acceleration()
+	if reactor_overdrive_active:
+		ws_accel = _vector(ws_accel[0] * 1.25, ws_accel[1] * 1.25)
+	_simulation.set_entity_acceleration("warspite", ws_accel)
 	if (
 		screen_order_state == ScreenOrderState.TRANSMITTING
 		and _simulation.sim_time_seconds
@@ -3105,7 +3272,26 @@ func _update_missile_guidance() -> void:
 			)
 			_simulation.set_entity_acceleration(warspite_msl["id"], w_accel)
 
+	for ecm in _enemy_counter_missiles:
+		if ecm["state"] != CounterMissileState.IN_FLIGHT:
+			continue
+		var tgt_alive: bool = false
+		for wmsl_ref in _warspite_missiles:
+			if wmsl_ref["id"] == ecm["target_id"] and wmsl_ref["state"] == OffensiveMissileState.IN_FLIGHT:
+				tgt_alive = true
+				break
+		if not tgt_alive:
+			continue
+		var ecm_accel: PackedFloat64Array = _compute_pn_guidance(
+			ecm["id"],
+			ecm["target_id"],
+			mission_data.counter_missile_data.pn_navigation_constant,
+			mission_data.counter_missile_data.max_lateral_acceleration_mps2
+		)
+		_simulation.set_entity_acceleration(ecm["id"], ecm_accel)
+
 	# Close-range automatic energy weapons (lasers/grasers) within 1.5 lm — BOTH sides exchange fire!
+	_update_engineering_systems(mission_data.fixed_step_seconds)
 	_update_flagship_heading_and_aspect(mission_data.fixed_step_seconds)
 	energy_weapons_firing = false
 	enemy_energy_weapons_firing = false
@@ -3116,7 +3302,8 @@ func _update_missile_guidance() -> void:
 		and get_cruiser_live_range_lm() <= ENERGY_WEAPON_RANGE_LM
 	):
 		energy_weapons_firing = true
-		apply_cruiser_damage(ENERGY_WEAPON_DPS * mission_data.fixed_step_seconds)
+		var laser_mult: float = 1.30 if reactor_overdrive_active else 1.0
+		apply_cruiser_damage(ENERGY_WEAPON_DPS * laser_mult * mission_data.fixed_step_seconds)
 		# Surviving hostile battlecruisers return energy broadside fire (scaled by their remaining hull integrity)
 		if not are_cruisers_neutralized() and cruiser_group_hull_hp > 0.0:
 			enemy_energy_weapons_firing = true

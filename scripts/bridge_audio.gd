@@ -7,6 +7,10 @@ const SAMPLE_RATE: int = 22050
 
 var _muted: bool = false
 var _hum_player: AudioStreamPlayer
+var _voice_player: AudioStreamPlayer
+var _voice_queue: Array[String] = []
+var _voice_cache: Dictionary = {}
+var _current_voice_id: String = ""
 var _sfx_players: Array[AudioStreamPlayer] = []
 var _sfx_cursor: int = 0
 
@@ -34,6 +38,13 @@ func _ready() -> void:
 		add_child(p)
 		_sfx_players.append(p)
 
+	_setup_cic_voice_bus()
+	_voice_player = AudioStreamPlayer.new()
+	_voice_player.bus = "CIC_VOX" if AudioServer.get_bus_index("CIC_VOX") >= 0 else "Master"
+	_voice_player.volume_db = -2.5
+	_voice_player.finished.connect(_on_voice_finished)
+	add_child(_voice_player)
+
 	_hum_player = AudioStreamPlayer.new()
 	_hum_player.stream = _wav_hum
 	_hum_player.volume_db = -26.0
@@ -48,11 +59,102 @@ func is_muted() -> bool:
 
 func set_muted(muted: bool) -> void:
 	_muted = muted
+	if _muted:
+		_voice_queue.clear()
+		_current_voice_id = ""
+		if is_instance_valid(_voice_player):
+			_voice_player.stop()
 	if is_instance_valid(_hum_player):
 		if _muted:
 			_hum_player.stop()
 		elif not _hum_player.playing and not DisplayServer.get_name().to_lower().contains("headless"):
 			_hum_player.play()
+
+
+func _setup_cic_voice_bus() -> void:
+	if DisplayServer.get_name().to_lower().contains("headless"):
+		return
+	if AudioServer.get_bus_index("CIC_VOX") >= 0:
+		return
+	var idx: int = AudioServer.bus_count
+	AudioServer.add_bus(idx)
+	AudioServer.set_bus_name(idx, "CIC_VOX")
+	AudioServer.set_bus_send(idx, "Master")
+	# Crisp naval combat intercom radio bandpass (300 Hz - 3500 Hz) + subtle mic grit + punchy compressor
+	var hp: AudioEffectHighPassFilter = AudioEffectHighPassFilter.new()
+	hp.cutoff_hz = 300.0
+	AudioServer.add_bus_effect(idx, hp)
+	var lp: AudioEffectLowPassFilter = AudioEffectLowPassFilter.new()
+	lp.cutoff_hz = 3500.0
+	AudioServer.add_bus_effect(idx, lp)
+	var grit: AudioEffectDistortion = AudioEffectDistortion.new()
+	grit.mode = AudioEffectDistortion.MODE_OVERDRIVE
+	grit.drive = 0.08
+	grit.post_gain = 1.5
+	AudioServer.add_bus_effect(idx, grit)
+	var comp: AudioEffectCompressor = AudioEffectCompressor.new()
+	comp.threshold = -16.0
+	comp.ratio = 3.5
+	AudioServer.add_bus_effect(idx, comp)
+
+
+func play_voice(voice_id: String, urgent: bool = false) -> void:
+	if _muted or voice_id.is_empty():
+		return
+	if DisplayServer.get_name().to_lower().contains("headless"):
+		return
+	if voice_id == _current_voice_id or _voice_queue.has(voice_id):
+		return
+	if urgent:
+		# Keep urgent alerts in strict chronological FIFO order ahead of non-urgent chatter
+		_voice_queue.append(voice_id)
+	else:
+		if _voice_queue.size() >= 3:
+			return
+		_voice_queue.append(voice_id)
+	if is_instance_valid(_voice_player) and not _voice_player.playing:
+		_play_next_voice()
+
+
+func _on_voice_finished() -> void:
+	_current_voice_id = ""
+	if not _voice_queue.is_empty():
+		_play_next_voice()
+
+
+func _play_next_voice() -> void:
+	if _muted or _voice_queue.is_empty() or not is_instance_valid(_voice_player):
+		return
+	var next_id: String = _voice_queue.pop_front()
+	var stream: AudioStream = _load_voice_mp3(next_id)
+	if stream == null:
+		_on_voice_finished()
+		return
+	_current_voice_id = next_id
+	_play_clip(_wav_click, -18.0)
+	_voice_player.stream = stream
+	_voice_player.play()
+
+
+func _load_voice_mp3(voice_id: String) -> AudioStream:
+	if _voice_cache.has(voice_id):
+		return _voice_cache[voice_id]
+	var res_path: String = "res://assets/audio/voices/%s.mp3" % voice_id
+	if ResourceLoader.exists(res_path):
+		var res: Resource = ResourceLoader.load(res_path)
+		if res is AudioStream:
+			_voice_cache[voice_id] = res
+			return res as AudioStream
+	var abs_path: String = ProjectSettings.globalize_path(res_path)
+	if not FileAccess.file_exists(abs_path):
+		return null
+	var raw: PackedByteArray = FileAccess.get_file_as_bytes(abs_path)
+	if raw.is_empty():
+		return null
+	var mp3: AudioStreamMP3 = AudioStreamMP3.new()
+	mp3.data = raw
+	_voice_cache[voice_id] = mp3
+	return mp3
 
 
 func play_klaxon() -> void:

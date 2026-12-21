@@ -35,6 +35,22 @@ class HolotankView extends Control:
 	var _red_alert_blend: float = 0.0
 	var _sweep_phase: float = 0.0
 	var _hit_flash: float = 0.0
+	var _system_map_mode: bool = false
+	var _zoom_factor: float = 1.0
+	signal map_mode_changed(is_system_map: bool)
+
+
+	func set_system_map_mode(enabled: bool) -> void:
+		if _system_map_mode == enabled:
+			return
+		_system_map_mode = enabled
+		_zoom_factor = 1.0
+		map_mode_changed.emit(_system_map_mode)
+		queue_redraw()
+
+
+	func is_system_map_mode() -> bool:
+		return _system_map_mode
 
 
 	func set_bridge_fx_state(red_alert_blend: float, sweep_phase: float, hit_flash: float) -> void:
@@ -81,6 +97,27 @@ class HolotankView extends Control:
 		elif (
 			event is InputEventMouseButton
 			and event.pressed
+			and event.button_index == MOUSE_BUTTON_WHEEL_DOWN
+		):
+			if not _system_map_mode:
+				_zoom_factor = maxf(0.55, _zoom_factor * 0.88)
+				if _zoom_factor <= 0.60:
+					set_system_map_mode(true)
+				else:
+					queue_redraw()
+		elif (
+			event is InputEventMouseButton
+			and event.pressed
+			and event.button_index == MOUSE_BUTTON_WHEEL_UP
+		):
+			if _system_map_mode:
+				set_system_map_mode(false)
+			else:
+				_zoom_factor = minf(1.55, _zoom_factor * 1.14)
+				queue_redraw()
+		elif (
+			event is InputEventMouseButton
+			and event.pressed
 			and event.button_index == MOUSE_BUTTON_LEFT
 		):
 			var hovered: Dictionary = _find_hovered_target(event.position)
@@ -101,17 +138,259 @@ class HolotankView extends Control:
 		var bg_col: Color = Color(0.012, 0.025, 0.047).lerp(Color(0.014, 0.013, 0.017), _red_alert_blend)
 		draw_rect(Rect2(Vector2.ZERO, size), bg_col, true)
 		_hover_targets.clear()
-		_draw_range_rings()
-		_draw_tactical_contacts()
+		if _system_map_mode:
+			_draw_full_system_map()
+		else:
+			_draw_star_system_backdrop()
+			_draw_range_rings()
+			_draw_tactical_contacts()
 		_draw_warspite_mini_status()
 		_draw_cic_vignette()
 		if _hover_active:
 			_draw_hover_tooltip()
 
 
+	func _draw_dashed_circle(center: Vector2, radius: float, color: Color, width: float = 1.2, dash_count: int = 48) -> void:
+		if radius < 3.0 or radius > 4000.0:
+			return
+		var step: float = TAU / float(dash_count)
+		for i in range(dash_count):
+			var a0: float = float(i) * step
+			var a1: float = a0 + step * 0.52
+			draw_arc(center, radius, a0, a1, 4, color, width)
+
+
+	func _draw_star_system_backdrop() -> void:
+		var sys: Dictionary = _picture.get("star_system", {})
+		if sys.is_empty():
+			return
+		var center: Vector2 = Vector2(size.x * 0.30, size.y * 0.54)
+		var lm_scale: float = minf(size.x * 0.052, size.y * 0.13) * _zoom_factor
+		var star_screen: Vector2 = _to_screen(sys["star_position_lm"], center, lm_scale)
+		var star_col: Color = sys.get("star_color", Color(1.0, 0.98, 0.90))
+
+		# Dashed amber 16.4 lm Caledon Hyper-Limit arc (real astronomical boundary!)
+		var hl_r: float = float(sys["hyper_limit_lm"]) * lm_scale
+		_draw_dashed_circle(star_screen, hl_r, Color(COLOR_PREDICTION, 0.34), 1.4, 72)
+
+		# Subtle orbital rings + bodies (Caledon I, Caledon Prime stations)
+		var font: Font = ThemeDB.fallback_font
+		for b in sys.get("bodies", []):
+			var orb_r: float = float(b["orbit_lm"]) * lm_scale
+			if orb_r < 2800.0:
+				draw_arc(star_screen, orb_r, 0.0, TAU, 96, Color(b["color"], 0.16), 1.0)
+			var b_screen: Vector2 = _to_screen(b["position_lm"], center, lm_scale)
+			if b["id"] == "caledon_prime":
+				# Draw the 3 customs & hyper-transit stations orbiting Caledon Prime!
+				var st_list: Array = b.get("stations", [])
+				for si in range(st_list.size()):
+					var sa: float = _sweep_phase * 0.4 + float(si) * (TAU / 3.0) + 0.5
+					var sp: Vector2 = b_screen + Vector2(cos(sa), sin(sa)) * 18.0
+					draw_rect(Rect2(sp - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), Color(COLOR_GHOST, 0.85), true)
+					if _zoom_factor >= 0.95:
+						draw_string(font, sp + Vector2(4.0, 3.0), st_list[si], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color(COLOR_GHOST, 0.65))
+			elif b_screen.x > -30.0 and b_screen.x < size.x + 30.0 and b_screen.y > -30.0 and b_screen.y < size.y + 30.0:
+				var rad: float = float(b["radius_px"])
+				draw_circle(b_screen, rad, Color(b["color"], 0.85))
+				draw_string(font, b_screen + Vector2(rad + 4.0, 3.0), b["short_name"], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, Color(b["color"], 0.80))
+				_hover_targets.append({
+					"position": b_screen,
+					"hit_radius": maxf(12.0, rad + 6.0),
+					"title": b["name"],
+					"accent": b["color"],
+					"lines": [
+						"Orbit: %.2f AU (%.1f lm from %s)" % [float(b["orbit_au"]), float(b["orbit_lm"]), sys["star_name"]],
+						b["notes"]
+					]
+				})
+
+		# Primary Star Caledon (F8V) glow when on-screen or near edge
+		if star_screen.x > -80.0 and star_screen.x < size.x + 80.0 and star_screen.y > -80.0 and star_screen.y < size.y + 80.0:
+			draw_circle(star_screen, 16.0, Color(star_col, 0.14))
+			draw_circle(star_screen, 9.0, Color(star_col, 0.35))
+			draw_circle(star_screen, 5.2, star_col)
+			draw_string(font, star_screen + Vector2(10.0, 4.0), "CALEDON (F8V)", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, Color(star_col, 0.88))
+			_hover_targets.append({
+				"position": star_screen,
+				"hit_radius": 16.0,
+				"title": "%s STAR  (%s)" % [sys["star_name"].to_upper(), sys["spectral_class"]],
+				"accent": star_col,
+				"lines": [
+					"Mass: %.2f M☉  ·  Hyper-Limit: %.1f lm (%.2f AU)" % [float(sys["star_mass_solar"]), float(sys["hyper_limit_lm"]), float(sys["hyper_limit_au"])],
+					"TG 14.2 distance to star: %.1f lm" % float(sys["flagship_star_dist_lm"])
+				]
+			})
+
+
+	func _draw_full_system_map() -> void:
+		# Star-centered true-scale Caledon Astronomical System Atlas (shows 0 -> 55 lm including Goliath & Hyper-Junctions!)
+		var sys: Dictionary = _picture.get("star_system", {})
+		if sys.is_empty():
+			return
+		var font: Font = ThemeDB.fallback_font
+		var star_center: Vector2 = Vector2(size.x * 0.52, size.y * 0.52)
+		var max_r_px: float = minf(size.x * 0.44, size.y * 0.44)
+		var lm_scale: float = max_r_px / 54.0
+		var star_col: Color = sys.get("star_color", Color(1.0, 0.98, 0.90))
+		var star_rel_to_fg: Vector2 = sys["star_position_lm"]
+
+		# Subtle astronomical AU reference grid
+		var grid_col: Color = COLOR_PANEL_EDGE.lerp(Color(0.32, 0.14, 0.15), _red_alert_blend)
+		draw_line(Vector2(0.0, star_center.y), Vector2(size.x, star_center.y), Color(grid_col, 0.18), 1.0)
+		draw_line(Vector2(star_center.x, 0.0), Vector2(star_center.x, size.y), Color(grid_col, 0.18), 1.0)
+
+		# System Atlas header stamp (bottom-left)
+		draw_string(
+			font,
+			Vector2(14.0, size.y - 26.0),
+			"CALEDON SYSTEM ATLAS  ·  F8V (1.18 M☉)  ·  HYPER-LIMIT 16.4 lm (1.97 AU)  ·  SCROLL UP FOR TACTICAL",
+			HORIZONTAL_ALIGNMENT_LEFT,
+			-1.0,
+			10,
+			Color(COLOR_PREDICTION, 0.85)
+		)
+
+		# 1. Hyper-Limit ring (16.4 lm / 1.97 AU)
+		var hl_r: float = float(sys["hyper_limit_lm"]) * lm_scale
+		_draw_dashed_circle(star_center, hl_r, Color(COLOR_PREDICTION, 0.72), 1.6, 56)
+		draw_string(
+			font,
+			star_center + Vector2(-42.0, -hl_r - 5.0),
+			"HYPER-LIMIT 16.4 lm",
+			HORIZONTAL_ALIGNMENT_LEFT,
+			-1.0,
+			9,
+			COLOR_PREDICTION
+		)
+
+		# 2. Planets, orbital rings, stations & Trojan sensor buoys
+		for b in sys.get("bodies", []):
+			var orb_r: float = float(b["orbit_lm"]) * lm_scale
+			var b_col: Color = b["color"]
+			draw_arc(star_center, orb_r, 0.0, TAU, 96, Color(b_col, 0.28), 1.1)
+			var ang: float = float(b["angle_rad"])
+			var b_pos: Vector2 = star_center + Vector2(cos(ang), -sin(ang)) * orb_r
+			var rad: float = float(b["radius_px"])
+			if b.get("has_rings", false):
+				# Tilted silicate-ice ring ellipse around Caledon III (Goliath)
+				var ring_pts: PackedVector2Array = PackedVector2Array()
+				for ri in range(33):
+					var ra: float = float(ri) * TAU / 32.0
+					var rx: float = cos(ra) * (rad * 2.15)
+					var ry: float = sin(ra) * (rad * 0.68)
+					var rot: float = -0.35
+					ring_pts.append(b_pos + Vector2(rx * cos(rot) - ry * sin(rot), rx * sin(rot) + ry * cos(rot)))
+				draw_polyline(ring_pts, Color(0.86, 0.82, 0.74, 0.72), 1.8)
+			draw_circle(b_pos, rad, b_col)
+			draw_string(
+				font,
+				b_pos + Vector2(rad + 6.0, 3.0),
+				"%s (%.2f AU)" % [b["short_name"], float(b["orbit_au"])],
+				HORIZONTAL_ALIGNMENT_LEFT,
+				-1.0,
+				9,
+				b_col
+			)
+			var b_lines: Array = [
+				"Orbit: %.2f AU  (%.1f lm from Caledon)" % [float(b["orbit_au"]), float(b["orbit_lm"])],
+				b["notes"]
+			]
+			if not b.get("stations", []).is_empty():
+				b_lines.append("Orbital Stations: " + ", ".join(b["stations"]))
+			_hover_targets.append({
+				"position": b_pos,
+				"hit_radius": maxf(14.0, rad + 6.0),
+				"title": b["name"],
+				"accent": b_col,
+				"lines": b_lines
+			})
+
+			# L4 / L5 Trojan CSDF covert sensor buoys
+			for tr in b.get("trojans", []):
+				var ta: float = float(tr["angle_rad"])
+				var tp: Vector2 = star_center + Vector2(cos(ta), -sin(ta)) * orb_r
+				var tri: PackedVector2Array = PackedVector2Array([
+					tp + Vector2(0.0, -4.5),
+					tp + Vector2(4.0, 3.5),
+					tp + Vector2(-4.0, 3.5)
+				])
+				draw_colored_polygon(tri, Color(COLOR_GHOST, 0.85))
+				draw_string(font, tp + Vector2(6.0, 3.0), tr["label"], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color(COLOR_GHOST, 0.72))
+				_hover_targets.append({
+					"position": tp,
+					"hit_radius": 12.0,
+					"title": tr["label"],
+					"accent": COLOR_GHOST,
+					"lines": [
+						"Orbit: Goliath Trojan Point (6.1 AU / 50.7 lm)",
+						"Covert CSDF passive gravitic picket array."
+					]
+				})
+
+		# 3. Primary Star Caledon (F8V)
+		draw_circle(star_center, 18.0, Color(star_col, 0.14))
+		draw_circle(star_center, 11.0, Color(star_col, 0.36))
+		draw_circle(star_center, 6.2, star_col)
+		draw_string(font, star_center + Vector2(10.0, 4.0), "CALEDON (F8V)", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, star_col)
+		_hover_targets.append({
+			"position": star_center,
+			"hit_radius": 16.0,
+			"title": "CALEDON  (F8V WHITE-YELLOW STAR)",
+			"accent": star_col,
+			"lines": [
+				"Mass: 1.18 M☉  ·  Hyper-Limit: 16.4 lm (1.97 AU)",
+				"Control: Caledon System Defense Force (CSDF · Neutral)"
+			]
+		})
+
+		# 4. Live Task Group 14.2 & Reported Hostile Contacts inside the real system!
+		var fg_world_from_star: Vector2 = -star_rel_to_fg
+		var fg_screen: Vector2 = star_center + Vector2(fg_world_from_star.x, -fg_world_from_star.y) * lm_scale
+		draw_arc(fg_screen, 7.5 + sin(_sweep_phase * TAU) * 1.5, 0.0, TAU, 24, Color(COLOR_FRIENDLY, 0.75), 1.4)
+		draw_circle(fg_screen, 4.0, COLOR_FRIENDLY)
+		draw_string(font, fg_screen + Vector2(-42.0, -9.0), "TG 14.2", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, COLOR_FRIENDLY)
+
+		var tracks: Dictionary = _picture.get("tracks", {})
+		for cid in ["destroyers", "cruisers"]:
+			var trk: Dictionary = tracks.get(cid, {})
+			if trk.get("available", false):
+				var rel_lm: Vector2 = trk.get("ghost_position_lm", Vector2.ZERO)
+				var from_star: Vector2 = fg_world_from_star + rel_lm
+				var cs: Vector2 = star_center + Vector2(from_star.x, -from_star.y) * lm_scale
+				draw_circle(cs, 3.6, COLOR_ENEMY)
+				draw_string(font, cs + Vector2(6.0, 3.0), "CL ×2" if cid == "cruisers" else "DD ×2", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, COLOR_ENEMY)
+
+		# 5. Outer Hyper-Junction Bearing Vectors (Concordia Station, Solace, New Geneva)
+		var j_rad: float = max_r_px + 14.0
+		for j in sys.get("hyper_junctions", []):
+			var ja: float = float(j["angle_rad"])
+			var dir_s: Vector2 = Vector2(cos(ja), -sin(ja))
+			var p0: Vector2 = star_center + dir_s * (j_rad - 24.0)
+			var p1: Vector2 = star_center + dir_s * j_rad
+			p1.x = clampf(p1.x, 34.0, size.x - 125.0)
+			p1.y = clampf(p1.y, 30.0, size.y - 36.0)
+			var jcol: Color = j["color"]
+			draw_line(p0, p1, Color(jcol, 0.78), 1.8)
+			var d_n: Vector2 = (p1 - p0).normalized()
+			var side_n: Vector2 = Vector2(-d_n.y, d_n.x)
+			draw_colored_polygon(PackedVector2Array([p1, p1 - d_n * 8.0 + side_n * 4.0, p1 - d_n * 8.0 - side_n * 4.0]), jcol)
+			draw_string(font, p1 + Vector2(6.0, -2.0), "→ " + j["destination"], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, jcol)
+			draw_string(font, p1 + Vector2(6.0, 9.0), j["faction"], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color(jcol, 0.70))
+			_hover_targets.append({
+				"position": p1,
+				"hit_radius": 16.0,
+				"title": "HYPER-JUNCTION  →  " + j["destination"],
+				"accent": jcol,
+				"lines": [
+					"Control: " + j["faction"],
+					"Cross outside the 16.4 lm Hyper-Limit to translate along this corridor."
+				]
+			})
+
+
 	func _draw_range_rings() -> void:
 		var center: Vector2 = Vector2(size.x * 0.30, size.y * 0.54)
-		var light_minute_scale: float = minf(size.x * 0.052, size.y * 0.13)
+		var light_minute_scale: float = minf(size.x * 0.052, size.y * 0.13) * _zoom_factor
 		var ring_col: Color = COLOR_PANEL_EDGE.lerp(Color(0.32, 0.14, 0.15), _red_alert_blend)
 		var tick_col: Color = COLOR_MUTED.lerp(Color(0.62, 0.44, 0.44), _red_alert_blend)
 		# Subtle CIC crosshair axes
@@ -210,7 +489,7 @@ class HolotankView extends Control:
 
 	func _draw_tactical_contacts() -> void:
 		var center: Vector2 = Vector2(size.x * 0.30, size.y * 0.54)
-		var light_minute_scale: float = minf(size.x * 0.052, size.y * 0.13)
+		var light_minute_scale: float = minf(size.x * 0.052, size.y * 0.13) * _zoom_factor
 		var tracks: Dictionary = _picture.get("tracks", {})
 		var task_group: Vector2 = center
 		var ghost_track: Dictionary = tracks.get("ghost", {})
@@ -1366,6 +1645,24 @@ var _callout_timer: float = 0.0
 var _prev_contact_count: int = 1
 var _prev_inbound_count: int = 0
 var _prev_enemy_cm_total: int = 0
+var _prev_ecm_in_flight: int = 0
+var _ecm_wave_start_hits: int = 0
+var _ecm_wave_initial_broadside: int = 0
+var _prev_cm_in_flight: int = 0
+var _cm_wave_initial_inbound: int = 0
+var _cm_wave_start_intercepted: int = 0
+var _prev_vox_broadside_total: int = 0
+var _prev_vox_off_total: int = 0
+var _prev_vox_cm_total: int = 0
+var _prev_vox_broadside_hits: int = 0
+var _prev_vox_broadside_misses: int = 0
+var _prev_vox_enemy_impacted: int = 0
+var _prev_vox_enemy_inbound: int = 0
+var _pd_wave_start_pd: int = 0
+var _pd_wave_start_imp: int = 0
+var _prev_vox_hull_hp: float = 100.0
+var _prev_vox_dd_defeated: bool = false
+var _prev_vox_cruiser_state: String = "ACTIVE"
 var _prev_hail_state: String = "IDLE"
 var _prev_can_marines: bool = false
 var _prev_can_orbit: bool = false
@@ -1379,7 +1676,6 @@ var _starboard_sidewall_button: Button
 var _intercept_buttons: Dictionary = {}
 var _throttle_buttons: Dictionary = {}
 var _turnover_button: Button
-var _roll_ship_button: Button
 var _bearing_status_label: Label
 var _caledon_orbit_button: Button
 var _hyper_out_button: Button
@@ -1394,6 +1690,7 @@ var _offensive_salvo_button: Button
 var _warspite_broadside_button: Button
 var _counter_missile_button: Button
 var _holotank: HolotankView
+var _map_mode_button: Button
 var _briefing_overlay: Control
 var _debriefing_overlay: Control
 var _debrief_title_label: Label
@@ -1420,6 +1717,15 @@ var _defense_aspect_label: Label
 var _astrogator_order_label: Label
 var _flag_comms_status_label: Label
 var _engineering_outcome_label: Label
+var _eng_heat_label: Label
+var _eng_heat_bar: ProgressBar
+var _eng_sw_boost_btn: Button
+var _eng_sw_boost_status: Label
+var _eng_dc_btn: Button
+var _eng_dc_status: Label
+var _eng_overdrive_btn: Button
+var _eng_overdrive_status: Label
+var _prev_reactor_tripped: bool = false
 var _order_status: Label
 var _prototype_tag_label: Label
 var _offensive_magazine_label: Label
@@ -1448,6 +1754,25 @@ func _reset_immersion_trackers() -> void:
 	_prev_contact_count = _mission_state.get_available_contact_ids().size()
 	_prev_inbound_count = 0
 	_prev_enemy_cm_total = 0
+	_prev_ecm_in_flight = 0
+	_ecm_wave_start_hits = 0
+	_ecm_wave_initial_broadside = 0
+	_prev_cm_in_flight = 0
+	_cm_wave_initial_inbound = 0
+	_cm_wave_start_intercepted = 0
+	_prev_vox_broadside_total = 0
+	_prev_vox_off_total = 0
+	_prev_vox_cm_total = 0
+	_prev_vox_broadside_hits = 0
+	_prev_vox_broadside_misses = 0
+	_prev_vox_enemy_impacted = 0
+	_prev_vox_enemy_inbound = 0
+	_pd_wave_start_pd = 0
+	_pd_wave_start_imp = 0
+	_prev_vox_hull_hp = _mission_state.warspite_hull_hp
+	_prev_vox_dd_defeated = false
+	_prev_vox_cruiser_state = "ACTIVE"
+	_prev_reactor_tripped = false
 	_prev_hail_state = "IDLE"
 	_prev_can_marines = false
 	_prev_can_orbit = false
@@ -1597,26 +1922,153 @@ func _update_bridge_immersion(delta: float) -> void:
 		var newest_id: String = avail_ids[avail_ids.size() - 1]
 		var newest_def: Dictionary = _mission_state.get_contact_definition(newest_id)
 		_audio.play_klaxon()
+		_audio.play_voice("sensors_cruisers" if newest_id == "cruisers" else "sensors_new_contact", true)
 		_show_officer_callout("SENSORS", "NEW CONTACT DETECTED — %s" % newest_def.get("title", newest_id.to_upper()), COLOR_ALERT)
 	_prev_contact_count = avail_ids.size()
 
 	var inbound_n: int = _mission_state.get_reported_inbound_enemy_missiles().size()
-	if inbound_n > _prev_inbound_count:
+	var new_launch_detected: bool = inbound_n > _prev_inbound_count
+	if new_launch_detected:
 		_audio.play_klaxon()
+		_audio.play_voice("tactical_missile_launch", true)
 		_show_officer_callout("TACTICAL", "MISSILE LAUNCH DETECTED — ×%d INBOUND ON TG 14.2!" % inbound_n, COLOR_ALERT)
 	_prev_inbound_count = inbound_n
 
 	var salvo_now: Dictionary = _mission_state.get_salvo_summary()
+	var cm_flight_now: int = int(salvo_now.get("counter_in_flight", 0))
+	if cm_flight_now > 0 and _prev_cm_in_flight == 0:
+		_cm_wave_initial_inbound = maxi(1, inbound_n)
+		_cm_wave_start_intercepted = int(salvo_now.get("enemy_cm_intercepted", 0))
+	elif cm_flight_now == 0 and _prev_cm_in_flight > 0:
+		var destroyed_now: int = maxi(0, int(salvo_now.get("enemy_cm_intercepted", 0)) - _cm_wave_start_intercepted)
+		var wave_total: int = maxi(destroyed_now, _cm_wave_initial_inbound)
+		var still_in: int = maxi(0, wave_total - destroyed_now)
+		var vox_id: String = _pick_intercept_report_voice(destroyed_now, wave_total, still_in)
+		_audio.play_voice(vox_id, true)
+		if still_in == 0 and destroyed_now > 0:
+			_show_officer_callout("TACTICAL", "INTERCEPT COMPLETE — ALL %d HOSTILE MISSILES DESTROYED!" % destroyed_now, COLOR_FRIENDLY)
+		elif destroyed_now == 0:
+			_show_officer_callout("TACTICAL", "COUNTER-MISSILES MISSED — %d HOSTILE WARHEADS STILL INCOMING!" % wave_total, COLOR_ALERT)
+		else:
+			_show_officer_callout("TACTICAL", "INTERCEPTED %d / %d — %d STILL INCOMING!" % [destroyed_now, wave_total, still_in], COLOR_PREDICTION)
+	_prev_cm_in_flight = cm_flight_now
+
 	var ecm_tot: int = int(salvo_now.get("enemy_cm_total", 0))
 	if ecm_tot > _prev_enemy_cm_total:
 		_audio.play_option_ready()
+		_audio.play_voice("tactical_enemy_cm", true)
 		_show_officer_callout("TACTICAL", "HOSTILE COUNTER-FIRE — HEGEMONY INTERCEPTING OUR SALVO!", COLOR_PREDICTION)
 	_prev_enemy_cm_total = ecm_tot
+
+	var ecm_flight_now: int = int(salvo_now.get("enemy_cm_in_flight", 0))
+	var ecm_wiped_salvo: bool = false
+	if ecm_flight_now > 0 and _prev_ecm_in_flight == 0:
+		_ecm_wave_start_hits = int(salvo_now.get("enemy_cm_hits", 0))
+		_ecm_wave_initial_broadside = maxi(1, int(salvo_now.get("broadside_in_flight", 0)))
+	elif ecm_flight_now == 0 and _prev_ecm_in_flight > 0:
+		var lost_now: int = maxi(0, int(salvo_now.get("enemy_cm_hits", 0)) - _ecm_wave_start_hits)
+		var still_tracking: int = int(salvo_now.get("broadside_in_flight", 0))
+		var total_targeted: int = maxi(lost_now + still_tracking, _ecm_wave_initial_broadside)
+		var ecm_vox: String = _pick_enemy_cm_report_voice(lost_now, still_tracking)
+		_audio.play_voice(ecm_vox, true)
+		if lost_now == 0:
+			_show_officer_callout("TACTICAL", "ENEMY COUNTER-FIRE MISSED — ALL %d WARHEADS STILL TRACKING!" % maxi(1, still_tracking), COLOR_FRIENDLY)
+		elif still_tracking == 0:
+			ecm_wiped_salvo = true
+			_show_officer_callout("TACTICAL", "BROADSIDE INTERCEPTED — ENEMY COUNTER-FIRE DESTROYED ALL %d MISSILES!" % lost_now, COLOR_ALERT)
+		else:
+			_show_officer_callout("TACTICAL", "ENEMY COUNTER-FIRE DOWNED %d / %d — %d WARHEADS STILL TRACKING!" % [lost_now, total_targeted, still_tracking], COLOR_PREDICTION)
+	_prev_ecm_in_flight = ecm_flight_now
+
+	# Friendly Launch Confirmations (Broadside, Strike, Counter-Missiles)
+	var b_tot: int = int(salvo_now.get("broadside_total", 0))
+	if b_tot > _prev_vox_broadside_total:
+		_audio.play_voice("tac_broadside_away")
+		_show_officer_callout("TACTICAL", "BROADSIDE AWAY — WARSPITE BIRDS HOT AND TRACKING!", COLOR_FRIENDLY)
+	_prev_vox_broadside_total = b_tot
+
+	var off_tot: int = int(salvo_now.get("offensive_total", 0))
+	if off_tot > _prev_vox_off_total:
+		_audio.play_voice("tac_strike_away")
+		_show_officer_callout("TACTICAL", "STRIKE SALVO AWAY — GALLANT MISSILES IN THE PIPE!", COLOR_GHOST)
+	_prev_vox_off_total = off_tot
+
+	var cm_tot: int = int(salvo_now.get("counter_total", 0))
+	if cm_tot > _prev_vox_cm_total:
+		_audio.play_voice("tac_cm_away")
+		_show_officer_callout("TACTICAL", "COUNTER-MISSILES AWAY — SPITFIRE ENGAGING INBOUND WAVE!", COLOR_PREDICTION)
+	_prev_vox_cm_total = cm_tot
+
+	# Enemy Battle-Damage Assessments (BDA)
+	var dd_dead: bool = _mission_state.forward_wing_defeated
+	if dd_dead and not _prev_vox_dd_defeated:
+		_audio.play_voice("tac_bda_dd_killed", true)
+		_show_officer_callout("TACTICAL", "DIRECT HITS — FORWARD DESTROYER WING DESTROYED!", COLOR_FRIENDLY)
+	_prev_vox_dd_defeated = dd_dead
+
+	var cl_state_now: String = _mission_state.get_cruiser_group_state_name()
+	if cl_state_now != _prev_vox_cruiser_state:
+		if cl_state_now == "DESTROYED":
+			_audio.play_voice("tac_bda_cl_killed", true)
+			_show_officer_callout("TACTICAL", "REACTOR BREACHES CONFIRMED — HOSTILE BATTLECRUISERS DESTROYED!", COLOR_FRIENDLY)
+		elif cl_state_now in ["DISENGAGING", "HYPERED_OUT"] and _prev_vox_cruiser_state == "ACTIVE":
+			_audio.play_voice("tac_bda_cl_flee", true)
+			_show_officer_callout("SENSORS", "HOSTILE CRUISERS BREAKING OFF — RUNNING FOR HYPER-LIMIT!", COLOR_PREDICTION)
+	_prev_vox_cruiser_state = cl_state_now
+
+	var b_hits: int = int(salvo_now.get("broadside_hits", 0))
+	var b_misses: int = int(salvo_now.get("broadside_misses", 0))
+	if b_hits > _prev_vox_broadside_hits and cl_state_now == "ACTIVE":
+		_audio.play_voice("tac_bda_cl_hit")
+		_show_officer_callout("TACTICAL", "CONFIRMED HITS ON HOSTILE CRUISERS (HULL %.0f%%)!" % _mission_state.cruiser_group_hull_hp, COLOR_FRIENDLY)
+	elif not ecm_wiped_salvo and b_misses > _prev_vox_broadside_misses and b_hits == _prev_vox_broadside_hits and int(salvo_now.get("broadside_in_flight", 0)) == 0 and cl_state_now == "ACTIVE":
+		_audio.play_voice("tac_bda_missed")
+		_show_officer_callout("TACTICAL", "SALVO NEGATED — RAIDER DEFENSES STOPPED OUR WARHEADS!", COLOR_ALERT)
+	_prev_vox_broadside_hits = b_hits
+	_prev_vox_broadside_misses = b_misses
+
+	# Friendly Warspite Damage Reports (Chief Engineer) & Clean Point-Defense Kill Report (Tactical)
+	var imp_now: int = int(salvo_now.get("enemy_impacted", 0))
+	var pd_now: int = int(salvo_now.get("enemy_pd_intercepted", 0))
+	var enemy_in_now: int = int(salvo_now.get("enemy_inbound", 0))
+	if enemy_in_now > 0 and _prev_vox_enemy_inbound == 0:
+		_pd_wave_start_pd = pd_now
+		_pd_wave_start_imp = imp_now
+	var hull_now: float = _mission_state.warspite_hull_hp
+	if hull_now < _prev_vox_hull_hp - 1.0:
+		_audio.play_voice("eng_hit_hull", true)
+		_show_officer_callout("ENGINEERING", "HULL BREACH — DIRECT HIT! HULL INTEGRITY %.0f%%!" % hull_now, COLOR_ALERT)
+	elif imp_now > _prev_vox_enemy_impacted:
+		var aspect_now: String = _mission_state.get_presented_aspect_name()
+		var active_sw: float = (
+			_mission_state.warspite_port_sidewall_hp if aspect_now == "PORT"
+			else _mission_state.warspite_starboard_sidewall_hp
+		)
+		if active_sw <= 25.0:
+			_audio.play_voice("eng_hit_sidewall_down", true)
+			_show_officer_callout("ENGINEERING", "IMPACT! %s SIDEWALL CRITICAL (%.0f%%) — ROLL SHIP!" % [aspect_now, active_sw], COLOR_ALERT)
+		else:
+			_audio.play_voice("eng_hit_sidewall_ok", true)
+			_show_officer_callout("ENGINEERING", "IMPACT! %s SIDEWALL HELD (%.0f%%)!" % [aspect_now, active_sw], COLOR_PREDICTION)
+	elif enemy_in_now == 0 and _prev_vox_enemy_inbound > 0:
+		var pd_kills: int = maxi(0, pd_now - _pd_wave_start_pd)
+		var wave_hits: int = maxi(0, imp_now - _pd_wave_start_imp)
+		if pd_kills > 0 and wave_hits == 0:
+			_audio.play_voice("tac_pd_clear", true)
+			_show_officer_callout(
+				"TACTICAL",
+				"POINT DEFENSE CLEAR — ALL %d INCOMING MISSILES DESTROYED!" % pd_kills,
+				COLOR_FRIENDLY
+			)
+	_prev_vox_enemy_impacted = imp_now
+	_prev_vox_enemy_inbound = enemy_in_now
+	_prev_vox_hull_hp = hull_now
 
 	var hail_info: Dictionary = _mission_state.get_hail_summary()
 	var hail_state: String = hail_info.get("state", "IDLE")
 	if hail_state != _prev_hail_state and hail_state in ["RESPONSE_RECEIVED", "NO_RESPONSE"]:
 		_audio.play_comms_reply()
+		_audio.play_voice("comms_hail_reply" if hail_state == "RESPONSE_RECEIVED" else "comms_no_response")
 		var c_msg: String = (
 			"INCOMING HAIL REPLY RECEIVED — CHECK FLAG COMMS"
 			if hail_state == "RESPONSE_RECEIVED"
@@ -1628,28 +2080,34 @@ func _update_bridge_immersion(delta: float) -> void:
 	var can_marines: bool = _mission_state.can_dispatch_marines()
 	if can_marines and not _prev_can_marines:
 		_audio.play_option_ready()
+		_audio.play_voice("comms_boarding_ready", true)
 		_show_officer_callout("FLAG COMMS", "HOSTILE CRUISER SURRENDERED — MARINE BOARDING READY", COLOR_PREDICTION)
 	_prev_can_marines = can_marines
 
 	var can_orbit: bool = _mission_state.can_order_caledon_orbit()
 	if can_orbit and not _prev_can_orbit:
 		_audio.play_option_ready()
+		_audio.play_voice("astro_orbit_ready")
 		_show_officer_callout("ASTROGATOR", "SPACE CLEAR — CALEDON PRIME ORBITAL PLOT AVAILABLE", COLOR_FRIENDLY)
 	_prev_can_orbit = can_orbit
 
 	var can_cm: bool = _mission_state.can_fire_counter_missile()
-	if can_cm and not _prev_can_cm:
+	if can_cm and not _prev_can_cm and inbound_n > 0:
 		_audio.play_option_ready()
-		_show_officer_callout("TACTICAL", "SPITFIRE COUNTER-MISSILE SOLUTION LOCKED", COLOR_PREDICTION)
-	_prev_can_cm = can_cm
+		_audio.play_voice("tactical_cm_ready")
+		if not new_launch_detected:
+			_show_officer_callout("TACTICAL", "SPITFIRE COUNTER-MISSILE SOLUTION LOCKED", COLOR_PREDICTION)
+	_prev_can_cm = can_cm and inbound_n > 0
 
 	var can_off: bool = _mission_state.can_fire_offensive_salvo()
 	var can_bs: bool = _mission_state.can_fire_warspite_broadside()
 	if (can_off and not _prev_can_off) or (can_bs and not _prev_can_broadside):
 		_audio.play_option_ready()
+		var is_bs_new: bool = (can_bs and not _prev_can_broadside)
+		_audio.play_voice("tactical_broadside_ready" if is_bs_new else "tactical_strike_ready")
 		_show_officer_callout(
 			"TACTICAL",
-			"WARSPITE BROADSIDE SOLUTION READY" if (can_bs and not _prev_can_broadside) else "GALLANT STRIKE SOLUTION READY",
+			"WARSPITE BROADSIDE SOLUTION READY" if is_bs_new else "GALLANT STRIKE SOLUTION READY",
 			COLOR_GHOST
 		)
 	_prev_can_off = can_off
@@ -1663,6 +2121,44 @@ func _update_bridge_immersion(delta: float) -> void:
 	if hp_sum < _prev_warspite_hp_sum - 0.1:
 		_hit_flash = 1.0
 	_prev_warspite_hp_sum = hp_sum
+
+	var eng_tripped: bool = _mission_state.reactor_overheated_tripped
+	if eng_tripped and not _prev_reactor_tripped:
+		_audio.play_option_ready()
+		_audio.play_voice("eng_thermal_trip", true)
+		_show_officer_callout("ENGINEERING", "THERMAL INTERLOCK — REACTOR OVERDRIVE TRIPPED OFFLINE!", COLOR_ALERT)
+	_prev_reactor_tripped = eng_tripped
+
+
+func _pick_intercept_report_voice(destroyed: int, total: int, remaining: int) -> String:
+	if remaining <= 0 and destroyed > 0:
+		return "tac_int_all"
+	if destroyed <= 0:
+		return "tac_int_none"
+	if total == 4:
+		if destroyed == 3:
+			return "tac_int_3_4"
+		if destroyed == 2:
+			return "tac_int_2_4"
+		if destroyed == 1:
+			return "tac_int_1_4"
+	if total == 2 and destroyed == 1:
+		return "tac_int_1_2"
+	return "tac_int_partial_gen"
+
+
+func _pick_enemy_cm_report_voice(lost: int, survivors: int) -> String:
+	if lost <= 0:
+		return "tac_ecm_none"
+	if survivors <= 0:
+		return "tac_ecm_all"
+	if lost == 1:
+		return "tac_ecm_lost_1"
+	if lost == 2:
+		return "tac_ecm_lost_2"
+	if lost == 3:
+		return "tac_ecm_lost_3"
+	return "tac_ecm_partial"
 
 
 func _apply_bridge_lighting_theme(blend: float) -> void:
@@ -1718,9 +2214,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		event is InputEventKey
 		and event.pressed
 		and not event.echo
-		and event.keycode == KEY_SPACE
 	):
-		_toggle_pause()
+		if event.keycode == KEY_SPACE:
+			_toggle_pause()
+		elif event.keycode == KEY_TAB:
+			_toggle_holotank_map_mode()
 
 
 func _build_layout() -> void:
@@ -1911,12 +2409,18 @@ func _build_holotank_panel(parent: HBoxContainer) -> void:
 	panel.add_child(column)
 
 	var heading: HBoxContainer = HBoxContainer.new()
+	heading.add_theme_constant_override("separation", 10)
 	column.add_child(heading)
-	heading.add_child(_make_label("HOLOTANK  /  TACTICAL PICTURE", 13, COLOR_TEXT))
+	heading.add_child(_make_label("HOLOTANK  /  CALEDON SYSTEM", 13, COLOR_TEXT))
 	var heading_spacer: Control = Control.new()
 	heading_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.add_child(heading_spacer)
-	heading.add_child(_make_label("RELATIVE RANGE · LIGHT-MINUTES", 10, COLOR_MUTED))
+	heading.add_child(_make_label("SCROLL TO ZOOM", 10, COLOR_MUTED))
+	_map_mode_button = _make_button("SYSTEM MAP (TAB)", COLOR_PREDICTION)
+	_map_mode_button.custom_minimum_size = Vector2(138.0, 24.0)
+	_map_mode_button.tooltip_text = "Toggle between TG 14.2 Tactical View and the full true-scale Caledon Star System Atlas (0-55 lm)."
+	_map_mode_button.pressed.connect(_toggle_holotank_map_mode)
+	heading.add_child(_map_mode_button)
 
 	_holotank = HolotankView.new()
 	_holotank.custom_minimum_size = Vector2(400.0, 300.0)
@@ -1927,6 +2431,7 @@ func _build_holotank_panel(parent: HBoxContainer) -> void:
 	_holotank.contact_clicked.connect(_on_target_clicked)
 	_holotank.intercept_option_clicked.connect(_order_intercept_course)
 	_holotank.waypoint_plotted.connect(_plot_custom_waypoint)
+	_holotank.map_mode_changed.connect(_on_holotank_map_mode_changed)
 	column.add_child(_holotank)
 
 	# Floating 1-line Live Bridge Officer Callout Strip inside the Holotank top-right/center
@@ -2130,11 +2635,6 @@ func _build_detail_panel(parent: HBoxContainer) -> void:
 		astro_view.add_child(btn)
 		_intercept_buttons[spec["course"]] = btn
 
-	_roll_ship_button = _make_button("ROLL SHIP 180° (SWAP SIDEWALLS)", COLOR_FRIENDLY)
-	_roll_ship_button.tooltip_text = "Roll 180° around centerline (30s) to bring your fresh opposite sidewall onto the enemy."
-	_roll_ship_button.pressed.connect(_order_roll_ship)
-	astro_view.add_child(_roll_ship_button)
-
 	var hyper_div: HSeparator = HSeparator.new()
 	astro_view.add_child(hyper_div)
 	astro_view.add_child(_make_label("MISSION ORBIT & ESCAPE", 10, COLOR_MUTED))
@@ -2213,18 +2713,54 @@ func _build_detail_panel(parent: HBoxContainer) -> void:
 	_defense_status_label = _make_label("", 11, COLOR_FRIENDLY)
 	_defense_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	eng_view.add_child(_defense_status_label)
-	_engineering_outcome_label = _make_label("", 11, COLOR_MUTED)
+	_engineering_outcome_label = _make_label("", 10, COLOR_MUTED)
 	_engineering_outcome_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	eng_view.add_child(_engineering_outcome_label)
-	var eng_div: HSeparator = HSeparator.new()
-	eng_view.add_child(eng_div)
-	var eng_note: Label = _make_label(
-		"Reactor overdrive, heat dissipation, and damage control teams are scheduled for a later milestone.",
-		10,
-		COLOR_MUTED
-	)
-	eng_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	eng_view.add_child(eng_note)
+
+	var eng_div_1: HSeparator = HSeparator.new()
+	eng_view.add_child(eng_div_1)
+	var heat_hdr: HBoxContainer = HBoxContainer.new()
+	var heat_title: Label = _make_label("REACTOR THERMAL LOAD", 10, COLOR_MUTED)
+	heat_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	heat_hdr.add_child(heat_title)
+	_eng_heat_label = _make_label("0%", 10, COLOR_FRIENDLY)
+	heat_hdr.add_child(_eng_heat_label)
+	eng_view.add_child(heat_hdr)
+	_eng_heat_bar = ProgressBar.new()
+	_eng_heat_bar.min_value = 0.0
+	_eng_heat_bar.max_value = 100.0
+	_eng_heat_bar.show_percentage = false
+	_eng_heat_bar.custom_minimum_size = Vector2(0.0, 6.0)
+	eng_view.add_child(_eng_heat_bar)
+
+	var eng_div_2: HSeparator = HSeparator.new()
+	eng_view.add_child(eng_div_2)
+	eng_view.add_child(_make_label("CHIEF ENGINEER ORDERS", 10, COLOR_MUTED))
+
+	_eng_sw_boost_btn = _make_button("SIDEWALL CAPACITOR BOOST", COLOR_GHOST)
+	_eng_sw_boost_btn.tooltip_text = "Routes emergency capacitor charge (+37.5 HP over 30s) into the presented sidewall. Adds +26% reactor heat; 90s cooldown."
+	_eng_sw_boost_btn.pressed.connect(_order_sidewall_boost)
+	eng_view.add_child(_eng_sw_boost_btn)
+	_eng_sw_boost_status = _make_label("", 10, COLOR_MUTED)
+	_eng_sw_boost_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	eng_view.add_child(_eng_sw_boost_status)
+
+	_eng_dc_btn = _make_button("DISPATCH DAMAGE CONTROL", COLOR_FRIENDLY)
+	_eng_dc_btn.tooltip_text = "Field-patches hull breaches up to 85% integrity (+0.38 HP/s). Slight thermal load while active."
+	_eng_dc_btn.pressed.connect(_toggle_damage_control)
+	eng_view.add_child(_eng_dc_btn)
+	_eng_dc_status = _make_label("", 10, COLOR_MUTED)
+	_eng_dc_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	eng_view.add_child(_eng_dc_status)
+
+	_eng_overdrive_btn = _make_button("REACTOR OVERDRIVE: OFF", COLOR_PREDICTION)
+	_eng_overdrive_btn.tooltip_text = "Boosts flagship thrust (+25%) and close-range laser output (+30%). Builds reactor heat; auto-trips at 95%."
+	_eng_overdrive_btn.pressed.connect(_toggle_reactor_overdrive)
+	eng_view.add_child(_eng_overdrive_btn)
+	_eng_overdrive_status = _make_label("", 10, COLOR_MUTED)
+	_eng_overdrive_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	eng_view.add_child(_eng_overdrive_status)
+
 	column.add_child(eng_view)
 	_station_views["ENGINEERING"] = eng_view
 
@@ -2549,9 +3085,6 @@ func _on_target_clicked(contact_id: String) -> void:
 	if _audio != null:
 		_audio.play_click()
 	_select_contact(contact_id)
-	# Clicking any target on the Holotank or Contacts list automatically opens TACTICAL!
-	if contact_id in ["destroyers", "cruisers", "inbound_salvo"]:
-		_select_station("TACTICAL")
 
 
 func _select_contact(contact_id: String) -> void:
@@ -2603,9 +3136,11 @@ func _toggle_alert() -> void:
 	if _audio != null:
 		if _mission_state.is_battle_stations():
 			_audio.play_battle_stations()
+			_audio.play_voice("xo_battle_stations", true)
 			_show_officer_callout("XO", "GENERAL QUARTERS — BATTLE STATIONS, ALL HANDS!", COLOR_ALERT)
 		else:
 			_audio.play_click()
+			_audio.play_voice("xo_cruise")
 			_show_officer_callout("XO", "SECURE FROM BATTLE STATIONS — CRUISE CONDITION", COLOR_FRIENDLY)
 	_refresh_alert_button()
 
@@ -2886,6 +3421,96 @@ func _refresh_defense_status() -> void:
 		_engineering_outcome_label.text = "STATUS: ALL SYSTEMS NOMINAL"
 		_engineering_outcome_label.add_theme_color_override("font_color", COLOR_MUTED)
 
+	_refresh_engineering_panel()
+
+
+func _refresh_engineering_panel() -> void:
+	if _eng_heat_bar == null:
+		return
+	var eng: Dictionary = _mission_state.get_engineering_summary()
+	var heat: float = eng["reactor_heat"]
+	var heat_col: Color = COLOR_ALERT if heat >= 75.0 else (COLOR_PREDICTION if heat >= 45.0 else COLOR_FRIENDLY)
+	_eng_heat_label.text = "%d%%" % int(round(heat))
+	_eng_heat_label.add_theme_color_override("font_color", heat_col)
+	_eng_heat_bar.value = heat
+	var hsb: StyleBoxFlat = StyleBoxFlat.new()
+	hsb.bg_color = heat_col
+	hsb.corner_radius_top_left = 3
+	hsb.corner_radius_top_right = 3
+	hsb.corner_radius_bottom_left = 3
+	hsb.corner_radius_bottom_right = 3
+	_eng_heat_bar.add_theme_stylebox_override("fill", hsb)
+
+	_eng_sw_boost_btn.disabled = not eng["can_sidewall_boost"]
+	if eng["sidewall_boost_active"]:
+		_eng_sw_boost_btn.text = "RECHARGING SIDEWALL  (%ds)" % int(ceil(eng["sidewall_boost_remaining"]))
+		_eng_sw_boost_status.text = "Emergency capacitors routing +1.25 HP/s to presented sidewall."
+		_eng_sw_boost_status.add_theme_color_override("font_color", COLOR_GHOST)
+	elif eng["sidewall_boost_cooldown"] > 0.0:
+		_eng_sw_boost_btn.text = "CAPACITOR COOLDOWN  (%s)" % _format_duration(eng["sidewall_boost_cooldown"])
+		_eng_sw_boost_status.text = "Capacitor banks cycling before next boost."
+		_eng_sw_boost_status.add_theme_color_override("font_color", COLOR_MUTED)
+	else:
+		_eng_sw_boost_btn.text = "SIDEWALL CAPACITOR BOOST (+37 HP)"
+		_eng_sw_boost_status.text = "Ready when sidewall damaged & heat <= 72%." if _mission_state.is_battle_stations() else "Requires Battle Stations."
+		_eng_sw_boost_status.add_theme_color_override("font_color", COLOR_GHOST if eng["can_sidewall_boost"] else COLOR_MUTED)
+
+	_eng_dc_btn.disabled = not eng["can_damage_control"]
+	if eng["damage_control_active"]:
+		_eng_dc_btn.text = "DAMAGE CONTROL: ACTIVE (CLICK TO RECALL)"
+		_eng_dc_status.text = "Repair parties patching hull toward 85% integrity."
+		_eng_dc_status.add_theme_color_override("font_color", COLOR_FRIENDLY)
+	else:
+		_eng_dc_btn.text = "DISPATCH DAMAGE CONTROL TEAMS"
+		_eng_dc_status.text = "Available when hull drops below 85%." if not eng["can_damage_control"] else "Hull breach detected — teams ready to deploy."
+		_eng_dc_status.add_theme_color_override("font_color", COLOR_PREDICTION if eng["can_damage_control"] else COLOR_MUTED)
+
+	_eng_overdrive_btn.disabled = not eng["can_toggle_overdrive"]
+	if eng["overdrive_active"]:
+		_eng_overdrive_btn.text = "REACTOR OVERDRIVE: ENGAGED (+25% / +30%)"
+		_eng_overdrive_status.text = "+25% thrust & +30% lasers · Heat rising!"
+		_eng_overdrive_status.add_theme_color_override("font_color", COLOR_PREDICTION)
+	elif eng["overdrive_overheated"]:
+		_eng_overdrive_btn.text = "OVERDRIVE LOCKED (THERMAL COOLDOWN)"
+		_eng_overdrive_status.text = "Cooling below 60% thermal threshold..."
+		_eng_overdrive_status.add_theme_color_override("font_color", COLOR_ALERT)
+	else:
+		_eng_overdrive_btn.text = "ENGAGE REACTOR OVERDRIVE (+25% / +30%)"
+		_eng_overdrive_status.text = "Boosts intercept burn & close-range lasers." if _mission_state.is_battle_stations() else "Requires Battle Stations."
+		_eng_overdrive_status.add_theme_color_override("font_color", COLOR_MUTED)
+
+
+func _order_sidewall_boost() -> void:
+	if not _mission_state.order_sidewall_boost():
+		return
+	if _audio != null:
+		_audio.play_click()
+		_audio.play_voice("eng_sw_boost")
+	_show_officer_callout("ENGINEERING", "SIDEWALL CAPACITOR BOOST ENGAGED (+37 HP / 30s)", COLOR_GHOST)
+	_refresh_defense_status()
+
+
+func _toggle_damage_control() -> void:
+	if not _mission_state.toggle_damage_control():
+		return
+	if _audio != null:
+		_audio.play_click()
+	var msg: String = "DAMAGE CONTROL PARTIES DEPLOYED TO HULL BREACHES" if _mission_state.damage_control_active else "DAMAGE CONTROL PARTIES STANDING DOWN"
+	_show_officer_callout("ENGINEERING", msg, COLOR_FRIENDLY)
+	_refresh_defense_status()
+
+
+func _toggle_reactor_overdrive() -> void:
+	if not _mission_state.toggle_reactor_overdrive():
+		return
+	if _audio != null:
+		_audio.play_click()
+		if _mission_state.reactor_overdrive_active:
+			_audio.play_voice("eng_overdrive")
+	var msg: String = "REACTOR OVERDRIVE ONLINE — +25% THRUST & +30% LASERS" if _mission_state.reactor_overdrive_active else "REACTOR RETURNED TO STANDARD OUTPUT"
+	_show_officer_callout("ENGINEERING", msg, COLOR_PREDICTION if _mission_state.reactor_overdrive_active else COLOR_MUTED)
+	_refresh_defense_status()
+
 
 func _order_intercept_course(target_course: int) -> void:
 	if not _mission_state.order_intercept_course(target_course):
@@ -2922,9 +3547,6 @@ func _refresh_order_status() -> void:
 			"font_color",
 			COLOR_PREDICTION if _mission_state.flagship_rolling else (COLOR_FRIENDLY if broadside_ok else COLOR_ALERT)
 		)
-	if _roll_ship_button != null:
-		_roll_ship_button.disabled = _mission_state.flagship_rolling
-		_roll_ship_button.text = "ROLLING 180°..." if _mission_state.flagship_rolling else "ROLL SHIP 180°"
 	if _turnover_button != null:
 		var spd_c: float = _mission_state.get_flagship_speed_c()
 		var is_stopped: bool = spd_c < 0.0002
@@ -3318,20 +3940,31 @@ func _order_turnover_brake() -> void:
 	_refresh_tactical_picture()
 
 
-func _order_roll_ship() -> void:
-	if not _mission_state.order_roll_ship():
-		return
-	_set_status("HELM ROLLING SHIP 180° TO SWAP SIDEWALLS (30s)", COLOR_GHOST)
-	_refresh_order_status()
-	_refresh_defense_status()
-
-
 func _fire_counter_missile() -> void:
 	if not _mission_state.fire_counter_missile():
 		_set_status(_mission_state.get_counter_missile_status_text(), COLOR_ALERT)
 		return
 	_select_contact("inbound_salvo")
 	_refresh_counter_missile_status()
+
+
+func _toggle_holotank_map_mode() -> void:
+	if _holotank == null:
+		return
+	if _audio != null:
+		_audio.play_click()
+	_holotank.set_system_map_mode(not _holotank.is_system_map_mode())
+
+
+func _on_holotank_map_mode_changed(is_sys: bool) -> void:
+	if not is_instance_valid(_map_mode_button):
+		return
+	_map_mode_button.text = "TACTICAL VIEW (TAB)" if is_sys else "SYSTEM MAP (TAB)"
+	var accent: Color = COLOR_GHOST if is_sys else COLOR_PREDICTION
+	_map_mode_button.add_theme_stylebox_override(
+		"normal",
+		_make_style(Color(0.045, 0.085, 0.13), accent, 6, 5)
+	)
 
 
 func _toggle_pause() -> void:
@@ -3433,9 +4066,13 @@ func _refresh_station_buttons() -> void:
 					badge = " •"
 					badge_color = COLOR_FRIENDLY
 			"ENGINEERING":
-				if defense["hull_hp"] < defense["max_hull_hp"]:
+				var eng_s: Dictionary = _mission_state.get_engineering_summary()
+				if defense["hull_hp"] < defense["max_hull_hp"] or eng_s["reactor_heat"] >= 80.0:
 					badge = " !"
 					badge_color = COLOR_ALERT
+				elif eng_s["can_sidewall_boost"] or eng_s["overdrive_active"] or eng_s["damage_control_active"] or eng_s["sidewall_boost_active"]:
+					badge = " •"
+					badge_color = COLOR_GHOST if eng_s["can_sidewall_boost"] else COLOR_PREDICTION
 
 		var pulse_on: bool = sin(_badge_pulse_time * 5.2) > -0.2
 		var has_alert: bool = (badge == " !")

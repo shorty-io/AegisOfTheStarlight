@@ -6,16 +6,14 @@
 * **Platform & Engine:** PC (Godot 4.8)
 * **Scale:** Small squadron skirmishes (2–5 ships) up to massive fleet engagements (50+ ships + LAC swarms).
 * **Inspiration:** Honorverse-style military sci-fi ("Age of Sail in space" with Newtonian momentum, directional defenses, light-speed sensor delay, and massive layered missile exchanges).
-* **IP & Trademark Guardrails:** 
+* **IP & Trademark Guardrails:**
   * Strictly non-commercial fan-inspired original IP.
   * **Avoid all trademarked proper nouns** (e.g., *Honorverse, Manticore, Honor Harrington, Impeller Wedge, Medusa-class*).
   * Use generic naval/physics terminology instead: *Wall of Battle, Gravity Wedge, Sidewalls, Superdreadnought, Light Attack Craft (LAC), Broadside, Time-on-Target (ToT) Salvo*.
 * **Core Factions:**
-  * **The Republic Navy (RANS):** Sleek naval steel-grey / cyan stealth-wedge warships with dorsal hull insignia and shark-mouth escort destroyers.
-  * **The Vaelor Hegemony (VHCS):** An aggressive conglomerate of star systems ruled by a strict military dictatorship; dark charcoal-gunmetal and weathered crimson split-prow raiders operating without transponders.
   * **The Republic of Alcyone (RANS):** Agile, high-tech maritime republic (Player Faction); sleek naval steel-grey / cyan stealth-wedge warships with dorsal hull insignia and shark-mouth escort destroyers.
   * **The Vaelor Hegemony (VHN):** Expansionist industrial dictatorship (Primary Enemy); dark charcoal-gunmetal and weathered crimson split-prow raiders operating without transponders.
-  * **Caledon (CSDF), United Star Federation (USFN), Talos Confederacy (TDF) & Ashari Syndicate:** Neutral hyper-junction powers, frontier buffer states, and lawless privateer cartels shaping the wider sector campaign (see §4.4).
+  * **Caledon (CSDF), Kagura Commonwealth (KSDF), United Star Federation (USFN), Talos Confederacy (TDF) & Ashari Syndicate:** Neutral hyper-junction powers, armed industrial enclaves, frontier buffer states, and lawless privateer cartels shaping the wider sector campaign (see §4.4).
 
 ---
 
@@ -36,7 +34,7 @@
   * **OPT 3 — Defensive Stand-Off:** Holds lateral distance to bleed hostile missile drive fuel and maximize counter-missile intercept windows.
   * **Always-Available *Hyper Out* Escape:** Plots an escape course to the system Hyper-Limit; automatically warps at `60x` if the enemy cannot intercept, or plays out in normal tactical time if contested.
   * **Orbital Insertion (`Plot Orbit: Caledon Prime`):** Unlocks once hostile capital threats are neutralized to deliver the diplomatic envoy into parking orbit.
-* **Gravity Wedge, Sidewalls & Ship Roll:** 
+* **Gravity Wedge, Sidewalls & Ship Roll:**
   * Top and bottom dorsal/ventral arcs are protected by an impenetrable *Gravity Wedge*.
   * Port and starboard **Broadsides** house primary offensive weapons and are protected by directional *Sidewalls* (invisible in vacuum until shimmering on impact). Players can order a **`180°` Ship Roll** (`30s`) to present their undamaged opposite sidewall.
   * Fore and aft **Throats** are unshielded weak points.
@@ -48,6 +46,7 @@
 
 ### 3.3 The Missile Storm, Rule-Based Fire Control & Layered Defense
 Combat unfolds across two distinct range bands:
+
 1. **Target-Driven, Rule-Based Tactical Console:** Clicking any hostile contact or inbound missile salvo on the Holotank locks yellow-amber **Target Lock Brackets (`[ ]` + `LOCK` / `CM LOCK`)** and automatically opens `TACTICAL`. Available weapon systems appear as scannable **Action Cards** with live `0–100%` readiness bars (driven by range, reload state, magazine count, and transmission status).
 2. **Smart PN-Guided Missiles & Two-Way Counter-Missile Defense:**
    * Enemy anti-ship missiles use proportional-navigation guidance with finite drive fuel (allowing evasive maneuvers to bleed fuel endurance).
@@ -70,8 +69,7 @@ Combat unfolds across two distinct range bands:
 Force building is governed by two pre-mission limits: **Fleet Points/Tonnage** and **Command & Control (C2) Bandwidth** (encouraging players to group capital ships into coordinated Divisions rather than micromanaging individual hulls).
 
 ### 4.1 Ship Classes
-
-| Ship Class | Acceleration | Primary Role | Key Mechanics |
+| **Ship Class** | **Acceleration** | **Primary Role** | **Key Mechanics** |
 | :--- | :--- | :--- | :--- |
 | **LAC (Light Attack Craft)** | Extreme | Swarm Striker / Recon | No FTL drive; deployed from carriers. Tiny sensor profile; lethal in packs, fragile vs. PD. |
 | **Frigate** | Very High | Scout / Sensor Picket | High-output sensors and EW suites; paints distant targets for capital ship salvos. |
@@ -84,7 +82,7 @@ Force building is governed by two pre-mission limits: **Fleet Points/Tonnage** a
 ### 4.2 Strategic Faction Architecture (`FactionData.gd`)
 Each major faction in the tactical campaign is defined by **six core strategic stats** stored in a modular Godot `FactionData.gd` `Resource`. Every strategic stat translates directly into a visible tactical consequence on the Holotank—creating asymmetric fleet matchups (such as an industrial powerhouse fielding massive missile pod salvos vs. a lean, high-tech navy leveraging superior EW and multi-drive missiles) rather than abstract grand-strategy spreadsheet numbers.
 
-| Faction Stat | Campaign Control | Tactical Impact on the Holotank |
+| **Faction Stat** | **Campaign Control** | **Tactical Impact on the Holotank** |
 | :--- | :--- | :--- |
 | **Industrial Capacity** *(Shipyards & Slipways)* | Maximum fleet tonnage available, ship replacement rate after losses, and drydock repair speed for battle-damaged hulls. | Determines whether a faction fields Dreadnought *Walls of Battle* or relies on economical Cruiser/LAC swarms. |
 | **Economic Output** *(Munitions & Logistics)* | Budget for consumable ordnance (external Missile Pods, counter-missiles, EW decoys) and refit costs. | High-economy factions unleash massive Time-on-Target (ToT) pod salvos; cash-strapped factions conserve missiles and force close-range energy brawls. |
@@ -95,23 +93,34 @@ Each major faction in the tactical campaign is defined by **six core strategic s
 
 ### 4.3 Story-Tree Stat Modifiers & Asymmetric Arms Race
 To keep narrative branches tactically meaningful without breaking campaign balance, each faction stat is computed as **`Base Value + Story Modifiers`**:
+
 * **Military Victories & Defeats:** Losing a major shipyard system reduces **Industrial Capacity** for 3–5 missions, forcing that faction to field older reserve hulls until slipways are rebuilt.
 * **Intelligence & Tech Capture:** Succeeding in a *System Infiltration & Recon* mission or boarding a surrendered warship (such as capturing Vaelor Hegemony nav-cores in Mission 01 to unlock *Operation Starfall*) boosts **Sensor & EW Doctrine** or unlocks enemy missile technology early.
 * **Diplomatic & Political Branches:** Securing a trade treaty boosts **Economic Output** (more external Missile Pods per mission), while pushing an aggressive offensive doctrine raises **Political Will** at the cost of **Crew Quality** (rushed academy graduations).
 * **Asymmetric Tech Spikes (The Naval Arms Race):** Rather than linear `+5%` stat inflation, story milestones trigger doctrinal paradigm shifts—such as one faction debuting external *Missile Pods* or *LAC Carriers*, temporarily skewing **Military R&D** until the opposing navy adapts.
 
 ### 4.4 Faction Roster, Strategic Stat Matrix & Sector Star Map
-
-| Faction | Navy Prefix | Alignment & Role | Industry | Economy | R&D Tier | Sensor/EW | Crew Quality | Political Will |
-| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Faction** | **Navy Prefix** | **Alignment & Role** | **Industry** | **Economy** | **R&D Tier** | **Sensor/EW** | **Crew Quality** | **Political Will** |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Republic of Alcyone** | `RANS` | Player Faction *(Agile, high-tech maritime republic)* | 5 | 7 | 8 | 8 | 8 | 6 |
 | **Vaelor Hegemony** | `VHN` | Primary Enemy *(Expansionist industrial dictatorship)* | 9 | 7 | 5 | 4 | 5 | 8 |
 | **Caledon** | `CSDF` | Strategic Neutral / Key Ally *(Wealthy hyper-junction fortress)* | 4 | 8 | 7 | 8 | 7 | 7 |
+| **Kagura Commonwealth** | `KSDF` | Armed Neutral / Industrial Enclave *(High-precision shipwrights & neutral arbiter)* | 6 | 8 | 9 | 8 | 8 | 5 |
 | **United Star Federation** | `USFN` | Galactic Superpower *(Ancient UN-style core federation; neutral)* | 10 | 10 | 8 | 6 | 5 | 3 |
 | **Talos Confederacy** | `TDF` | Contested Buffer Zone *(Fractious league of frontier worlds)* | 3 | 5 | 4 | 5 | 4 | 3 |
 | **Ashari Syndicate** | `Privateers` | Lawless Wildcard *(Mercenary cartel & black-market raiders)* | 3 | 6* | 5* | 6* | 6* | 4* |
 
 *\*Indicative starting values for Ashari Syndicate (pending final balancing).*
+
+#### Featured Neutral Power: The Kagura Commonwealth (`KSDF`)
+* **Origin & Culture:** Founded three centuries ago by Japanese diaspora colonists seeking cultural autonomy beyond the Old Core Worlds. Rather than sprawling across multiple systems, Kagura poured generations of engineering into a single, densely industrialized binary star system—turning its orbital shipyards, Lagrange habitats, and asteroid belts into a self-sufficient fortress-enclave.
+* **Government & Neutrality:** Governed by the **Kagura Diet**, a constitutional parliamentary council blending consensus-driven corporate-guild technocracy with strict defensive isolationism. Under the *Kagura Neutrality Accord*, the system sells precision civilian drive components and dual-use sensors to all powers while barring foreign warships from entering its inner hyper-limit without formal diplomatic clearance.
+* **Military Doctrine (`KSDF` — Kagura Self-Defense Force):**
+  * **Quality Over Mass:** Lacking multi-system population depth (**Industry: 6**, **Political Will: 5**), Kagura avoids wars of attrition. Instead, the `KSDF` maintains a compact, razor-sharp home defense fleet built around **R&D Tier 9** point-defense networks, ultra-clean stealth hull coatings, and long-range multi-drive standoff missiles.
+  * **Visual Identity (for future 3D assets):** Sleek, origami-faceted white-and-indigo ceramic-composite hulls with gold-bronze radiator vanes and vertical dorsal sensor fins.
+* **Campaign & Story-Tree Hooks (`FactionData.gd`):**
+  * **Trade & Refit Hub:** Securing a commercial treaty with Kagura grants `+1` **Economic Output** or unlocks bespoke `KSDF` micro-electronics upgrades for Republic counter-missiles.
+  * **Flashpoint Tension:** Positioned directly along the **Eastern Trade Lane** between Vaelor-occupied *Oakhaven* and *Concordia Station*, Kagura's outer perimeter is frequently probed by Vaelor raiders—creating natural rescue, joint-patrol, or diplomatic mediation missions.
 
 #### Featured Superpower: The United Star Federation (`USFN`)
 * **Government:** Ancient, sprawling Core-World Federation & Interstellar Assembly (Earth and the Old Core Worlds).
@@ -130,18 +139,15 @@ To keep narrative branches tactically meaningful without breaking campaign balan
                    [Haven-7] (USFN)
                         |
               [Concordia Station] (USFN Mandate / Neutral Hub)
-                 /            \
-                /              \
-      (Northern Junction)   (Eastern Trade Lane)
-              /                  \
-       [CALEDON] (Neutral)     [Oakhaven] (Vaelor Occupied)
+                 /                            /                    (Northern Junction)   (Eastern Trade Lane)
+              /                         [CALEDON] (Neutral)     [KAGURA] (Neutral Enclave)
          /     \                  |
         /       \                 |
- [Solace]     [New Geneva]----[Tarsis Reach]----[Khoros]----[VAELOR PRIME]
-  (RANS)       (Talos)          (Vaelor)        (Vaelor)      (Vaelor Capital)
-
-    |             |  \             |
-    |             |   \            |
+ [Solace]     [New Geneva]----[Oakhaven] (Vaelor Occupied)
+  (RANS)       (Talos)            |
+    |             |               |
+    |             |  \      [Tarsis Reach]----[Khoros]----[VAELOR PRIME]
+    |             |   \       (Vaelor)        (Vaelor)      (Vaelor Capital)
 [ALCYONE]-----[Vespera] \-----[Cinder]
 (RANS Capital) (RANS)          (Talos)
                   \              /
@@ -153,12 +159,130 @@ To keep narrative branches tactically meaningful without breaking campaign balan
                  [Deadman's Run]----[Port Mirage] (Ashari Syndicate)
 ```
 
+### 4.5 Sector Astronomical Atlas & Star System Gazetteer
+Hyper-limit radii scale directly with primary stellar mass and luminosity—meaning hotter, brighter F- and A-type systems force long multi-hour transits from the hyper-limit to inner worlds, whereas dim M-dwarf systems allow rapid ambush translations right into missile range.
+
+#### Republic of Alcyone (`RANS`) Systems
+* **Alcyone (Capital System)**
+  * **Primary Star:** *Alcyone A* (G0V yellow-white main sequence, `1.12 M☉`) & distant companion *Alcyone B* (K4V orange dwarf at `410 AU`).
+  * **Hyper-Limit Radius:** `14.8 lm` (`1.78 AU`).
+  * **Planetary Architecture:**
+    1. *Scylla* — Scorched iron-silicate planet (`0.38 AU`); automated solar-collector arrays.
+    2. **Alcyone Prime** — Temperate ocean-archipelago terrestrial world (`1.18 AU`, `1.04 g`, `78%` ocean coverage); capital city **New Portsmouth** and orbital *Highgate Fleet Yards*.
+    3. *Pelagos* — Sub-glacial ocean moon orbiting the blue ice giant *Nereus* (`4.9 AU`); major deuterium-3 fuel refining hub.
+    4. *The Reef* — Dense carbonaceous asteroid belt (`2.7 AU`) housing hidden naval munitions depots and sensor test ranges.
+  * **Tactical & Visual Notes:** Deep sapphire-blue oceans and sprawling island arcs; bright white-gold solar glare.
+* **Vespera**
+  * **Primary Star:** *Vespera* (K1V orange main sequence, `0.84 M☉`).
+  * **Hyper-Limit Radius:** `9.2 lm` (`1.11 AU`).
+  * **Planetary Architecture:**
+    1. **Vespera II (Aurelia)** — Cool, amber-steppe terrestrial world (`0.72 AU`, `0.92 g`); primary agricultural exporter and forward cruiser base.
+    2. *Vespera IV (Tartarus)* — Volcanic super-Earth (`1.6 AU`) rich in heavy metals and super-dense armor plating alloys.
+  * **Tactical & Visual Notes:** Warm golden-amber starlight; heavily patrolled border bastion watching the Talos frontier.
+* **Solace**
+  * **Primary Star:** *Solace* (G5V yellow main sequence, `0.95 M☉`).
+  * **Hyper-Limit Radius:** `11.5 lm` (`1.38 AU`).
+  * **Planetary Architecture:**
+    1. **Solace III (Halcyon)** — Mild forest-and-fjord world (`0.91 AU`, `0.98 g`); home to the *RANS Naval War College* and electronics R&D labs.
+    2. *Solace V (Boreas)* — Ringed gas giant (`5.4 AU`) with 14 moons used for live-fire missile trials.
+  * **Tactical & Visual Notes:** Quiet backwater link to Caledon; low background sensor clutter.
+
+#### Neutral Enclaves & Superpower Hubs
+* **Caledon (`CSDF` — Mission 01 Setting)**
+  * **Primary Star:** *Caledon* (F8V white-yellow main sequence, `1.18 M☉`).
+  * **Hyper-Limit Radius:** `16.4 lm` (`1.97 AU`) — wide outer approach zone ideal for long-range sensor pickets and ambush intercepts.
+  * **Planetary Architecture:**
+    1. *Caledon I (Cinder-Rock)* — Tidally locked basaltic planet (`0.42 AU`).
+    2. **Caledon Prime (Caledon II)** — Cool, temperate maritime-highland world (`1.34 AU`, `1.01 g`, `66%` ocean); ringed by three customs & hyper-transit control stations (*Highwatch*, *Aegis-One*, *Meridian*).
+    3. *Caledon III (Goliath)* — Massive banded gas giant (`6.1 AU`) with an extensive silicate-ice ring system; *CSDF* covert sensor buoys hide within its Trojan points.
+  * **Tactical & Visual Notes:** Crisp white-silver F-star light; featured 3D shader planet in Mission 01 (*Diplomatic Immunity*).
+* **Kagura (`KSDF` — Neutral Industrial Enclave)**
+  * **Primary Star:** Close binary pair — *Amaterasu* (G2V yellow-white, `1.03 M☉`) and *Tsukuyomi* (K3V orange dwarf, `0.78 M☉`) separated by `0.18 AU` (P-type circumbinary orbits).
+  * **Hyper-Limit Radius:** `15.6 lm` (`1.88 AU`).
+  * **Planetary Architecture:**
+    1. *Kagura I (Kurogane)* — Metal-rich mercury-class world (`0.48 AU`) strip-mined by autonomous drones.
+    2. **Kagura II (Mizuho)** — Verdant, mist-shrouded terrace-continent terrestrial world (`1.26 AU`, `0.97 g`); seat of the **Kagura Diet** in *Shin-Kyoto* and orbital *Kure-7 Precision Shipyards*.
+    3. *The Jade Ring (Kagura Belt)* — Mineral-dense asteroid belt (`2.9–3.4 AU`) packed with rotating O'Neill-style industrial habitats, sensor-calibration arrays, and automated defense satellites.
+    4. *Kagura IV (Ryujin)* — Pale-indigo ice giant (`7.8 AU`) with high-altitude helium-3 scoop platforms.
+  * **Tactical & Visual Notes:** Distinctive twin-shadow binary illumination; intense electronic warfare background noise near *The Jade Ring* degrades uncalibrated passive sensors.
+* **Concordia Station (`USFN` Sector Mandate)**
+  * **Primary Star:** *Concordia* (A7V white main sequence, `1.75 M☉` — bright blue-white star).
+  * **Hyper-Limit Radius:** `26.5 lm` (`3.19 AU`) — vast hyper-limit requiring dedicated courier boats and long transit times.
+  * **Planetary Architecture:**
+    1. *No habitable terrestrial planets*; system consists of three gas giants and an inner Trojan cluster (`2.4 AU`).
+    2. **Concordia Habitat** — A `42 km` dual-wheel diplomatic cylinder and *USFN* Frontier Fleet anchorage orbiting at the L4 point of the gas giant *Pax* (`3.8 AU`).
+  * **Tactical & Visual Notes:** Stark blue-white A-star glare; strict weapons-safed treaty exclusion zone enforced by *USFN* dreadnoughts.
+* **Haven-7 (`USFN` Protectorate)**
+  * **Primary Star:** *Haven* (G3V yellow main sequence, `0.99 M☉`).
+  * **Hyper-Limit Radius:** `12.8 lm` (`1.54 AU`).
+  * **Planetary Architecture:**
+    1. **Haven-7 (Haven III)** — Densely populated continental garden world (`1.02 AU`, `1.00 g`); major banking, customs, and bulk-freight transfer hub linking the rim to the Old Core.
+  * **Tactical & Visual Notes:** Heavy civilian merchant transponder traffic creates dense Holotank clutter.
+
+#### Vaelor Hegemony (`VHN`) Systems
+* **Vaelor Prime (Hegemony Capital)**
+  * **Primary Star:** *Vaelor* (K2V orange main sequence, `0.81 M☉`).
+  * **Hyper-Limit Radius:** `8.6 lm` (`1.03 AU`).
+  * **Planetary Architecture:**
+    1. **Vaelor Prime (Vaelor II)** — Heavy-gravity (`1.24 g`), overcast industrial super-Earth (`0.68 AU`) covered in sprawling foundry megacities and orbital slipway rings.
+    2. *Vaelor III (Furnace)* — Sulfuric greenhouse world (`1.1 AU`) surrounded by orbital chemical-propellant refineries.
+    3. *Vaelor IV (Kronos)* — Dark, turbulent super-Jovian (`4.5 AU`) ringed by massive *VHN* naval fortresses.
+  * **Tactical & Visual Notes:** Deep burnt-orange starlight; extraordinarily dense orbital defense grids.
+* **Khoros**
+  * **Primary Star:** *Khoros* (M0V red-orange dwarf, `0.58 M☉`).
+  * **Hyper-Limit Radius:** `5.4 lm` (`0.65 AU`) — tight hyper-limit enabling rapid fleet sorties.
+  * **Planetary Architecture:**
+    1. **Khoros Prime (Khoros II)** — Cold, arid tundra world (`0.36 AU`, `1.08 g`); primary *VHN* fleet academy and armored ground-force staging ground.
+    2. *Khoros Belt* — Iron-nickel debris field (`1.4 AU`) mined for mass-produced hull plating.
+  * **Tactical & Visual Notes:** Dim crimson-amber lighting; short engagement distances from translation to planet.
+* **Tarsis Reach**
+  * **Primary Star:** *Tarsis* (F9V yellow-white star, `1.14 M☉`).
+  * **Hyper-Limit Radius:** `15.2 lm` (`1.83 AU`).
+  * **Planetary Architecture:**
+    1. *Tarsis I* — Cratered airless moonlet chain (`0.5 AU`).
+    2. **Tarsis IV (Bastion)** — Cold, wind-scoured plateau world (`1.45 AU`); forward *VHN* logistics depot, missile magazine stockpile, and raider drydock (*Operation Starfall* target zone).
+  * **Tactical & Visual Notes:** Sparse outer system with steep gravity wells around *Tarsis IV* ideal for slingshot maneuvers.
+* **Oakhaven (Vaelor Occupied — Formerly Independent)**
+  * **Primary Star:** *Oakhaven* (G6V yellow main sequence, `0.93 M☉`).
+  * **Hyper-Limit Radius:** `11.0 lm` (`1.32 AU`).
+  * **Planetary Architecture:**
+    1. **Oakhaven II (Verdant)** — Temperate river-valley agricultural world (`0.88 AU`, `0.96 g`); under *VHN* martial law, supplying rations and raw ores to the Vaelor war machine while hosting an active underground resistance.
+  * **Tactical & Visual Notes:** Flashpoint border system directly adjacent to neutral *Kagura* and *New Geneva*.
+
+#### Talos Confederacy (`TDF`) & Frontier Wildcard Systems
+* **New Geneva (`TDF` — Northern Frontier)**
+  * **Primary Star:** *Geneva* (G8V yellow-orange main sequence, `0.89 M☉`).
+  * **Hyper-Limit Radius:** `10.1 lm` (`1.21 AU`).
+  * **Planetary Architecture:**
+    1. **New Geneva II** — Cool highland-lake world (`0.81 AU`, `0.94 g`); seat of the fractious *Talos Confederate Assembly* and neutral diplomatic backchannel.
+  * **Tactical & Visual Notes:** Weak orbital defenses; frequently caught between *Caledon*, *Oakhaven*, and *Alcyone*.
+* **Cinder (`TDF` — Contested Mining World)**
+  * **Primary Star:** *Cinder* (M1V red dwarf, `0.51 M☉`).
+  * **Hyper-Limit Radius:** `4.6 lm` (`0.55 AU`).
+  * **Planetary Architecture:**
+    1. **Cinder I (Ashfall)** — Tidally locked twilight-zone mining world (`0.24 AU`); rich in rare-earth sensor superconductors coveted by both *RANS* and *VHN*.
+  * **Tactical & Visual Notes:** Deep red-dwarf illumination; razor-thin hyper-limit means fleets translate almost immediately into missile range.
+* **Barrow's Drift (`TDF` — Southern Junction)**
+  * **Primary Star:** *Barrow* (K5V orange dwarf, `0.71 M☉`).
+  * **Hyper-Limit Radius:** `7.3 lm` (`0.88 AU`).
+  * **Planetary Architecture:**
+    1. *Barrow's Drift* — No habitable terrestrial planets; consists of a shattered proto-planet debris disk (`0.6–1.9 AU`) and *Drift-9*, a hollowed-out carbonaceous asteroid serving as a freeport refueling depot.
+  * **Tactical & Visual Notes:** Dense navigational hazards and ice-dust clouds attenuate active radar range by `15%`.
+* **Deadman's Run & Port Mirage (`Ashari Syndicate` — Lawless Space)**
+  * **Primary Star (*Deadman's Run*):** *Erebus* (M3V flare red dwarf, `0.34 M☉`) — volatile stellar flares spike background radiation; hyper-limit `3.1 lm`.
+  * **Primary Star (*Port Mirage*):** *Mirage* (K7V orange-red dwarf, `0.64 M☉` surrounded by a dense circumstellar dust nebula); hyper-limit `6.2 lm`.
+  * **Planetary Architecture:**
+    1. *Deadman's Run:* Uninhabited comet-swarm bottleneck where Syndicate corsairs ambush merchant convoys using stellar flare cover.
+    2. **Port Mirage (Mirage III):** Moon-sized hollowed nickel-iron planetoid (`0.52 AU`) disguised inside a reflective cometary dust cloud; headquarters of the **Ashari Syndicate** black-market shipyards and mercenary auction houses.
+  * **Tactical & Visual Notes:** High sensor ghosting, unpredictable stellar radiation bursts, and unflagged privateer squadrons.
+
 ---
 
 ## 5. Bridge Crew, Atmosphere & Campaign Progression
 
 ### 5.1 Delegated Bridge Commands
 Instead of direct RTS unit micromanagement, the player issues intent-based orders to bridge stations:
+
 * **Astrogator (Navigation):** Plots curved intercepts, `180°` sidewall rolls, orbital insertion, and *Hyper Out* escapes.
 * **Tactical / Weapons:** Evaluates target-locked rule-based weapon cards, launches broadsides/strikes, and coordinates counter-missile defense.
 * **Electronic Warfare (EW):** Toggles active/passive sensors and tracks live `S / J / D / N` track quality breakdown.
@@ -179,7 +303,7 @@ Instead of direct RTS unit micromanagement, the player issues intent-based order
 ### 5.3 Mission-Based Campaign Structure
 * **Mission Archetypes:**
   * *Diplomatic Escort & Ambush (Mission 01):* Routine approach to Caledon Prime interrupted by unidentified Vaelor Hegemony raiders.
-  * *System Infiltration & Recon (Planned — Operation Starfall):* Tracing captured Vaelor nav-cores to a hidden raider staging depot.
+  * *System Infiltration & Recon (Planned — Operation Starfall):* Tracing captured Vaelor nav-cores to a hidden raider staging depot in *Tarsis Reach*.
   * *Orbital Installation Assault & Wall of Battle Clashes (Planned).*
 
 ---
@@ -207,7 +331,7 @@ Instead of direct RTS unit micromanagement, the player issues intent-based order
 * **Friendly Force (Task Group 14.2):** *RANS Warspite* (`CL-14`, Flagship & Diplomatic Transport), *RANS Spitfire* (`DD-42`, Counter-Missile & PD Escort), *RANS Gallant* (`DD-47`, Strike & Screen Escort).
 * **Hostile Force (Unidentified → Unmasked as 3rd Raider Squadron, *The Vaelor Hegemony*):**
   * Forward Ambush Wing: 2× Raider Fast-Attack Destroyers (`T+08:00` contact report).
-  * Heavy Strike Group: 2× Raider Battlecruisers (*VHCS Iron Talon* & *VHCS Black Spire*, `T+14:00` spoiler-free missile launch report, 2× Hegemony *Talon Cluster* counter-missile salvos, close-range crimson energy weapons, variable commander morale).
+  * Heavy Strike Group: 2× Raider Battlecruisers (*VHN Iron Talon* & *VHN Black Spire*, `T+14:00` spoiler-free missile launch report, 2× Hegemony *Talon Cluster* counter-missile salvos, close-range crimson energy weapons, variable commander morale).
 * **Mission Objectives & Outcomes:**
   * **Victory:** Neutralize the hostile battlecruisers (destroy, force surrender, or drive to hyper out) AND enter parking orbit above **Caledon Prime** (`Plot Orbit: Caledon Prime`). Bonus: dispatch Marines to a surrendered cruiser to capture Vaelor Hegemony intelligence.
   * **Escaped:** Plot `Hyper Out` and reach the system Hyper-Limit safely.

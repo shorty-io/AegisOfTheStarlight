@@ -1516,6 +1516,7 @@ func _detect_action_events() -> void:
 			salvo["counter_in_flight"] > 0
 			or salvo["offensive_in_flight"] > 0
 			or salvo["broadside_in_flight"] > 0
+			or int(salvo.get("enemy_cm_in_flight", 0)) > 0
 			or not _mission_state.get_reported_inbound_enemy_missiles().is_empty()
 		):
 			_current_scene = DirectorScene.MISSILES_IN_FLIGHT
@@ -1569,21 +1570,37 @@ func _update_3d_ships(delta: float) -> void:
 	_spitfire_node.position = _spitfire_node.position.lerp(spitfire_target, minf(1.0, delta * 1.8))
 	_gallant_node.position = _gallant_node.position.lerp(gallant_target, minf(1.0, delta * 1.8))
 
-	var burning: bool = pic.get("flagship_accel_mps2", 0.0) > 10.0 or _showcase_burn_timer > 0.0
-	var warspite_burn: float = 2.2 if burning else 0.55
+	var in_parking_orbit: bool = (
+		_mission_state.get_mission_outcome_name() == "VICTORY"
+		or (
+			_mission_state.get_intercept_course_name() == "ORBIT_CALEDON"
+			and _mission_state.get_caledon_orbit_eta_seconds() <= 1.0
+		)
+	)
+	var burning: bool = (
+		not in_parking_orbit
+		and (pic.get("flagship_accel_mps2", 0.0) > 10.0 or _showcase_burn_timer > 0.0)
+	)
+	var warspite_burn: float = 0.0 if in_parking_orbit else (2.2 if burning else 0.55)
 	var warspite_len: float = 1.65 + 0.15 * sin(_fx_pulse_time * 22.0) if burning else 0.45
 	_warspite_exhaust_mat.set_shader_parameter("burn_intensity", warspite_burn)
 	for p in _warspite_plumes:
+		p.visible = not in_parking_orbit
 		p.scale = Vector3(warspite_len, 1.15 if burning else 0.75, 1.15 if burning else 0.75)
 
-	var escort_burn: bool = burning or (screen_active and not screen_established)
-	var e_intensity: float = 1.9 if escort_burn else 0.50
+	var escort_burn: bool = (
+		not in_parking_orbit
+		and (burning or (screen_active and not screen_established))
+	)
+	var e_intensity: float = 0.0 if in_parking_orbit else (1.9 if escort_burn else 0.50)
 	var e_len: float = 1.50 + 0.15 * sin(_fx_pulse_time * 24.0) if escort_burn else 0.42
 	_spitfire_exhaust_mat.set_shader_parameter("burn_intensity", e_intensity)
 	_gallant_exhaust_mat.set_shader_parameter("burn_intensity", e_intensity)
 	for p in _spitfire_plumes:
+		p.visible = not in_parking_orbit
 		p.scale = Vector3(e_len, 1.0, 1.0)
 	for p in _gallant_plumes:
+		p.visible = not in_parking_orbit
 		p.scale = Vector3(e_len, 1.0, 1.0)
 
 	# Gravity sidewalls are invisible in vacuum and only shimmer briefly when absorbing an impact!
@@ -2689,35 +2706,48 @@ func _update_fx(delta: float) -> void:
 		_tracking_salvo_timer -= delta
 		var salvo: Dictionary = _mission_state.get_salvo_summary()
 		var enemy_count: int = _mission_state.get_reported_inbound_enemy_missiles().size()
+		var enemy_cm_count: int = int(salvo.get("enemy_cm_in_flight", 0))
 		var cm_count: int = int(salvo["counter_in_flight"])
 		var strike_count: int = int(salvo["offensive_in_flight"]) + int(salvo["broadside_in_flight"])
 		var has_enemy: bool = enemy_count > 0
+		var has_enemy_cm: bool = enemy_cm_count > 0
+		var has_any_enemy: bool = has_enemy or has_enemy_cm
 		var has_cm: bool = cm_count > 0
 		var has_strike: bool = strike_count > 0
 		var has_friendly: bool = has_cm or has_strike
-		var current_live_count: int = (
-			enemy_count if _tracking_salvo_side == "ENEMY"
-			else (cm_count if _tracking_salvo_side == "FRIENDLY_CM" else strike_count)
-		)
+		var current_live_count: int = 0
+		match _tracking_salvo_side:
+			"ENEMY":
+				current_live_count = enemy_count
+			"ENEMY_CM":
+				current_live_count = enemy_cm_count
+			"FRIENDLY_CM":
+				current_live_count = cm_count
+			_:
+				current_live_count = strike_count
 		var need_new_shot: bool = (
 			_tracking_salvo_timer <= 0.0
 			or _tracked_lead_missile == null
 			or not is_instance_valid(_tracked_lead_missile)
 			or current_live_count != _tracking_salvo_count
 		)
-		if need_new_shot and (has_enemy or has_friendly):
+		if need_new_shot and (has_any_enemy or has_friendly):
 			var next_side: String = ""
 			if _tracking_salvo_timer > 0.0 and current_live_count > 0:
 				# Live count changed mid-shot (e.g. a missile was intercepted): stay on same side with updated count
 				next_side = _tracking_salvo_side
+			elif _tracking_salvo_side == "ENEMY_CM" and has_friendly:
+				next_side = "FRIENDLY_STRIKE" if has_strike else "FRIENDLY_CM"
 			elif _tracking_salvo_side == "ENEMY" and has_friendly:
 				next_side = "FRIENDLY_CM" if has_cm else "FRIENDLY_STRIKE"
-			elif _tracking_salvo_side.begins_with("FRIENDLY") and has_enemy:
-				next_side = "ENEMY"
+			elif _tracking_salvo_side == "FRIENDLY_STRIKE" and has_any_enemy:
+				next_side = "ENEMY_CM" if has_enemy_cm else "ENEMY"
+			elif _tracking_salvo_side.begins_with("FRIENDLY") and has_any_enemy:
+				next_side = "ENEMY" if has_enemy else "ENEMY_CM"
 			elif has_friendly:
 				next_side = "FRIENDLY_CM" if has_cm else "FRIENDLY_STRIKE"
 			else:
-				next_side = "ENEMY"
+				next_side = "ENEMY_CM" if has_enemy_cm else "ENEMY"
 			_tracking_salvo_side = next_side
 			_tracking_salvo_timer = 4.6
 			_pick_next_shot_variant(false)
@@ -2730,6 +2760,15 @@ func _update_fx(delta: float) -> void:
 					Vector3(mid_x - 80.0, 0.0, 0.0),
 					"RAIDER",
 					clampi(enemy_count, 1, 24),
+					true
+				)
+			elif next_side == "ENEMY_CM":
+				_tracking_salvo_count = enemy_cm_count
+				_tracked_lead_missile = _spawn_3d_missiles(
+					Vector3(mid_x + 36.0, 0.0, 0.0),
+					Vector3(mid_x - 80.0, 0.0, 0.0),
+					"RAIDER_CM",
+					clampi(enemy_cm_count, 1, 24),
 					true
 				)
 			elif next_side == "FRIENDLY_CM":
@@ -3036,7 +3075,7 @@ func _update_camera(delta: float) -> void:
 				var mp: Vector3 = _tracked_lead_missile.position
 				target_pos = mp
 				var zoom_scale: float = 1.0 + clampf(float(_tracking_salvo_count - 1) * 0.14, 0.0, 1.35)
-				var fwd_sign: float = -1.0 if _tracking_salvo_side == "ENEMY" else 1.0
+				var fwd_sign: float = -1.0 if _tracking_salvo_side.begins_with("ENEMY") else 1.0
 				match v:
 					0:
 						_shot_label = "SALVO QUARTER CHASE"
@@ -3202,6 +3241,9 @@ func _update_hud_labels() -> void:
 			if _tracking_salvo_side == "ENEMY":
 				_hud_scene_label.text = "TRACKING HOSTILE SALVO — %d INBOUND" % _tracking_salvo_count
 				_hud_detail_label.text = "Raider heavy anti-ship missiles accelerating through deep space toward Task Group 14.2."
+			elif _tracking_salvo_side == "ENEMY_CM":
+				_hud_scene_label.text = "TRACKING HOSTILE INTERCEPTORS — %d IN FLIGHT" % _tracking_salvo_count
+				_hud_detail_label.text = "Vaelor Hegemony Talon Cluster counter-missiles streaking toward our broadside."
 			elif _tracking_salvo_side == "FRIENDLY_CM":
 				_hud_scene_label.text = "TRACKING COUNTER-FIRE — %d IN FLIGHT" % _tracking_salvo_count
 				_hud_detail_label.text = "Republic high-G counter-missiles closing on the incoming hostile wave."
