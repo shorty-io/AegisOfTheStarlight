@@ -117,6 +117,118 @@ static func create_caledon_system() -> Resource:
 	return sys
 
 
+static func create_tarsis_reach_system() -> Resource:
+	# GDD §4.5 & §8 — Tarsis Reach (Mission 02A: Operation Starfall)
+	# F9V yellow-white star; 15.2 lm (1.83 AU) hyper-limit radius; target zone: Tarsis IV / Bastion
+	var sys = new()
+	sys.system_name = "Tarsis Reach"
+	sys.faction_tag = "VHN · Vaelor Hegemony Frontier Garrison"
+	sys.star_name = "Tarsis"
+	sys.spectral_class = "F9V Yellow-White Main Sequence"
+	sys.star_mass_solar = 1.12
+	sys.star_color = Color(1.0, 0.94, 0.80)
+	sys.hyper_limit_lm = 15.2
+	sys.hyper_limit_au = 1.83
+	# Exact triangle solution:
+	# - Distance(Star, Tarsis IV / Bastion at (10.0, 0.0)) = 12.06 lm (1.45 AU)
+	# - Distance(Star, TG 14.2 at (0.0, 0.0)) = 14.35 lm (just inside 15.2 lm Hyper-Limit!)
+	sys.star_world_origin_lm = Vector2(7.85, -11.98)
+
+	var bastion_angle: float = atan2(11.98, 2.15)
+	var gorgon_angle: float = deg_to_rad(42.0)
+
+	sys.bodies = [
+		{
+			"id": "tarsis_i",
+			"name": "TARSIS I (SLAG)",
+			"short_name": "TARSIS I",
+			"orbit_au": 0.38,
+			"orbit_lm": 3.16,
+			"angle_rad": deg_to_rad(-145.0),
+			"radius_px": 4.0,
+			"color": Color(0.72, 0.42, 0.28),
+			"has_rings": false,
+			"stations": [],
+			"trojans": [],
+			"notes": "Scorched iron-rich inner planet (0.38 AU). Automated Vaelor ore smelters."
+		},
+		{
+			"id": "tarsis_ii",
+			"name": "TARSIS II (REDOUBT)",
+			"short_name": "REDOUBT",
+			"orbit_au": 0.89,
+			"orbit_lm": 7.40,
+			"angle_rad": deg_to_rad(-38.0),
+			"radius_px": 5.5,
+			"color": Color(0.76, 0.58, 0.42),
+			"has_rings": false,
+			"stations": ["VHN Relay-4"],
+			"trojans": [],
+			"notes": "Arid frontier mining world (0.89 AU). Hosts Vaelor sector sensor relay."
+		},
+		{
+			"id": "tarsis_iv",
+			"name": "TARSIS IV (BASTION)",
+			"short_name": "TARSIS IV (BASTION)",
+			"orbit_au": 1.45,
+			"orbit_lm": 12.06,
+			"angle_rad": bastion_angle,
+			"radius_px": 7.8,
+			"color": Color(0.62, 0.44, 0.38),
+			"has_rings": false,
+			"stations": ["Depot 09 (Anvil Station)", "Bastion Highport"],
+			"trojans": [],
+			"notes": "Fortified Vaelor industrial world (1.45 AU). High orbit hosts Depot 09 (Anvil Station) — clandestine raider munitions drydock."
+		},
+		{
+			"id": "tarsis_v",
+			"name": "TARSIS V (GORGON)",
+			"short_name": "GORGON (ICE GIANT)",
+			"orbit_au": 4.80,
+			"orbit_lm": 39.92,
+			"angle_rad": gorgon_angle,
+			"radius_px": 9.8,
+			"color": Color(0.56, 0.68, 0.78),
+			"has_rings": true,
+			"stations": [],
+			"trojans": [
+				{"label": "VHN PICKET BUOY", "angle_rad": gorgon_angle - PI / 3.0}
+			],
+			"notes": "Ringed outer ice giant (4.80 AU). Patrol anchor for Vaelor outer pickets."
+		}
+	]
+
+	# Outer hyper-junction bearing vectors matching Sector Star Map
+	sys.hyper_junctions = [
+		{
+			"destination": "NEW GENEVA",
+			"faction": "Talos · Extraction Corridor",
+			"angle_rad": deg_to_rad(185.0),
+			"color": Color(0.30, 0.85, 1.0)
+		},
+		{
+			"destination": "KHOROS",
+			"faction": "VHN · Relief Squadron Vector",
+			"angle_rad": deg_to_rad(8.0),
+			"color": Color(1.0, 0.38, 0.32)
+		},
+		{
+			"destination": "OAKHAVEN",
+			"faction": "Vaelor Occupied",
+			"angle_rad": deg_to_rad(110.0),
+			"color": Color(0.95, 0.48, 0.36)
+		},
+		{
+			"destination": "CINDER",
+			"faction": "Talos Confederacy",
+			"angle_rad": deg_to_rad(255.0),
+			"color": Color(0.95, 0.78, 0.34)
+		}
+	]
+
+	return sys
+
+
 func get_body_world_lm(body: Dictionary) -> Vector2:
 	var r: float = float(body["orbit_lm"])
 	var a: float = float(body["angle_rad"])

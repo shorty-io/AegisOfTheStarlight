@@ -230,6 +230,7 @@ func _initialize() -> void:
 	_run_engineering_tests()
 	_run_combat_intensity_tests()
 	_run_campaign_state_tests()
+	_run_operation_starfall_tests()
 
 	if failures == 0:
 		print("Bridge command state tests passed.")
@@ -1301,6 +1302,74 @@ func _run_campaign_state_tests() -> void:
 	_check(s_cat["vhn_raider_bc"].armor_rating > s_cat["rans_warspite_cl"].armor_rating, "Vaelor Battlecruiser has thicker armor than Warspite")
 	_check(s_cat["rans_spectre_ff"].max_acceleration_g > s_cat["rans_warspite_cl"].max_acceleration_g, "Spectre scout frigate accelerates faster than Warspite")
 	_check_equal(s_cat["rans_warspite_cl"].get_broadside_salvos_capacity(), 6, "Warspite 36-missile magazine / 6 tubes yields 6 full broadsides")
+
+
+func _run_operation_starfall_tests() -> void:
+	var CampaignScript = preload("res://scripts/campaign_state.gd")
+	var m02a = MissionDataScript.create_mission_02a_starfall(20261221)
+	var st = BridgeState.new(20261221, m02a)
+
+	# 1. Tarsis Reach system, Spectre + Warspite pod reinforcements, unshielded Anvil Station
+	_check(st.is_operation_starfall(), "Mission 02A reports is_operation_starfall() = true")
+	_check_equal(st.star_system_data.system_name, "Tarsis Reach", "Operation Starfall loads Tarsis Reach system atlas")
+	_check_near(st.star_system_data.hyper_limit_lm, 15.2, "Tarsis Reach hyper-limit is 15.2 lm")
+	_check_equal(st.ew_decoy_charges, 3, "RANS Spectre provides 3 Ghost Decoy Drone charges")
+	_check_equal(st.warspite_salvos_remaining, 5, "Warspite external pod rack provides 5 total broadside/pod salvos")
+	_check_near(st.cruiser_group_hull_hp, 120.0, "Anvil Station starts at 120 hull HP")
+	_check_near(st.cruiser_group_sidewall_hp, 0.0, "Anvil Station starts unshielded while Hammerfall is cold")
+	_check(not st.tarsis_alarm_triggered, "TG 14.2 enters Tarsis Reach under EMCON stealth")
+	_check_equal(st.get_available_contact_ids(), ["cruisers"], "Anvil Station is immediately targetable at T+00:00 without duplicate ghost")
+	_check(st.can_order_intercept_course(BridgeState.InterceptCourse.BROADSIDE_CLOSURE), "Stealth approach course to Anvil Station is plottable under Cruise/EMCON at T+00:00")
+
+	# 2. Passive EMCON holds enemy waves; Spectre Ghost Decoy Drone completely fools pickets during stealth approach
+	st.advance_frame(60.0, 10.0) # T+10:00
+	_check(not st.tarsis_alarm_triggered, "Passive EMCON keeps Tarsis Alarm silent before picket sweep")
+	_check(st.deploy_ew_decoy(), "RANS Spectre deploys Ghost Decoy Drone")
+	st.advance_frame(120.0, 10.0) # T+30:00 (well past T+18:00 picket sweep!)
+	_check(st.picket_spoofed_by_decoy, "Spectre Ghost Decoy Drone spoofs VHN Picket Destroyers")
+	_check(not st.tarsis_alarm_triggered, "Spoofed pickets stay fooled throughout passive stealth approach")
+
+	# 3. Switching to Active Radar trips Tarsis Alarm -> Hammerfall cold-start -> undocks after 6:00
+	st.toggle_alert_state()
+	_check(st.request_sensor_mode(BridgeState.SensorMode.ACTIVE), "Active Radar order queues")
+	st.advance_frame(7.0, 10.0) # 70s -> Active Radar online
+	_check(st.tarsis_alarm_triggered, "Active Radar trips Tarsis Alarm immediately")
+	_check(not st.hammerfall_undocked, "VHN Hammerfall still spooling up cold reactors immediately after alarm")
+	st.advance_frame(37.0, 10.0) # +370s (> 360s spool-up)
+	_check(st.hammerfall_undocked, "VHN Hammerfall undocks after 6-minute cold-start spool-up")
+	_check(st.cruiser_group_sidewall_hp > 0.0, "Undocked Hammerfall interposes sidewalls over Anvil Station")
+
+	# 4. Anvil Station never disengages or hypers out when damaged; destroying it + Hyper Out = VICTORY
+	st.cruiser_group_hull_hp = 25.0
+	st._evaluate_cruiser_morale()
+	_check_equal(st.get_cruiser_group_state_name(), "ACTIVE", "Damaged Anvil Station stays ACTIVE and never disengages or hypers out")
+	st.cruiser_group_hull_hp = 0.0
+	st._evaluate_cruiser_morale()
+	st.advance_frame(1.0, 1.0)
+	_check(st.anvil_station_destroyed, "Destroying orbital depot sets anvil_station_destroyed = true")
+	_check_equal(st.get_mission_outcome_name(), "IN_PROGRESS", "Mission remains active until Task Group 14.2 extracts via Hyper Out")
+	_check(not st.can_order_caledon_orbit(), "Caledon orbit button is disabled in Operation Starfall")
+	# Verify no stale-timestamp instant-impact enemy salvos killed Warspite during stealth raid past T+30:00
+	_check_near(st.warspite_hull_hp, 100.0, "No stale-timestamp instant-impact enemy missiles damaged Warspite after T+30:00 alarm")
+	# Simulate clean extraction after intercepting threats (clear pending inbound salvos)
+	for em in st._enemy_missiles:
+		em["state"] = BridgeState.EnemyMissileState.INTERCEPTED
+	st._relief_salvo_launched = true
+	_check(st.order_hyper_out(), "Hyper Out extraction order queues cleanly")
+	st.advance_frame(6.0, 10.0)
+	var steps: int = 0
+	while st.mission_outcome == BridgeState.MissionOutcome.IN_PROGRESS and steps < 120:
+		st.advance_frame(0.5, BridgeState.HYPER_WARP_TIME_MULTIPLIER)
+		steps += 1
+	_check_equal(st.get_mission_outcome_name(), "VICTORY", "Hyper Out after destroying Anvil Station resolves as DECISIVE VICTORY")
+
+	# 5. CampaignState applies -2 VHN Industry & -1 VHN Economy on Operation Starfall victory
+	var camp = CampaignScript.new()
+	camp.save_enabled = false
+	camp.record_mission_02a_result("VICTORY", true, true, 1200.0)
+	_check_equal(int(camp.faction_modifiers.get("VHN", {}).get("industry", 0)), -2, "Operation Starfall victory inflicts -2 VHN Industrial Capacity")
+	_check_equal(int(camp.faction_modifiers.get("VHN", {}).get("economy", 0)), -1, "Operation Starfall victory inflicts -1 VHN Economic Output")
+	camp.free()
 
 
 func _check_equal(actual: Variant, expected: Variant, description: String) -> void:

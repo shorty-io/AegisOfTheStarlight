@@ -794,6 +794,7 @@ func _on_launch_mission_pressed() -> void:
 	var mdef: Dictionary = camp.get_mission_definition(_selected_mission_id)
 	if not bool(mdef.get("playable", false)):
 		return
+	camp.active_mission_id = _selected_mission_id
 	if _overlay_mode:
 		mission_launch_requested.emit(_selected_mission_id)
 	else:

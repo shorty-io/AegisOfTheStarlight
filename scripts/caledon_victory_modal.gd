@@ -17,6 +17,8 @@ const COLOR_ALERT: Color = Color(0.96, 0.36, 0.34)
 
 const VIDEO_INTEL_PATH: String = "res://assets/video/victory_caledon_intel.ogv"
 const VIDEO_UNID_PATH: String = "res://assets/video/victory_caledon_unid.ogv"
+const VIDEO_M02A_VICTORY_PATH: String = "res://assets/video/victory_m02a.ogv"
+const VIDEO_M02A_ABORTED_PATH: String = "res://assets/video/aborted_m02a.ogv"
 
 const CUES_INTEL: Array[Dictionary] = [
 	{"t": 0.0, "sub": "[MACALLISTER] \"Welcome to Caledon Prime orbit, Warspite. Please accept our deepest apologies that our pickets failed to detect and pursue those raiders ourselves.\""},
@@ -28,18 +30,35 @@ const CUES_UNID: Array[Dictionary] = [
 	{"t": 7.4, "sub": "[HALDANE] \"This criminal ambush by unflagged raiders disgusts us all. We will investigate thoroughly — and Caledon is eager to build a lasting, fruitful partnership with the Republic.\""}
 ]
 
+const CUES_M02A_VICTORY: Array[Dictionary] = [
+	{"t": 0.0, "sub": "[ADM. VANCE] \"Outstanding work, Commander. Intelligence confirms Anvil Station is gone. You just starved Vaelor's entire raider fleet of missile pods.\""},
+	{"t": 8.2, "sub": "[ADM. VANCE] \"Return to sector command—the initiative is ours. Vance out.\""}
+]
+
+const CUES_M02A_ABORTED: Array[Dictionary] = [
+	{"t": 0.0, "sub": "[ADM. VANCE] \"You made the right call saving Warspite, Commander. But Anvil Station is still arming Vaelor's fleet.\""},
+	{"t": 7.2, "sub": "[ADM. VANCE] \"Expect a harder push toward Vespera—regroup at sector command. Vance out.\""}
+]
+
 var _portrait_rect: TextureRect
 var _video_player: VideoStreamPlayer
 var _stream_intel: VideoStreamTheora
 var _stream_unid: VideoStreamTheora
+var _stream_m02a_victory: VideoStreamTheora
+var _stream_m02a_aborted: VideoStreamTheora
 var _feed_overlay: CaledonFeedOverlay
+var _header_sub_label: Label
+var _header_title_label: Label
 var _subtitle_label: Label
 var _status_label: Label
 var _intel_badge_label: Label
 var _summary_label: Label
+var _replay_btn: Button
 var _comm_bus_idx: int = -1
 var _has_video: bool = false
 var _intel_captured: bool = false
+var _starfall_mode: bool = false
+var _starfall_victory: bool = false
 var _muted: bool = false
 var _elapsed: float = 0.0
 var _speech_level: float = 0.0
@@ -52,6 +71,11 @@ class CaledonFeedOverlay extends Control:
 	var speaking: bool = false
 	var speech_level: float = 0.0
 	var transmission_ended: bool = false
+	var relay_live_text: String = "ORBITAL RELAY  ·  HIGHWATCH CONTROL (CALEDON PRIME)"
+	var relay_end_text: String = "TRANSMISSION ENDED  ·  ORBITAL DOCKING CLEARED"
+	var channel_text: String = "DIPLOMATIC CHANNEL // CSDF"
+	var speaker_line_1: String = "F. MACALLISTER (HIGHWATCH) & AMB. D. HALDANE"
+	var speaker_line_2: String = "CALEDON ORBITAL CONTROL & PARLIAMENTARY DELEGATION"
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -88,13 +112,13 @@ class CaledonFeedOverlay extends Control:
 		var blink: bool = fmod(elapsed, 1.1) < 0.65
 		var dot_col: Color = Color(0.45, 0.55, 0.62) if transmission_ended else (Color(0.32, 0.94, 0.68) if blink else Color(0.10, 0.36, 0.26))
 		draw_circle(Vector2(20.0, 15.0), 4.2, dot_col)
-		var relay_txt: String = "TRANSMISSION ENDED  ·  ORBITAL DOCKING CLEARED" if transmission_ended else "ORBITAL RELAY  ·  HIGHWATCH CONTROL (CALEDON PRIME)"
+		var relay_txt: String = relay_end_text if transmission_ended else relay_live_text
 		draw_string(font, Vector2(30.0, 19.0), relay_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.76, 0.96, 0.90))
 
 		draw_string(
 			font,
 			Vector2(w - 208.0, 19.0),
-			"DIPLOMATIC CHANNEL // CSDF",
+			channel_text,
 			HORIZONTAL_ALIGNMENT_LEFT,
 			-1,
 			10,
@@ -118,7 +142,7 @@ class CaledonFeedOverlay extends Control:
 		draw_string(
 			font,
 			Vector2(w - 318.0, h - 22.0),
-			"F. MACALLISTER (HIGHWATCH) & AMB. D. HALDANE",
+			speaker_line_1,
 			HORIZONTAL_ALIGNMENT_LEFT,
 			-1,
 			10,
@@ -127,7 +151,7 @@ class CaledonFeedOverlay extends Control:
 		draw_string(
 			font,
 			Vector2(w - 318.0, h - 9.0),
-			"CALEDON ORBITAL CONTROL & PARLIAMENTARY DELEGATION",
+			speaker_line_2,
 			HORIZONTAL_ALIGNMENT_LEFT,
 			-1,
 			9,
@@ -151,12 +175,38 @@ func _preload_videos() -> void:
 	if ResourceLoader.exists(VIDEO_UNID_PATH) or FileAccess.file_exists(ProjectSettings.globalize_path(VIDEO_UNID_PATH)):
 		_stream_unid = VideoStreamTheora.new()
 		_stream_unid.file = VIDEO_UNID_PATH
+	if ResourceLoader.exists(VIDEO_M02A_VICTORY_PATH) or FileAccess.file_exists(ProjectSettings.globalize_path(VIDEO_M02A_VICTORY_PATH)):
+		_stream_m02a_victory = VideoStreamTheora.new()
+		_stream_m02a_victory.file = VIDEO_M02A_VICTORY_PATH
+	if ResourceLoader.exists(VIDEO_M02A_ABORTED_PATH) or FileAccess.file_exists(ProjectSettings.globalize_path(VIDEO_M02A_ABORTED_PATH)):
+		_stream_m02a_aborted = VideoStreamTheora.new()
+		_stream_m02a_aborted.file = VIDEO_M02A_ABORTED_PATH
+
+
+func _active_cues() -> Array[Dictionary]:
+	if _starfall_mode:
+		return CUES_M02A_VICTORY if _starfall_victory else CUES_M02A_ABORTED
+	return CUES_INTEL if _intel_captured else CUES_UNID
 
 
 func start_victory_call(intel_captured: bool, summary_text: String, muted: bool = false) -> void:
+	_starfall_mode = false
 	_intel_captured = intel_captured
 	_muted = muted
 	_summary_label.text = summary_text
+	if _header_sub_label != null:
+		_header_sub_label.text = "INCOMING DIPLOMATIC COMM  ·  CALEDON PRIME ORBIT"
+	if _header_title_label != null:
+		_header_title_label.text = "MISSION 01 VICTORY — WELCOME TO CALEDON PRIME"
+	if _replay_btn != null:
+		_replay_btn.text = "REPLAY M01"
+	if _feed_overlay != null:
+		_feed_overlay.relay_live_text = "ORBITAL RELAY  ·  HIGHWATCH CONTROL (CALEDON PRIME)"
+		_feed_overlay.relay_end_text = "TRANSMISSION ENDED  ·  ORBITAL DOCKING CLEARED"
+		_feed_overlay.channel_text = "DIPLOMATIC CHANNEL // CSDF"
+		_feed_overlay.speaker_line_1 = "F. MACALLISTER (HIGHWATCH) & AMB. D. HALDANE"
+		_feed_overlay.speaker_line_2 = "CALEDON ORBITAL CONTROL & PARLIAMENTARY DELEGATION"
+	_load_portrait("res://assets/portraits/caledon_welcome.jpg")
 	if _intel_captured:
 		_intel_badge_label.text = "VAELOR HEGEMONY UNMASKED — USFN PROTEST FILED"
 		_intel_badge_label.add_theme_color_override("font_color", COLOR_GOLD)
@@ -165,6 +215,51 @@ func start_victory_call(intel_captured: bool, summary_text: String, muted: bool 
 		_intel_badge_label.add_theme_color_override("font_color", COLOR_GHOST)
 
 	var active_stream: VideoStreamTheora = _stream_intel if _intel_captured else _stream_unid
+	_start_stream(active_stream, "INCOMING DIPLOMATIC COMM — CALEDON PRIME")
+
+
+func start_starfall_debrief_call(is_victory: bool, summary_text: String, muted: bool = false) -> void:
+	_starfall_mode = true
+	_starfall_victory = is_victory
+	_muted = muted
+	_summary_label.text = summary_text
+	if _header_sub_label != null:
+		_header_sub_label.text = "HOME FLEET SUBSPACE DEBRIEF  ·  HIGHGATE COMMAND"
+	if _header_title_label != null:
+		_header_title_label.text = (
+			"OPERATION STARFALL — DECISIVE VICTORY"
+			if is_victory
+			else "OPERATION STARFALL — RAID ABORTED (EXTRACTED)"
+		)
+	if _replay_btn != null:
+		_replay_btn.text = "REPLAY M02A"
+	if _feed_overlay != null:
+		_feed_overlay.relay_live_text = "LIVE QUANTUM RELAY  ·  ALCYONE HIGHGATE"
+		_feed_overlay.relay_end_text = "TRANSMISSION ENDED  ·  ORDERS LOGGED"
+		_feed_overlay.channel_text = "HOME FLEET // STARLIGHT"
+		_feed_overlay.speaker_line_1 = "ADM. A. VANCE & CMDR. C. THORNE (RNI)"
+		_feed_overlay.speaker_line_2 = "HOME FLEET COMMAND & NAVAL INTELLIGENCE"
+	_load_portrait("res://assets/portraits/starfall_briefing_duo.jpg")
+	if is_victory:
+		_intel_badge_label.text = "ANVIL STATION DESTROYED · -2 VHN IND / -1 ECO"
+		_intel_badge_label.add_theme_color_override("font_color", COLOR_CALEDON)
+	else:
+		_intel_badge_label.text = "RAID ABORTED · ANVIL STATION STILL ACTIVE"
+		_intel_badge_label.add_theme_color_override("font_color", COLOR_GOLD)
+
+	# Lazy-load in case the OGV was added after _ready()
+	if _stream_m02a_victory == null and (ResourceLoader.exists(VIDEO_M02A_VICTORY_PATH) or FileAccess.file_exists(ProjectSettings.globalize_path(VIDEO_M02A_VICTORY_PATH))):
+		_stream_m02a_victory = VideoStreamTheora.new()
+		_stream_m02a_victory.file = VIDEO_M02A_VICTORY_PATH
+	if _stream_m02a_aborted == null and (ResourceLoader.exists(VIDEO_M02A_ABORTED_PATH) or FileAccess.file_exists(ProjectSettings.globalize_path(VIDEO_M02A_ABORTED_PATH))):
+		_stream_m02a_aborted = VideoStreamTheora.new()
+		_stream_m02a_aborted.file = VIDEO_M02A_ABORTED_PATH
+
+	var active_stream: VideoStreamTheora = _stream_m02a_victory if is_victory else _stream_m02a_aborted
+	_start_stream(active_stream, "INCOMING HOME FLEET DEBRIEF — ALCYONE HIGHGATE")
+
+
+func _start_stream(active_stream: VideoStreamTheora, status_txt: String) -> void:
 	_has_video = active_stream != null
 	if _feed_overlay != null:
 		_feed_overlay.transmission_ended = false
@@ -172,6 +267,7 @@ func start_victory_call(intel_captured: bool, summary_text: String, muted: bool 
 	visible = true
 	move_to_front()
 
+	var cues: Array[Dictionary] = _active_cues()
 	if _has_video and is_instance_valid(_video_player):
 		_video_player.stop()
 		_video_player.stream = active_stream
@@ -181,18 +277,16 @@ func start_victory_call(intel_captured: bool, summary_text: String, muted: bool 
 		_video_player.visible = true
 		_video_start_delay = 0.0
 		_speaking = true
-		_status_label.text = "INCOMING DIPLOMATIC COMM — CALEDON PRIME"
+		_status_label.text = status_txt
 		_status_label.add_theme_color_override("font_color", COLOR_GOLD)
-		var cues: Array[Dictionary] = CUES_INTEL if _intel_captured else CUES_UNID
 		_subtitle_label.text = cues[0]["sub"]
 		call_deferred("_begin_video_playback")
 	else:
 		_portrait_rect.visible = true
 		_video_player.visible = false
 		_speaking = false
-		var cues: Array[Dictionary] = CUES_INTEL if _intel_captured else CUES_UNID
 		_subtitle_label.text = cues[0]["sub"] + "\n" + cues[1]["sub"]
-		_status_label.text = "ORBITAL WELCOME RECEIVED — CALEDON PRIME PARKING ORBIT"
+		_status_label.text = status_txt
 
 
 func _begin_video_playback() -> void:
@@ -216,7 +310,11 @@ func _on_video_finished() -> void:
 	if _feed_overlay != null:
 		_feed_overlay.transmission_ended = true
 		_feed_overlay.speaking = false
-	_status_label.text = "TRANSMISSION COMPLETE — MISSION 01 ACCOMPLISHED!"
+	_status_label.text = (
+		("TRANSMISSION COMPLETE — OPERATION STARFALL ACCOMPLISHED!" if _starfall_victory else "TRANSMISSION COMPLETE — TASK GROUP EXTRACTED.")
+		if _starfall_mode
+		else "TRANSMISSION COMPLETE — MISSION 01 ACCOMPLISHED!"
+	)
 	_status_label.add_theme_color_override("font_color", COLOR_CALEDON)
 
 
@@ -251,7 +349,7 @@ func _process(delta: float) -> void:
 
 	if video_playing:
 		var vt: float = _video_player.stream_position
-		var cues: Array[Dictionary] = CUES_INTEL if _intel_captured else CUES_UNID
+		var cues: Array[Dictionary] = _active_cues()
 		var active_sub: String = cues[0]["sub"]
 		for cue in cues:
 			if vt >= float(cue["t"]):
@@ -266,10 +364,9 @@ func _process(delta: float) -> void:
 		_feed_overlay.queue_redraw()
 
 
-func _load_portrait() -> void:
+func _load_portrait(res_path: String = "res://assets/portraits/caledon_welcome.jpg") -> void:
 	if not is_instance_valid(_portrait_rect):
 		return
-	var res_path: String = "res://assets/portraits/caledon_welcome.jpg"
 	if ResourceLoader.exists(res_path):
 		var tex: Resource = ResourceLoader.load(res_path)
 		if tex is Texture2D:
@@ -339,8 +436,10 @@ func _build_ui() -> void:
 	var hdr_left: VBoxContainer = VBoxContainer.new()
 	hdr_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr_left.add_theme_constant_override("separation", 2)
-	hdr_left.add_child(_make_label("INCOMING DIPLOMATIC COMM  ·  CALEDON PRIME ORBIT", 11, COLOR_CALEDON))
-	hdr_left.add_child(_make_label("MISSION 01 VICTORY — WELCOME TO CALEDON PRIME", 18, COLOR_TEXT))
+	_header_sub_label = _make_label("INCOMING DIPLOMATIC COMM  ·  CALEDON PRIME ORBIT", 11, COLOR_CALEDON)
+	hdr_left.add_child(_header_sub_label)
+	_header_title_label = _make_label("MISSION 01 VICTORY — WELCOME TO CALEDON PRIME", 18, COLOR_TEXT)
+	hdr_left.add_child(_header_title_label)
 	hdr.add_child(hdr_left)
 
 	var badge: PanelContainer = PanelContainer.new()
@@ -430,7 +529,13 @@ func _build_ui() -> void:
 
 	var replay_comm_btn: Button = _make_button("REPLAY COMM", COLOR_GHOST)
 	replay_comm_btn.custom_minimum_size = Vector2(122.0, 38.0)
-	replay_comm_btn.pressed.connect(func() -> void: start_victory_call(_intel_captured, _summary_label.text, _muted))
+	replay_comm_btn.pressed.connect(
+		func() -> void:
+			if _starfall_mode:
+				start_starfall_debrief_call(_starfall_victory, _summary_label.text, _muted)
+			else:
+				start_victory_call(_intel_captured, _summary_label.text, _muted)
+	)
 	frow.add_child(replay_comm_btn)
 
 	var inspect_btn: Button = _make_button("INSPECT", COLOR_MUTED)
@@ -442,14 +547,14 @@ func _build_ui() -> void:
 	)
 	frow.add_child(inspect_btn)
 
-	var replay_btn: Button = _make_button("REPLAY M01", COLOR_MUTED)
-	replay_btn.custom_minimum_size = Vector2(114.0, 38.0)
-	replay_btn.pressed.connect(
+	_replay_btn = _make_button("REPLAY M01", COLOR_MUTED)
+	_replay_btn.custom_minimum_size = Vector2(114.0, 38.0)
+	_replay_btn.pressed.connect(
 		func() -> void:
 			stop_call()
 			replay_requested.emit()
 	)
-	frow.add_child(replay_btn)
+	frow.add_child(_replay_btn)
 
 	var sector_btn: Button = _make_button("PROCEED TO SECTOR MAP →", COLOR_CALEDON)
 	sector_btn.custom_minimum_size = Vector2(205.0, 38.0)

@@ -358,6 +358,10 @@ var _showcase_burn_timer: float = 0.0
 var _warspite_node: Node3D
 var _spitfire_node: Node3D
 var _gallant_node: Node3D
+var _spectre_node: Node3D
+var _spectre_plumes: Array = []
+var _anvil_station_node: Node3D
+var _is_operation_starfall: bool = false
 var _warspite_plumes: Array[Node3D] = []
 var _spitfire_plumes: Array[Node3D] = []
 var _gallant_plumes: Array[Node3D] = []
@@ -471,7 +475,45 @@ func _ready() -> void:
 
 func set_mission_state(state) -> void:
 	_mission_state = state
+	_is_operation_starfall = (
+		state != null
+		and state.has_method("is_operation_starfall")
+		and state.is_operation_starfall()
+	)
+	_sync_mission_3d_assets()
 	_reset_event_trackers()
+
+
+func _sync_mission_3d_assets() -> void:
+	if _scene_root == null:
+		return
+	if _is_operation_starfall:
+		if _spectre_node == null:
+			var spectre: Dictionary = ShipMeshBuilder.build_republic_frigate("FF-19")
+			_spectre_node = spectre["root"]
+			_spectre_plumes = spectre["plumes"]
+			_friendly_pd_turrets.append_array(spectre["pd_turrets"])
+			_spectre_node.position = Vector3(5.8, 2.2, -8.2)
+			_scene_root.add_child(_spectre_node)
+		_spectre_node.visible = true
+		if _anvil_station_node == null and _enemy_cruiser_group != null:
+			var anvil: Dictionary = ShipMeshBuilder.build_anvil_station()
+			_anvil_station_node = anvil["root"]
+			_anvil_station_node.position = Vector3(16.0, 0.0, 4.0)
+			_enemy_cl_pd_turrets.append_array(anvil["pd_turrets"])
+			_enemy_cruiser_group.add_child(_anvil_station_node)
+		if _anvil_station_node != null:
+			_anvil_station_node.visible = true
+		# In Operation Starfall, VHN Hammerfall is a single heavy cruiser guarding Anvil Station
+		if _enemy_cl_nodes.size() >= 2:
+			_enemy_cl_nodes[1].visible = false
+	else:
+		if _spectre_node != null:
+			_spectre_node.visible = false
+		if _anvil_station_node != null:
+			_anvil_station_node.visible = false
+		if _enemy_cl_nodes.size() >= 2:
+			_enemy_cl_nodes[1].visible = true
 
 
 func is_in_battle_sequence() -> bool:
@@ -805,6 +847,7 @@ func _build_friendly_task_group() -> void:
 	_friendly_pd_turrets.append_array(gallant["pd_turrets"])
 	_gallant_node.position = Vector3(-6.5, -1.2, 9.2)
 	_scene_root.add_child(_gallant_node)
+	_sync_mission_3d_assets()
 
 
 func _build_enemy_forces() -> void:
@@ -858,6 +901,7 @@ func _build_enemy_forces() -> void:
 	_marine_shuttle_node.position = Vector3(-28.0, 9.0, -34.0)
 	_marine_shuttle_node.visible = false
 	_enemy_cruiser_group.add_child(_marine_shuttle_node)
+	_sync_mission_3d_assets()
 
 	# Side-airlock pulsing docking beacon illuminating the Vaelor Hegemony battlecruiser's port flank
 	_marine_dock_light = OmniLight3D.new()
@@ -1600,6 +1644,9 @@ func _update_3d_ships(delta: float) -> void:
 		p.visible = not in_parking_orbit
 		p.scale = Vector3(e_len, 1.0, 1.0)
 	for p in _gallant_plumes:
+		p.visible = not in_parking_orbit
+		p.scale = Vector3(e_len, 1.0, 1.0)
+	for p in _spectre_plumes:
 		p.visible = not in_parking_orbit
 		p.scale = Vector3(e_len, 1.0, 1.0)
 

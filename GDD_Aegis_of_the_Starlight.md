@@ -280,6 +280,7 @@ Hyper-limit radii scale directly with primary stellar mass and luminosity—mean
 | **Name** | **Faction** | **Role / Function** | **Notes & First Appearance** |
 | :--- | :--- | :--- | :--- |
 | **Fleet Admiral Alistair Vance** | Republic of Alcyone (`RANS`) | Commander-in-Chief, Republic Home Fleet *(Highgate Command, Alcyone)* | Issues eyes-only encrypted subspace briefings to Task Group 14.2 (*Mission 01: Diplomatic Immunity*). |
+| **Commander Clara Thorne** | Republic of Alcyone (`RANS` / `RNI`) | Chief Threat Analyst, Republic Naval Intelligence *(Highgate Command, Alcyone)* | Of Japanese heritage; delivers tactical & signals intelligence breakdowns alongside Admiral Vance (*Mission 02A: Operation Starfall* & *Mission 02B: Ghost Trail*). |
 | **Special Envoy Elena Rostova** | Republic of Alcyone (`RANS`) | Senior Republic Diplomatic Envoy | Travels covertly aboard *RANS Warspite* to negotiate the Caledon Mutual Defense & Sensor-Sharing Accord (*Mission 01*). |
 | **Station Master Fiona MacAllister** | Caledon (`CSDF`) | Station Master, *Highwatch Orbital Control* *(Caledon Prime)* | Commands Caledon Prime's orbital traffic and customs defense grid; welcomes *TG 14.2* into parking orbit (*Mission 01 Victory*). |
 | **Ambassador Duncan Haldane** | Caledon (`CSDF` / Parliament) | Senior Diplomatic Envoy, Caledon Parliament | Condemns the raider assault (filing an official protest with the `USFN` if *The Vaelor Hegemony* is unmasked) and champions a formal Republic–Caledon partnership (*Mission 01 Victory*). |

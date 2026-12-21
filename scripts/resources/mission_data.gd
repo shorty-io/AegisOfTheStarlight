@@ -113,3 +113,109 @@ static func create_mission_01_default(custom_seed: int = 20261213) -> Resource:
 		"lateral_spread_lm": 0.05
 	})
 	return mission
+
+
+static func create_mission_02a_starfall(custom_seed: int = 20261221) -> Resource:
+	# GDD §8 — Mission 02A: Operation Starfall (Tarsis Reach Deep-Strike Depot Raid)
+	var mission: Resource = new()
+	mission.mission_id = "mission_02a"
+	mission.title = "MISSION 02A: OPERATION STARFALL"
+	mission.location = "Tarsis Reach (Vaelor Hegemony Frontier Garrison)"
+	mission.objective = "Destroy Depot 09 (Anvil Station) in Tarsis IV orbit and Hyper Out intact"
+	mission.random_seed = custom_seed
+	# Stealth approach: Anvil Station orbital ghost is mapped at T+00:00; VHN pickets appear at T+02:00
+	mission.destroyer_report_time_seconds = 120.0
+	mission.cruiser_report_time_seconds = 0.0
+	mission.enemy_launch_time_seconds = 1080.0
+	mission.enemy_impact_time_seconds = 2280.0
+	mission.flank_launch_time_seconds = 900.0
+	mission.flank_report_time_seconds = 1020.0
+	mission.flank_impact_time_seconds = 1260.0
+	mission.wave_2_launch_time_seconds = 1320.0
+	mission.wave_2_report_time_seconds = 1680.0
+	mission.wave_2_impact_time_seconds = 2400.0
+	# Reinforced TG 14.2: Warspite carries +1 External Missile Pod rack (5 salvos total), Spitfire +1 CM
+	mission.counter_salvo_charges = 3
+	mission.offensive_salvo_charges = 3
+	mission.warspite_salvo_charges = 5
+	mission.salvo_reload_seconds = 110.0
+	mission.base_enemy_jammer_strength = 1.6
+	mission.base_enemy_decoy_strength = 0.9
+
+	var catalog: Dictionary = ShipDataScript.create_catalog()
+	var warspite = catalog.get("rans_warspite", ShipDataScript.create({
+		"ship_id": "warspite",
+		"display_name": "RANS Warspite",
+		"hull_class": "CL",
+		"class_name_label": "Vanguard-class",
+		"role": "Flagship / Pod Strike",
+		"max_hull_hp": 100.0,
+		"max_sidewall_hp": 100.0,
+		"base_pd_probability": 0.25,
+		"screen_pd_bonus": 0.35,
+		"sensor_strength_passive": 8.0,
+		"sensor_strength_active": 16.0
+	}))
+	var spitfire = catalog.get("rans_spitfire", ShipDataScript.create({
+		"ship_id": "spitfire",
+		"display_name": "RANS Spitfire",
+		"hull_class": "DD",
+		"class_name_label": "Escort Destroyer",
+		"role": "CM / PD Screen",
+		"max_acceleration_mps2": 40000.0
+	}))
+	var gallant = catalog.get("rans_gallant", ShipDataScript.create({
+		"ship_id": "gallant",
+		"display_name": "RANS Gallant",
+		"hull_class": "DD",
+		"class_name_label": "Escort Destroyer",
+		"role": "Strike / Active EW",
+		"max_acceleration_mps2": 40000.0
+	}))
+	var spectre = catalog.get("rans_spectre", ShipDataScript.create({
+		"ship_id": "spectre",
+		"display_name": "RANS Spectre",
+		"hull_class": "FF",
+		"class_name_label": "Scout Frigate",
+		"role": "Stealth Picket / EW Ghost Drones",
+		"max_acceleration_mps2": 45000.0,
+		"sensor_strength_passive": 11.5,
+		"sensor_strength_active": 20.0
+	}))
+
+	mission.flagship_data = warspite
+	var ships: Array[Resource] = [warspite, spitfire, gallant, spectre]
+	mission.friendly_ships = ships
+
+	mission.enemy_missile_data = MissileDataScript.create({
+		"missile_id": "vhn_ironclad_asm",
+		"display_name": "Vaelor Heavy Salvo",
+		"speed_c": 0.38,
+		"base_hit_probability": 1.0,
+		"warhead_damage": 38.0,
+		"salvo_size": 4,
+		"lateral_spread_lm": 0.08
+	})
+	mission.counter_missile_data = MissileDataScript.create({
+		"missile_id": "rans_aegis_cm",
+		"display_name": "Spitfire Aegis CM Salvo",
+		"speed_c": 0.42,
+		"base_hit_probability": 0.82,
+		"warhead_damage": 0.0,
+		"pn_navigation_constant": 3.4,
+		"max_lateral_acceleration_mps2": 420000.0,
+		"salvo_size": 4,
+		"lateral_spread_lm": 0.04
+	})
+	mission.offensive_missile_data = MissileDataScript.create({
+		"missile_id": "rans_pod_strike",
+		"display_name": "Republic Pod / Broadside Salvo",
+		"speed_c": 0.44,
+		"base_hit_probability": 0.80,
+		"warhead_damage": 52.0,
+		"pn_navigation_constant": 3.5,
+		"max_lateral_acceleration_mps2": 440000.0,
+		"salvo_size": 2,
+		"lateral_spread_lm": 0.05
+	})
+	return mission

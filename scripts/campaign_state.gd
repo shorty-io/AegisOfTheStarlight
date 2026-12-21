@@ -30,8 +30,8 @@ const MISSION_CATALOG: Dictionary = {
 		"system_id": "tarsis_reach",
 		"branch_label": "BRANCH A — UNMASKED (INTEL CAPTURED)",
 		"summary": "Deep-strike stealth raid on Vaelor Depot 09 (Anvil Station) in Tarsis Reach. Reinforced with RANS Spectre (FF-19) and Warspite Missile Pods.",
-		"scene_path": "",
-		"playable": false
+		"scene_path": "res://scenes/bridge_ui_mockup.tscn",
+		"playable": true
 	},
 	"mission_02b": {
 		"id": "mission_02b",
@@ -133,6 +133,32 @@ func record_mission_01_result(outcome: String, intel_captured: bool, sim_time_se
 		active_mission_id = "mission_02b"
 		var tag: String = "M01 VICTORY (NO INTEL)" if outcome == "VICTORY" else "M01 ESCAPED"
 		_add_log("%s: Raiders remain unidentified. Unlocked Ghost Trail recon in New Geneva." % tag)
+
+	save_campaign()
+	campaign_updated.emit()
+
+
+func record_mission_02a_result(
+	outcome: String,
+	anvil_destroyed: bool,
+	hammerfall_crippled: bool = false,
+	sim_time_seconds: float = 0.0
+) -> void:
+	if outcome != "VICTORY" and outcome != "ESCAPED":
+		return
+	completed_missions["mission_02a"] = {
+		"outcome": outcome,
+		"anvil_destroyed": anvil_destroyed,
+		"hammerfall_crippled": hammerfall_crippled,
+		"sim_time_seconds": sim_time_seconds
+	}
+	if outcome == "VICTORY" and anvil_destroyed:
+		# GDD §8.1: Destroying Anvil Station inflicts -2 Industry and -1 Economy on Vaelor Hegemony
+		set_faction_modifier("VHN", "industry", -2)
+		set_faction_modifier("VHN", "economy", -1)
+		_add_log("M02A DECISIVE VICTORY: Depot 09 (Anvil Station) destroyed in Tarsis Reach! -2 VHN Industry, -1 VHN Economy.")
+	else:
+		_add_log("M02A ABORTED RAID: Task Group 14.2 extracted from Tarsis Reach before destroying Anvil Station.")
 
 	save_campaign()
 	campaign_updated.emit()

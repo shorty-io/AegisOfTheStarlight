@@ -37,6 +37,7 @@ const BRIEFING_SEGMENTS: Array[Dictionary] = [
 ]
 
 const VIDEO_BRIEFING_PATH: String = "res://assets/video/briefing_m01.ogv"
+const VIDEO_BRIEFING_PATH_M02A: String = "res://assets/video/briefing_m02a.ogv"
 
 const VIDEO_SUBTITLE_CUES: Array[Dictionary] = [
 	{"t": 0.0, "sub": "\"Captain, this is eyes-only. Officially, Warspite is making a courtesy call to Caledon Prime.\""},
@@ -45,6 +46,15 @@ const VIDEO_SUBTITLE_CUES: Array[Dictionary] = [
 	{"t": 18.2, "sub": "\"This accord shuts them out. Expect unflagged raiders — they dare not provoke Concordia.\""},
 	{"t": 22.8, "sub": "\"Vance out.\""}
 ]
+
+const VIDEO_SUBTITLE_CUES_M02A: Array[Dictionary] = [
+	{"t": 0.0, "sub": "[ADM. VANCE] \"Commander. The nav-cores your Marines pulled from those raiders exposed Vaelor's hidden logistics hub in Tarsis Reach.\""},
+	{"t": 8.5, "sub": "[ADM. VANCE] \"High Command has authorized Operation Starfall. Commander Thorne—brief them.\""},
+	{"t": 15.0, "sub": "[CMDR. THORNE] \"Anvil Station arms Vaelor's raiders.\""},
+	{"t": 18.0, "sub": "[CMDR. THORNE] \"Use Spectre to spoof their pickets, strike Anvil before Hammerfall wakes, and hyper out.\""}
+]
+
+var mission_id: String = "mission_01"
 
 var _portrait_rect: TextureRect
 var _video_player: VideoStreamPlayer
@@ -78,6 +88,8 @@ class SubspaceFeedOverlay extends Control:
 	var speaking: bool = false
 	var speech_level: float = 0.0
 	var transmission_ended: bool = false
+	var speaker_line_1: String = "FLEET ADMIRAL ALISTAIR VANCE"
+	var speaker_line_2: String = "CINC REPUBLIC HOME FLEET  (RANS)"
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -154,11 +166,11 @@ class SubspaceFeedOverlay extends Control:
 			var wcol: Color = Color(0.32, 0.88, 1.0, 0.85) if speaking else Color(0.32, 0.54, 0.66, 0.45)
 			draw_rect(Rect2(bar_x + float(i) * 6.0, bar_base_y - bh, 4.0, bh), wcol, true)
 
-		# Bottom-right Admiral nameplate
+		# Bottom-right speaker nameplate
 		draw_string(
 			font,
-			Vector2(w - 282.0, h - 22.0),
-			"FLEET ADMIRAL ALISTAIR VANCE",
+			Vector2(w - 296.0, h - 22.0),
+			speaker_line_1,
 			HORIZONTAL_ALIGNMENT_LEFT,
 			-1,
 			11,
@@ -166,13 +178,25 @@ class SubspaceFeedOverlay extends Control:
 		)
 		draw_string(
 			font,
-			Vector2(w - 282.0, h - 9.0),
-			"CINC REPUBLIC HOME FLEET  (RANS)",
+			Vector2(w - 296.0, h - 9.0),
+			speaker_line_2,
 			HORIZONTAL_ALIGNMENT_LEFT,
 			-1,
 			9,
 			Color(0.68, 0.82, 0.92)
 		)
+
+
+func _init(p_mission_id: String = "mission_01") -> void:
+	mission_id = p_mission_id
+
+
+func _active_video_path() -> String:
+	return VIDEO_BRIEFING_PATH_M02A if mission_id == "mission_02a" else VIDEO_BRIEFING_PATH
+
+
+func _active_subtitle_cues() -> Array[Dictionary]:
+	return VIDEO_SUBTITLE_CUES_M02A if mission_id == "mission_02a" else VIDEO_SUBTITLE_CUES
 
 
 func _ready() -> void:
@@ -191,12 +215,13 @@ func _ready() -> void:
 func _load_video_briefing() -> void:
 	if not is_instance_valid(_video_player):
 		return
-	var abs_path: String = ProjectSettings.globalize_path(VIDEO_BRIEFING_PATH)
-	if not ResourceLoader.exists(VIDEO_BRIEFING_PATH) and not FileAccess.file_exists(abs_path):
+	var vpath: String = _active_video_path()
+	var abs_path: String = ProjectSettings.globalize_path(vpath)
+	if not ResourceLoader.exists(vpath) and not FileAccess.file_exists(abs_path):
 		_has_video_briefing = false
 		return
 	var stream: VideoStreamTheora = VideoStreamTheora.new()
-	stream.file = VIDEO_BRIEFING_PATH
+	stream.file = vpath
 	_video_player.stream = stream
 	_video_player.bus = "ADMIRAL_COMM" if _comm_bus_idx >= 0 else "Master"
 	_has_video_briefing = true
@@ -294,7 +319,7 @@ func _process(delta: float) -> void:
 			_speaking = true
 			_status_label.text = "ENCRYPTED FULL-MOTION SUBSPACE RELAY ACTIVE"
 			_status_label.add_theme_color_override("font_color", COLOR_GOLD)
-			_subtitle_label.text = VIDEO_SUBTITLE_CUES[0]["sub"]
+			_subtitle_label.text = _active_subtitle_cues()[0]["sub"]
 
 	# Sample live audio amplitude from ADMIRAL_COMM bus to drive real-time lip-sync & waveform
 	var video_playing: bool = _has_video_briefing and is_instance_valid(_video_player) and _video_player.is_playing()
@@ -312,8 +337,9 @@ func _process(delta: float) -> void:
 
 	if video_playing:
 		var vt: float = _video_player.stream_position
-		var active_sub: String = VIDEO_SUBTITLE_CUES[0]["sub"]
-		for cue in VIDEO_SUBTITLE_CUES:
+		var cues: Array[Dictionary] = _active_subtitle_cues()
+		var active_sub: String = cues[0]["sub"]
+		for cue in cues:
 			if vt >= float(cue["t"]):
 				active_sub = cue["sub"]
 		if _subtitle_label.text != active_sub:
@@ -433,10 +459,16 @@ func _load_texture_variant(base_name: String) -> Texture2D:
 
 
 func _load_portraits() -> void:
-	_tex_closed = _load_texture_variant("admiral_vance")
-	_tex_mid = _load_texture_variant("admiral_vance_mid")
-	_tex_open = _load_texture_variant("admiral_vance_open")
-	_tex_blink = _load_texture_variant("admiral_vance_blink")
+	if mission_id == "mission_02a":
+		_tex_closed = _load_texture_variant("starfall_briefing_duo")
+		_tex_mid = _tex_closed
+		_tex_open = _tex_closed
+		_tex_blink = _tex_closed
+	else:
+		_tex_closed = _load_texture_variant("admiral_vance")
+		_tex_mid = _load_texture_variant("admiral_vance_mid")
+		_tex_open = _load_texture_variant("admiral_vance_open")
+		_tex_blink = _load_texture_variant("admiral_vance_blink")
 	if is_instance_valid(_portrait_rect) and _tex_closed != null:
 		_portrait_rect.texture = _tex_closed
 
@@ -500,7 +532,13 @@ func _build_ui() -> void:
 	hdr_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr_left.add_theme_constant_override("separation", 2)
 	hdr_left.add_child(_make_label("REPUBLIC OF ALCYONE NAVY  ·  HOME FLEET COMMAND", 11, COLOR_GHOST))
-	hdr_left.add_child(_make_label("MISSION 01: DIPLOMATIC IMMUNITY  —  EYES-ONLY BRIEFING", 18, COLOR_TEXT))
+	hdr_left.add_child(_make_label(
+		"MISSION 02A: OPERATION STARFALL  —  EYES-ONLY BRIEFING"
+		if mission_id == "mission_02a"
+		else "MISSION 01: DIPLOMATIC IMMUNITY  —  EYES-ONLY BRIEFING",
+		18,
+		COLOR_TEXT
+	))
 	hdr.add_child(hdr_left)
 
 	var class_badge: PanelContainer = PanelContainer.new()
@@ -557,6 +595,9 @@ func _build_ui() -> void:
 	clip_box.add_child(_video_player)
 
 	_feed_overlay = SubspaceFeedOverlay.new()
+	if mission_id == "mission_02a":
+		_feed_overlay.speaker_line_1 = "ADM. A. VANCE & CMDR. C. THORNE (RNI)"
+		_feed_overlay.speaker_line_2 = "HOME FLEET COMMAND & NAVAL INTELLIGENCE"
 	_feed_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	clip_box.add_child(_feed_overlay)
 
@@ -578,42 +619,80 @@ func _build_ui() -> void:
 	rcol.add_theme_constant_override("separation", 10)
 	right_panel.add_child(rcol)
 
-	rcol.add_child(_make_label("TACTICAL SUMMARY  ·  CALEDON SYSTEM", 11, COLOR_GHOST))
+	if mission_id == "mission_02a":
+		rcol.add_child(_make_label("TACTICAL SUMMARY  ·  TARSIS REACH", 11, COLOR_GHOST))
 
-	rcol.add_child(_make_label("TASK GROUP 14.2", 10, COLOR_MUTED))
-	rcol.add_child(_make_label(
-		"• RANS Warspite (CL-14) — Flagship\n• RANS Spitfire (DD-42) — Counter-Missile & PD\n• RANS Gallant (DD-47) — Strike & Screen",
-		11,
-		COLOR_TEXT,
-		true
-	))
+		rcol.add_child(_make_label("TASK GROUP 14.2  (REINFORCED)", 10, COLOR_MUTED))
+		rcol.add_child(_make_label(
+			"• RANS Warspite (CL-14) — Flagship + Pod Rack\n• RANS Spitfire (DD-42) & Gallant (DD-47)\n• RANS Spectre (FF-19) — Scout / 3× Ghost Decoys",
+			11,
+			COLOR_TEXT,
+			true
+		))
 
-	rcol.add_child(HSeparator.new())
-	rcol.add_child(_make_label("CLASSIFIED CARGO  (EYES ONLY)", 10, COLOR_ALERT))
-	rcol.add_child(_make_label(
-		"Special Envoy Elena Rostova\nCovert Mutual Defense & Sensor-Sharing Accord with the Caledon Parliament.",
-		11,
-		COLOR_GOLD,
-		true
-	))
+		rcol.add_child(HSeparator.new())
+		rcol.add_child(_make_label("TARGET INTELLIGENCE  (RNI)", 10, COLOR_ALERT))
+		rcol.add_child(_make_label(
+			"Depot 09 (Anvil Station) — Unshielded Vaelor raider drydock above Tarsis IV; VHN Hammerfall docked with cold reactors.",
+			11,
+			COLOR_GOLD,
+			true
+		))
 
-	rcol.add_child(HSeparator.new())
-	rcol.add_child(_make_label("PRIMARY OBJECTIVE", 10, COLOR_MUTED))
-	rcol.add_child(_make_label(
-		"Escort Warspite safely into Caledon Prime parking orbit (11.1 lm). Expect unflagged Vaelor interference.",
-		11,
-		COLOR_FRIENDLY,
-		true
-	))
+		rcol.add_child(HSeparator.new())
+		rcol.add_child(_make_label("PRIMARY OBJECTIVE", 10, COLOR_MUTED))
+		rcol.add_child(_make_label(
+			"Destroy Anvil Station and extract via HYPER OUT with RANS Warspite intact.",
+			11,
+			COLOR_FRIENDLY,
+			true
+		))
 
-	rcol.add_child(HSeparator.new())
-	rcol.add_child(_make_label("STANDING ORDERS", 10, COLOR_MUTED))
-	rcol.add_child(_make_label(
-		"• Maintain passive watch until threatened\n• Present sidewalls & deploy escorts if fired upon\n• Unmask hostile raiders if an opportunity arises",
-		11,
-		COLOR_MUTED,
-		true
-	))
+		rcol.add_child(HSeparator.new())
+		rcol.add_child(_make_label("STANDING ORDERS", 10, COLOR_MUTED))
+		rcol.add_child(_make_label(
+			"• Approach on PASSIVE EMCON; deploy Spectre's Ghost Decoy in EW to spoof VHN pickets\n• Strike Anvil inside 7.0 lm before Hammerfall spools up (06:00)\n• Extract before Relief Squadron arrives (20:00)",
+			11,
+			COLOR_MUTED,
+			true
+		))
+	else:
+		rcol.add_child(_make_label("TACTICAL SUMMARY  ·  CALEDON SYSTEM", 11, COLOR_GHOST))
+
+		rcol.add_child(_make_label("TASK GROUP 14.2", 10, COLOR_MUTED))
+		rcol.add_child(_make_label(
+			"• RANS Warspite (CL-14) — Flagship\n• RANS Spitfire (DD-42) — Counter-Missile & PD\n• RANS Gallant (DD-47) — Strike & Screen",
+			11,
+			COLOR_TEXT,
+			true
+		))
+
+		rcol.add_child(HSeparator.new())
+		rcol.add_child(_make_label("CLASSIFIED CARGO  (EYES ONLY)", 10, COLOR_ALERT))
+		rcol.add_child(_make_label(
+			"Special Envoy Elena Rostova\nCovert Mutual Defense & Sensor-Sharing Accord with the Caledon Parliament.",
+			11,
+			COLOR_GOLD,
+			true
+		))
+
+		rcol.add_child(HSeparator.new())
+		rcol.add_child(_make_label("PRIMARY OBJECTIVE", 10, COLOR_MUTED))
+		rcol.add_child(_make_label(
+			"Escort Warspite safely into Caledon Prime parking orbit (11.1 lm). Expect unflagged Vaelor interference.",
+			11,
+			COLOR_FRIENDLY,
+			true
+		))
+
+		rcol.add_child(HSeparator.new())
+		rcol.add_child(_make_label("STANDING ORDERS", 10, COLOR_MUTED))
+		rcol.add_child(_make_label(
+			"• Maintain passive watch until threatened\n• Present sidewalls & deploy escorts if fired upon\n• Unmask hostile raiders if an opportunity arises",
+			11,
+			COLOR_MUTED,
+			true
+		))
 
 	# Footer
 	var frow: HBoxContainer = HBoxContainer.new()

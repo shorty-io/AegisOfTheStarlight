@@ -258,6 +258,17 @@ var tot_salvo_bonus_active: bool = false
 var tot_salvos_fired: int = 0
 # CIC Event Log (#7)
 var cic_log: Array[Dictionary] = []
+# Operation Starfall (Mission 02A) tactical state
+var tarsis_alarm_triggered: bool = false
+var tarsis_alarm_time: float = -1.0
+var tarsis_alarm_reason: String = ""
+var hammerfall_undocked: bool = false
+var hammerfall_spool_seconds: float = 360.0
+var relief_squadron_arrived: bool = false
+var relief_countdown_seconds: float = 1200.0
+var anvil_station_destroyed: bool = false
+var picket_spoofed_by_decoy: bool = false
+var _relief_salvo_launched: bool = false
 var caledon_orbit_achieved: bool = false
 var boarding_state: int = BoardingState.NOT_AVAILABLE
 var _boarding_start_time: float = -1.0
@@ -381,6 +392,13 @@ func _init(
 	warspite_salvos_remaining = mission_data.warspite_salvo_charges
 	_init_enemy_commander_personality(mission_seed)
 	_hail_rng.seed = mission_seed ^ 0x7C31
+	if is_operation_starfall():
+		star_system_data = StarSystemDataScript.create_tarsis_reach_system()
+		ew_decoy_charges = 3
+		ew_decoy_max_charges = 3
+		cruiser_group_hull_hp = 120.0
+		cruiser_group_sidewall_hp = 0.0
+		_enemy_cm_salvos_remaining = 2
 
 	_recalculate_ew_state()
 	_simulation = SimulationManager.new(
@@ -390,6 +408,133 @@ func _init(
 	)
 	_register_scenario_entities()
 	_simulation.advance_frame(mission_data.pre_mission_history_seconds, 1.0)
+
+
+func is_operation_starfall() -> bool:
+	return mission_data != null and mission_data.mission_id == "mission_02a"
+
+
+func get_mission_id() -> String:
+	return mission_data.mission_id if mission_data != null else "mission_01"
+
+
+func get_hammerfall_spool_remaining_seconds() -> float:
+	if not is_operation_starfall() or not tarsis_alarm_triggered or hammerfall_undocked or anvil_station_destroyed:
+		return 0.0
+	return maxf(0.0, (tarsis_alarm_time + hammerfall_spool_seconds) - _simulation.sim_time_seconds)
+
+
+func get_relief_squadron_eta_seconds() -> float:
+	if not is_operation_starfall() or not tarsis_alarm_triggered or relief_squadron_arrived:
+		return 0.0
+	return maxf(0.0, (tarsis_alarm_time + relief_countdown_seconds) - _simulation.sim_time_seconds)
+
+
+func trigger_tarsis_alarm(reason: String) -> void:
+	if not is_operation_starfall() or tarsis_alarm_triggered:
+		return
+	tarsis_alarm_triggered = true
+	tarsis_alarm_time = _simulation.sim_time_seconds
+	tarsis_alarm_reason = reason
+	_pending_auto_pause_reason = "TARSIS ALARM: %s — VHN Hammerfall cold-start initiated!" % reason
+	add_cic_log("EW", "TARSIS ALARM TRIPPED (%s) — Hammerfall spool-up 06:00; Relief Squadron ETA 20:00!" % reason, "ALERT")
+
+
+func _update_starfall_events() -> void:
+	if not is_operation_starfall() or mission_outcome != MissionOutcome.IN_PROGRESS:
+		return
+	var now: float = _simulation.sim_time_seconds
+
+	# Mark Anvil Station destroyed if orbital depot hull hits 0
+	if not anvil_station_destroyed and (cruiser_group_state == CruiserGroupState.DESTROYED or cruiser_group_hull_hp <= 0.0):
+		anvil_station_destroyed = true
+		cruiser_group_state = CruiserGroupState.DESTROYED
+		add_cic_log("TACTICAL", "DEPOT 09 (ANVIL STATION) DESTROYED — Plot HYPER OUT course to extract!", "SUCCESS")
+
+	# Track whether RANS Spectre's Ghost Decoy Drone spoofed the VHN Picket Destroyers
+	if not tarsis_alarm_triggered and ew_decoy_active_remaining > 0.0 and not picket_spoofed_by_decoy:
+		picket_spoofed_by_decoy = true
+		add_cic_log("EW", "RANS SPECTRE Ghost Decoy Drone drawing VHN Picket Destroyers off-axis — stealth window extended!", "INFO")
+
+	# EMCON alarm triggers: Active Radar, opening fire, or Picket Sweep detection
+	if not tarsis_alarm_triggered:
+		if sensor_mode == SensorMode.ACTIVE:
+			trigger_tarsis_alarm("ACTIVE RADAR EMISSION")
+		elif (
+			warspite_salvo_state == OffensiveMissileState.IN_FLIGHT
+			or offensive_missile_state == OffensiveMissileState.IN_FLIGHT
+		):
+			trigger_tarsis_alarm("WEAPONS LAUNCH DETECTED")
+		else:
+			# Without Spectre's Ghost Decoy Drone, VHN Picket Destroyers spot TG 14.2 at T+18:00.
+			# With Spectre's decoy active/deployed, pickets chase the false track off-axis and
+			# TG 14.2 stays undetected until it opens fire or goes Active Radar!
+			if (
+				not picket_spoofed_by_decoy
+				and not forward_wing_defeated
+				and now >= 1080.0 - ORDER_TIME_EPSILON
+			):
+				trigger_tarsis_alarm("VHN PICKET SWEEP CONTACT")
+
+	# Hammerfall cold-start completion (undocks and interposes sidewalls over Anvil Station)
+	if (
+		tarsis_alarm_triggered
+		and not hammerfall_undocked
+		and not anvil_station_destroyed
+		and now >= tarsis_alarm_time + hammerfall_spool_seconds - ORDER_TIME_EPSILON
+	):
+		hammerfall_undocked = true
+		cruiser_group_sidewall_hp = 85.0
+		add_cic_log("TACTICAL", "VHN HAMMERFALL UNDOCKED — Heavy cruiser interposing sidewalls over Anvil Station!", "ALERT")
+		if not _wave_1_launched:
+			_launch_enemy_wave(
+				"WAVE_1",
+				mission_data.enemy_missile_data.salvo_size,
+				8.0,
+				now + 60.0,
+				now + 420.0
+			)
+			_wave_1_launched = true
+			enemy_ai_state = EnemyAIState.AMBUSH_WAVE_1
+
+	# Relief Squadron arrival at Hyper-Limit (20 minutes after alarm)
+	if (
+		tarsis_alarm_triggered
+		and not relief_squadron_arrived
+		and now >= tarsis_alarm_time + relief_countdown_seconds - ORDER_TIME_EPSILON
+	):
+		relief_squadron_arrived = true
+		_pending_auto_pause_reason = "VHN RELIEF SQUADRON TRANSLATED AT HYPER-LIMIT — EXTRACT IMMEDIATELY!"
+		add_cic_log("EW", "VHN RELIEF SQUADRON (2x BC) TRANSLATED AT HYPER-LIMIT — EXTRACT IMMEDIATELY!", "ALERT")
+		if not _relief_salvo_launched:
+			_relief_salvo_launched = true
+			_launch_enemy_wave(
+				"RELIEF",
+				6,
+				6.0,
+				now + 30.0,
+				now + 420.0
+			)
+			enemy_ai_state = EnemyAIState.WAVE_2_COMMITTED
+
+	# Unspoofed VHN Picket Destroyers fire a single relative-timed flank salvo 60s after alarm
+	if (
+		tarsis_alarm_triggered
+		and not flank_salvo_launched
+		and not flank_salvo_prevented
+		and not forward_wing_defeated
+		and not picket_spoofed_by_decoy
+		and now >= tarsis_alarm_time + 60.0 - ORDER_TIME_EPSILON
+	):
+		_launch_enemy_wave(
+			"FLANK",
+			mission_data.flank_salvo_size,
+			2.0,
+			now + 45.0,
+			now + 360.0
+		)
+		flank_salvo_launched = true
+		enemy_ai_state = EnemyAIState.FLANK_STRIKE
 
 
 func advance_frame(real_delta_seconds: float, time_multiplier: float) -> void:
@@ -404,6 +549,7 @@ func advance_frame(real_delta_seconds: float, time_multiplier: float) -> void:
 	_update_hail_events()
 	_update_salvo_warning()
 	_update_missile_events()
+	_update_starfall_events()
 	if (
 		screen_order_state == ScreenOrderState.TRANSMITTING
 		and _simulation.sim_time_seconds
@@ -441,7 +587,10 @@ func get_screen_order_status() -> String:
 func get_available_contact_ids() -> Array[String]:
 	var result: Array[String] = []
 	for contact_id in CONTACT_IDS:
-		if _simulation.sim_time_seconds >= CONTACT_DEFINITIONS[contact_id]["visible_at_seconds"]:
+		if is_operation_starfall() and contact_id == "ghost":
+			continue
+		var def: Dictionary = get_contact_definition(contact_id)
+		if _simulation.sim_time_seconds >= float(def.get("visible_at_seconds", 0.0)):
 			result.append(contact_id)
 	return result
 
@@ -454,14 +603,30 @@ func get_contact_definition(contact_id: String) -> Dictionary:
 			"note": "Incoming anti-ship missiles — use Counter-Missiles (RANS Spitfire) to intercept."
 		}
 	assert(CONTACT_DEFINITIONS.has(contact_id), "Unknown contact ID: " + contact_id)
-	return CONTACT_DEFINITIONS[contact_id].duplicate()
+	var def: Dictionary = CONTACT_DEFINITIONS[contact_id].duplicate()
+	if is_operation_starfall():
+		match contact_id:
+			"ghost":
+				def["title"] = "DEPOT 09 (ANVIL STATION)"
+				def["range_light_minutes"] = 8.0
+				def["note"] = "Clandestine Vaelor orbital munitions drydock above Tarsis IV."
+			"destroyers":
+				def["title"] = "VHN PICKET DESTROYERS"
+				def["visible_at_seconds"] = 120.0
+				def["note"] = "Optional threat patrolling Tarsis IV. Stay PASSIVE and deploy RANS Spectre's Ghost Decoy Drone in EW to slip past undetected."
+			"cruisers":
+				def["title"] = "DEPOT 09 (ANVIL STATION)"
+				def["range_light_minutes"] = 7.8
+				def["visible_at_seconds"] = 0.0
+				def["note"] = "Primary Target — Unshielded orbital drydock & docked VHN Hammerfall (cold reactors). Deploy Spectre's Ghost Decoy in EW to fool pickets, sneak inside <=7.0 lm, strike with ToT Pod Salvos, then HYPER OUT!"
+	return def
 
 
 func get_contact_report(contact_id: String) -> Dictionary:
 	if contact_id == "inbound_salvo":
 		return {"available": false}
 	assert(CONTACT_DEFINITIONS.has(contact_id), "Unknown contact ID: " + contact_id)
-	var definition: Dictionary = CONTACT_DEFINITIONS[contact_id]
+	var definition: Dictionary = get_contact_definition(contact_id)
 	if _simulation.sim_time_seconds < definition["visible_at_seconds"]:
 		return {"available": false}
 
@@ -711,6 +876,16 @@ func get_tactical_picture() -> Dictionary:
 		"energy_weapons_firing": energy_weapons_firing,
 		"enemy_energy_weapons_firing": enemy_energy_weapons_firing,
 		"caledon_orbit_achieved": caledon_orbit_achieved,
+		"mission_id": get_mission_id(),
+		"is_operation_starfall": is_operation_starfall(),
+		"tarsis_alarm_triggered": tarsis_alarm_triggered,
+		"tarsis_alarm_reason": tarsis_alarm_reason,
+		"hammerfall_undocked": hammerfall_undocked,
+		"hammerfall_spool_remaining": get_hammerfall_spool_remaining_seconds(),
+		"relief_eta_remaining": get_relief_squadron_eta_seconds(),
+		"relief_squadron_arrived": relief_squadron_arrived,
+		"anvil_station_destroyed": anvil_station_destroyed,
+		"picket_spoofed_by_decoy": picket_spoofed_by_decoy,
 		"boarding_state": get_boarding_status_name(),
 		"intel_captured": intel_captured,
 		"captured_faction_name": captured_faction_name,
@@ -956,6 +1131,12 @@ func get_debriefing_summary() -> Dictionary:
 		"cruiser_group_hull_hp": cruiser_group_hull_hp,
 		"enemy_commander_personality": get_enemy_commander_personality_name(),
 		"caledon_orbit_achieved": caledon_orbit_achieved,
+		"mission_id": get_mission_id(),
+		"is_operation_starfall": is_operation_starfall(),
+		"anvil_station_destroyed": anvil_station_destroyed,
+		"hammerfall_undocked": hammerfall_undocked,
+		"tarsis_alarm_triggered": tarsis_alarm_triggered,
+		"relief_squadron_arrived": relief_squadron_arrived,
 		"warspite_salvos_used": mag["warspite_max"] - mag["warspite_remaining"],
 		"warspite_salvos_max": mag["warspite_max"],
 		"enemy_total": salvo["enemy_total"],
@@ -1593,8 +1774,9 @@ func can_order_intercept_course(target_course: int) -> bool:
 		)
 	if target_course == InterceptCourse.ORBIT_CALEDON:
 		return can_order_caledon_orbit()
+	var alert_ok: bool = (alert_state == AlertState.BATTLE_STATIONS) or is_operation_starfall()
 	return (
-		alert_state == AlertState.BATTLE_STATIONS
+		alert_ok
 		and can_plot_cruiser_intercept()
 		and intercept_order_state != InterceptOrderState.TRANSMITTING
 		and target_course != intercept_course
@@ -2210,6 +2392,11 @@ func _evaluate_cruiser_morale() -> void:
 	if cruiser_group_hull_hp <= 0.0:
 		cruiser_group_state = CruiserGroupState.DESTROYED
 		enemy_ai_state = EnemyAIState.RETREATING
+		if is_operation_starfall():
+			anvil_station_destroyed = true
+		return
+	if is_operation_starfall():
+		# Orbital drydock Depot 09 (Anvil Station) cannot disengage, surrender, or hyper out!
 		return
 	var live_range: float = get_cruiser_live_range_lm()
 	if (
@@ -2235,6 +2422,8 @@ func _evaluate_cruiser_morale() -> void:
 
 
 func can_order_caledon_orbit() -> bool:
+	if is_operation_starfall():
+		return false
 	return (
 		mission_outcome == MissionOutcome.IN_PROGRESS
 		and are_cruisers_neutralized()
@@ -2395,12 +2584,16 @@ func get_intercept_options() -> Array[Dictionary]:
 	options.append({
 		"course": InterceptCourse.FLANK_INTERCEPT,
 		"id": "FLANK_INTERCEPT",
-		"short_label": "OPT 2: DIRECT",
-		"title": "HIGH-G DIRECT INTERCEPT",
+		"short_label": "OPT 2: DIRECT RAID" if is_operation_starfall() else "OPT 2: DIRECT",
+		"title": "DIRECT RAID APPROACH (ANVIL STATION)" if is_operation_starfall() else "HIGH-G DIRECT INTERCEPT",
 		"waypoints_lm": flank_pts,
 		"intercept_point_lm": direct_end,
 		"eta_seconds": _estimate_intercept_eta_seconds(direct_end, 20000.0, LIGHT_SPEED_MPS * 0.12),
-		"tradeoff": "Fastest closure (meets CLOSE TO ENGAGE); exposes FORE throat during burn.",
+		"tradeoff": (
+			"Fastest closure into <=7.0 lm Anvil Station ToT strike range; exposes FORE throat."
+			if is_operation_starfall()
+			else "Fastest closure (meets CLOSE TO ENGAGE); exposes FORE throat during burn."
+		),
 		"selected": intercept_course == InterceptCourse.FLANK_INTERCEPT
 	})
 
@@ -2417,12 +2610,16 @@ func get_intercept_options() -> Array[Dictionary]:
 	options.append({
 		"course": InterceptCourse.BROADSIDE_CLOSURE,
 		"id": "BROADSIDE_CLOSURE",
-		"short_label": "OPT 1: NORTH BROADSIDE",
-		"title": "NORTH OBLIQUE BROADSIDE INTERCEPT",
+		"short_label": "OPT 1: NORTH STEALTH" if is_operation_starfall() else "OPT 1: NORTH BROADSIDE",
+		"title": "NORTH STEALTH APPROACH (ANVIL STATION)" if is_operation_starfall() else "NORTH OBLIQUE BROADSIDE INTERCEPT",
 		"waypoints_lm": broadside_pts,
 		"intercept_point_lm": broadside_end,
 		"eta_seconds": _estimate_intercept_eta_seconds(broadside_end, 12000.0, LIGHT_SPEED_MPS * 0.08),
-		"tradeoff": "Matches FLANK NORTH; keeps Sidewall angled & broadsides unmasked (+10% PD).",
+		"tradeoff": (
+			"Stealth arc around VHN Picket Destroyers into 7.0 lm Anvil ToT range; keeps sidewalls angled (+10% PD)."
+			if is_operation_starfall()
+			else "Matches FLANK NORTH; keeps Sidewall angled & broadsides unmasked (+10% PD)."
+		),
 		"selected": intercept_course == InterceptCourse.BROADSIDE_CLOSURE
 	})
 
@@ -2583,8 +2780,12 @@ func _update_intercept_events() -> void:
 		var flagship: Dictionary = _simulation.get_entity_state("warspite")
 		if flagship["position"][0] <= HYPER_LIMIT_X_LM * LIGHT_MINUTE_M:
 			hyper_limit_reached = true
-			mission_outcome = MissionOutcome.ESCAPED
-			last_defense_outcome = "HYPER_ESCAPED"
+			if is_operation_starfall() and anvil_station_destroyed:
+				mission_outcome = MissionOutcome.VICTORY
+				last_defense_outcome = "STARFALL_DECISIVE_VICTORY"
+			else:
+				mission_outcome = MissionOutcome.ESCAPED
+				last_defense_outcome = "HYPER_ESCAPED"
 			enemy_ai_state = EnemyAIState.RETREATING
 
 
@@ -2795,6 +2996,9 @@ func deploy_ew_decoy() -> bool:
 	ew_decoy_charges -= 1
 	ew_decoy_active_remaining = 45.0
 	ew_decoy_cooldown_seconds = 60.0
+	if is_operation_starfall() and not tarsis_alarm_triggered and not picket_spoofed_by_decoy:
+		picket_spoofed_by_decoy = true
+		add_cic_log("EW", "RANS SPECTRE Ghost Decoy Drone drawing VHN Picket Destroyers off-axis — stealth window extended!", "INFO")
 	return true
 
 
@@ -3569,8 +3773,12 @@ func _find_enemy_missile(missile_id: String) -> Dictionary:
 
 
 func _update_missile_events() -> void:
+	# Mission 02A (Operation Starfall) launches all enemy salvos via relative-timed _update_starfall_events()
+	# so sneaking past T+20:00 never fires stale-timestamp waves or instant-impact salvos!
+	var allow_scheduled_enemy_waves: bool = not is_operation_starfall()
 	if (
-		not _wave_1_launched
+		allow_scheduled_enemy_waves
+		and not _wave_1_launched
 		and _simulation.sim_time_seconds
 		>= mission_data.enemy_launch_time_seconds - ORDER_TIME_EPSILON
 	):
@@ -3585,7 +3793,8 @@ func _update_missile_events() -> void:
 		enemy_ai_state = EnemyAIState.AMBUSH_WAVE_1
 
 	if (
-		not _wave_2_launched
+		allow_scheduled_enemy_waves
+		and not _wave_2_launched
 		and mission_data.wave_2_salvo_size > 0
 		and _simulation.sim_time_seconds
 		>= mission_data.wave_2_launch_time_seconds - ORDER_TIME_EPSILON
@@ -3601,7 +3810,8 @@ func _update_missile_events() -> void:
 		enemy_ai_state = EnemyAIState.WAVE_2_COMMITTED
 
 	if (
-		not flank_salvo_launched
+		allow_scheduled_enemy_waves
+		and not flank_salvo_launched
 		and not flank_salvo_prevented
 		and mission_data.flank_salvo_size > 0
 		and _simulation.sim_time_seconds
@@ -3963,6 +4173,31 @@ func _vector_length(value: PackedFloat64Array) -> float:
 
 func get_next_event_text() -> String:
 	var time_now: float = _simulation.sim_time_seconds
+	if is_operation_starfall():
+		if mission_outcome == MissionOutcome.VICTORY:
+			return "Operation Starfall accomplished — Anvil Station destroyed"
+		if mission_outcome == MissionOutcome.DEFEAT:
+			return "Operation Starfall failed — flagship destroyed"
+		if mission_outcome == MissionOutcome.ESCAPED:
+			return "Hyper-translation complete — Raid aborted"
+		if anvil_station_destroyed:
+			if intercept_order_state == InterceptOrderState.ACTIVE and intercept_course == InterceptCourse.HYPER_OUT:
+				return "ANVIL DESTROYED · Extract ETA %s" % _format_duration(get_hyper_limit_eta_seconds())
+			return "ANVIL DESTROYED · Plot HYPER OUT!"
+		if not tarsis_alarm_triggered:
+			return "EMCON · %s" % (
+				"Spectre spoofing pickets" if picket_spoofed_by_decoy else "Passive approach"
+			)
+		if not hammerfall_undocked:
+			return "ALARM · Spool %s · Relief %s" % [
+				_format_duration(get_hammerfall_spool_remaining_seconds()),
+				_format_duration(get_relief_squadron_eta_seconds())
+			]
+		if not relief_squadron_arrived:
+			return "HAMMERFALL LIVE · Relief %s" % _format_duration(
+				get_relief_squadron_eta_seconds()
+			)
+		return "RELIEF IN SYSTEM — EXTRACT!"
 	if mission_outcome == MissionOutcome.VICTORY:
 		return "Mission 01 accomplished — raiders retreating"
 	if mission_outcome == MissionOutcome.DEFEAT:
@@ -4027,8 +4262,8 @@ func _register_scenario_entities() -> void:
 	)
 	_register_at_mission_start(
 		"cruisers",
-		_vector(8.0 * LIGHT_MINUTE_M, 0.0),
-		_vector(-0.25 * enemy_speed, -0.1 * enemy_speed),
+		_vector((7.8 if is_operation_starfall() else 8.0) * LIGHT_MINUTE_M, 0.0),
+		zero if is_operation_starfall() else _vector(-0.25 * enemy_speed, -0.1 * enemy_speed),
 		zero
 	)
 

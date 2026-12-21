@@ -295,12 +295,12 @@ static func build_republic_frigate(hull_number: String = "FF-19") -> Dictionary:
 		Color(0.45, 0.95, 1.0),
 		false,
 		[
-			Vector3(-2.45, -0.02, -0.44),
-			Vector3(-2.45, -0.02, 0.44),
-			Vector3(-2.18, -0.10, -1.06),
-			Vector3(-2.18, -0.10, 1.06)
+			Vector3(-2.56, -0.04, -0.90),
+			Vector3(-2.56, -0.04, 0.90),
+			Vector3(-2.32, -0.18, -1.30),
+			Vector3(-2.32, -0.18, 1.30)
 		],
-		0.13,
+		0.14,
 		hull_number,
 		false,
 		[

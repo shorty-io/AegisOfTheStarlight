@@ -1,6 +1,7 @@
 extends Control
 
 const Mission01BridgeState = preload("res://scripts/mission_01_bridge_state.gd")
+const MissionDataScript = preload("res://scripts/resources/mission_data.gd")
 const CinematicActionWindow = preload("res://scripts/cinematic_action_window.gd")
 const BridgeAudio = preload("res://scripts/bridge_audio.gd")
 
@@ -180,8 +181,8 @@ class HolotankView extends Control:
 			if orb_r < 2800.0:
 				draw_arc(star_screen, orb_r, 0.0, TAU, 96, Color(b["color"], 0.16), 1.0)
 			var b_screen: Vector2 = _to_screen(b["position_lm"], center, lm_scale)
-			if b["id"] == "caledon_prime":
-				# Draw the 3 customs & hyper-transit stations orbiting Caledon Prime!
+			if b["id"] == "caledon_prime" or b["id"] == "tarsis_iv":
+				# Draw orbital stations around the primary planet without duplicating its body disk!
 				var st_list: Array = b.get("stations", [])
 				for si in range(st_list.size()):
 					var sa: float = _sweep_phase * 0.4 + float(si) * (TAU / 3.0) + 0.5
@@ -240,23 +241,30 @@ class HolotankView extends Control:
 		draw_line(Vector2(star_center.x, 0.0), Vector2(star_center.x, size.y), Color(grid_col, 0.18), 1.0)
 
 		# System Atlas header stamp (bottom-left)
+		var sys_name_up: String = str(sys.get("system_name", "Caledon")).to_upper()
+		var spec_short: String = str(sys.get("spectral_class", "F8V")).split(" ")[0]
+		var hl_lm: float = float(sys.get("hyper_limit_lm", 16.4))
+		var hl_au: float = float(sys.get("hyper_limit_au", 1.97))
+		var star_mass: float = float(sys.get("star_mass_solar", 1.18))
 		draw_string(
 			font,
 			Vector2(14.0, size.y - 26.0),
-			"CALEDON SYSTEM ATLAS  ·  F8V (1.18 M☉)  ·  HYPER-LIMIT 16.4 lm (1.97 AU)  ·  SCROLL UP FOR TACTICAL",
+			"%s SYSTEM ATLAS  ·  %s (%.2f M☉)  ·  HYPER-LIMIT %.1f lm (%.2f AU)  ·  SCROLL UP FOR TACTICAL" % [
+				sys_name_up, spec_short, star_mass, hl_lm, hl_au
+			],
 			HORIZONTAL_ALIGNMENT_LEFT,
 			-1.0,
 			10,
 			Color(COLOR_PREDICTION, 0.85)
 		)
 
-		# 1. Hyper-Limit ring (16.4 lm / 1.97 AU)
-		var hl_r: float = float(sys["hyper_limit_lm"]) * lm_scale
+		# 1. Hyper-Limit ring
+		var hl_r: float = hl_lm * lm_scale
 		_draw_dashed_circle(star_center, hl_r, Color(COLOR_PREDICTION, 0.72), 1.6, 56)
 		draw_string(
 			font,
 			star_center + Vector2(-42.0, -hl_r - 5.0),
-			"HYPER-LIMIT 16.4 lm",
+			"HYPER-LIMIT %.1f lm" % hl_lm,
 			HORIZONTAL_ALIGNMENT_LEFT,
 			-1.0,
 			9,
@@ -327,19 +335,20 @@ class HolotankView extends Control:
 					]
 				})
 
-		# 3. Primary Star Caledon (F8V)
+		# 3. Primary Star
+		var star_name_up: String = str(sys.get("star_name", "Caledon")).to_upper()
 		draw_circle(star_center, 18.0, Color(star_col, 0.14))
 		draw_circle(star_center, 11.0, Color(star_col, 0.36))
 		draw_circle(star_center, 6.2, star_col)
-		draw_string(font, star_center + Vector2(10.0, 4.0), "CALEDON (F8V)", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, star_col)
+		draw_string(font, star_center + Vector2(10.0, 4.0), "%s (%s)" % [star_name_up, spec_short], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, star_col)
 		_hover_targets.append({
 			"position": star_center,
 			"hit_radius": 16.0,
-			"title": "CALEDON  (F8V WHITE-YELLOW STAR)",
+			"title": "%s  (%s)" % [star_name_up, str(sys.get("spectral_class", "F8V")).to_upper()],
 			"accent": star_col,
 			"lines": [
-				"Mass: 1.18 M☉  ·  Hyper-Limit: 16.4 lm (1.97 AU)",
-				"Control: Caledon System Defense Force (CSDF · Neutral)"
+				"Mass: %.2f M☉  ·  Hyper-Limit: %.1f lm (%.2f AU)" % [star_mass, hl_lm, hl_au],
+				"Control: " + str(sys.get("faction_tag", "CSDF · Neutral"))
 			]
 		})
 
@@ -978,10 +987,12 @@ class HolotankView extends Control:
 			if _picture.get("energy_weapons_firing", false) and not cruisers_neutral:
 				draw_line(task_group, cruiser_position, Color(0.45, 0.95, 1.0, 0.9), 2.2)
 			obstacle_rects.append(Rect2(cruiser_position - Vector2(8.0, 8.0), Vector2(16.0, 16.0)))
+			var is_sf_cruiser: bool = bool(_picture.get("is_operation_starfall", false))
+			var base_c_name: String = "ANVIL STATION" if is_sf_cruiser else "CRUISERS"
 			var cruiser_label: String = (
-				"CRUISERS [%s]" % cruiser_state_name
+				"%s [%s]" % [base_c_name, cruiser_state_name]
 				if cruiser_state_name != "ACTIVE"
-				else "CRUISERS"
+				else base_c_name
 			)
 			label_requests.append({
 				"anchor": cruiser_position,
@@ -1051,14 +1062,18 @@ class HolotankView extends Control:
 				"preferred_dir": Vector2(0.0, -1.0)
 			})
 
-		draw_circle(planet_position, 13.0, Color(0.15, 0.34, 0.54))
-		draw_arc(planet_position, 18.0, 0.0, TAU, 40, Color(0.35, 0.65, 0.9), 1.0)
+		var is_starfall_pic: bool = bool(_picture.get("is_operation_starfall", false))
+		var planet_fill: Color = Color(0.46, 0.24, 0.20) if is_starfall_pic else Color(0.15, 0.34, 0.54)
+		var planet_ring: Color = Color(0.92, 0.45, 0.32) if is_starfall_pic else Color(0.35, 0.65, 0.9)
+		var planet_label_text: String = "TARSIS IV (BASTION)" if is_starfall_pic else "CALEDON PRIME"
+		draw_circle(planet_position, 13.0, planet_fill)
+		draw_arc(planet_position, 18.0, 0.0, TAU, 40, planet_ring, 1.0)
 		obstacle_rects.append(Rect2(planet_position - Vector2(18.0, 18.0), Vector2(36.0, 36.0)))
 		label_requests.append({
 			"anchor": planet_position,
-			"text": "CALEDON PRIME",
+			"text": planet_label_text,
 			"font_size": 10,
-			"color": Color(0.62, 0.78, 0.92),
+			"color": Color(0.95, 0.66, 0.56) if is_starfall_pic else Color(0.62, 0.78, 0.92),
 			"priority": 60,
 			"radius": 20.0,
 			"preferred_dir": Vector2(0.0, -1.0)
@@ -1066,13 +1081,21 @@ class HolotankView extends Control:
 		_hover_targets.append({
 			"position": planet_position,
 			"hit_radius": 24.0,
-			"title": "CALEDON PRIME",
-			"accent": Color(0.62, 0.78, 0.92),
-			"lines": [
-				"Jurisdiction: Allied Independent Republic (Caledon System)",
-				"Range: 10.0 lm from Task Group 14.2",
-				"Objective: Escort diplomatic envoy aboard RANS Warspite"
-			]
+			"title": planet_label_text,
+			"accent": Color(0.95, 0.58, 0.46) if is_starfall_pic else Color(0.62, 0.78, 0.92),
+			"lines": (
+				[
+					"Jurisdiction: Vaelor Hegemony Frontier Garrison (Tarsis Reach)",
+					"Orbital Target: Depot 09 (Anvil Station) + docked VHN Hammerfall",
+					"Objective: Destroy Anvil Station and Hyper Out intact"
+				]
+				if is_starfall_pic
+				else [
+					"Jurisdiction: Allied Independent Republic (Caledon System)",
+					"Range: 10.0 lm from Task Group 14.2",
+					"Objective: Escort diplomatic envoy aboard RANS Warspite"
+				]
+			)
 		})
 
 		_draw_hyper_limit_boundary(center, light_minute_scale)
@@ -1732,6 +1755,8 @@ var _offensive_salvo_button: Button
 var _warspite_broadside_button: Button
 var _counter_missile_button: Button
 var _holotank: HolotankView
+var _holotank_heading_label: Label
+var _mission_title_label: Label
 var _map_mode_button: Button
 var _briefing_overlay: Control
 var _debriefing_overlay: Control
@@ -1779,8 +1804,16 @@ var _counter_magazine_label: Label
 var _counter_missile_status: Label
 
 
+func _create_active_mission_state():
+	var camp: Node = get_node_or_null("/root/CampaignState")
+	if camp != null and camp.active_mission_id == "mission_02a":
+		return Mission01BridgeState.new(20261221, MissionDataScript.create_mission_02a_starfall())
+	return Mission01BridgeState.new()
+
+
 func _ready() -> void:
-	_mission_state = Mission01BridgeState.new()
+	_mission_state = _create_active_mission_state()
+	_selected_contact = "cruisers" if _mission_state.is_operation_starfall() else "ghost"
 	_audio = BridgeAudio.new()
 	add_child(_audio)
 	get_viewport().gui_embed_subwindows = false
@@ -2353,6 +2386,19 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _dev_trigger_victory(with_intel: bool) -> void:
+	if _mission_state.is_operation_starfall():
+		_mission_state.anvil_station_destroyed = with_intel
+		_mission_state.hyper_limit_reached = true
+		_mission_state.mission_outcome = (
+			Mission01BridgeState.MissionOutcome.VICTORY
+			if with_intel
+			else Mission01BridgeState.MissionOutcome.ESCAPED
+		)
+		_debrief_shown = true
+		_paused = true
+		_pause_button.text = "RESUME"
+		_show_debriefing()
+		return
 	# Use SURRENDERED / HYPERED_OUT so 3D CinematicActionWindow doesn't Voronoi-shatter 4 ships on the same frame as opening the video modal!
 	_mission_state.cruiser_group_state = (
 		Mission01BridgeState.CruiserGroupState.SURRENDERED
@@ -2392,8 +2438,11 @@ func _open_sector_map(auto_select_active: bool = false) -> void:
 
 
 func _on_sector_mission_launch(mission_id: String) -> void:
+	var camp: Node = get_node_or_null("/root/CampaignState")
+	if camp != null:
+		camp.active_mission_id = mission_id
 	_close_sector_map()
-	if mission_id == "mission_01":
+	if mission_id == "mission_01" or mission_id == "mission_02a":
 		_restart_mission()
 
 
@@ -2460,7 +2509,8 @@ func _build_header(parent: VBoxContainer) -> void:
 	mission_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(mission_column)
 	mission_column.add_child(_make_label("TASK GROUP 14.2  /  RANS WARSPITE", 15, COLOR_TEXT))
-	mission_column.add_child(_make_label("MISSION 01: DIPLOMATIC IMMUNITY", 11, COLOR_MUTED))
+	_mission_title_label = _make_label(_mission_state.mission_data.title, 11, COLOR_MUTED)
+	mission_column.add_child(_mission_title_label)
 
 	_alert_button = _make_button(_alert_state, COLOR_ALERT)
 	_alert_button.custom_minimum_size = Vector2(190.0, 38.0)
@@ -2469,10 +2519,14 @@ func _build_header(parent: VBoxContainer) -> void:
 
 	var clock_column: VBoxContainer = VBoxContainer.new()
 	clock_column.add_theme_constant_override("separation", 2)
+	clock_column.custom_minimum_size.x = 225.0
 	clock_column.add_child(_make_label("MISSION CLOCK", 10, COLOR_MUTED))
 	_mission_clock_label = _make_label("T+00:00", 13, COLOR_TEXT)
 	clock_column.add_child(_mission_clock_label)
 	_next_event_label = _make_label("", 10, COLOR_MUTED)
+	_next_event_label.custom_minimum_size.x = 225.0
+	_next_event_label.clip_text = true
+	_next_event_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	clock_column.add_child(_next_event_label)
 	row.add_child(clock_column)
 
@@ -2599,7 +2653,12 @@ func _build_holotank_panel(parent: HBoxContainer) -> void:
 	var heading: HBoxContainer = HBoxContainer.new()
 	heading.add_theme_constant_override("separation", 10)
 	column.add_child(heading)
-	heading.add_child(_make_label("HOLOTANK  /  CALEDON SYSTEM", 13, COLOR_TEXT))
+	_holotank_heading_label = _make_label(
+		"HOLOTANK  /  %s SYSTEM" % _mission_state.star_system_data.system_name.to_upper(),
+		13,
+		COLOR_TEXT
+	)
+	heading.add_child(_holotank_heading_label)
 	var heading_spacer: Control = Control.new()
 	heading_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.add_child(heading_spacer)
@@ -3057,11 +3116,60 @@ const SubspaceBriefingScript = preload("res://scripts/subspace_briefing_modal.gd
 const CaledonVictoryScript = preload("res://scripts/caledon_victory_modal.gd")
 
 func _build_briefing_overlay() -> void:
-	var modal = SubspaceBriefingScript.new()
+	var mid: String = _mission_state.get_mission_id() if _mission_state != null else "mission_01"
+	var modal = SubspaceBriefingScript.new(mid)
 	_briefing_overlay = modal
 	add_child(_briefing_overlay)
 	modal.command_assumed.connect(_begin_mission)
 	modal.start_briefing(_audio != null and _audio.is_muted())
+
+
+func _build_starfall_briefing_modal() -> Control:
+	var overlay: Control = Control.new()
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.add_child(_make_modal_backdrop())
+
+	var center_box: CenterContainer = CenterContainer.new()
+	center_box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(center_box)
+
+	var card: PanelContainer = PanelContainer.new()
+	card.custom_minimum_size = Vector2(760.0, 440.0)
+	card.add_theme_stylebox_override("panel", _make_style(Color(0.028, 0.052, 0.088, 0.98), COLOR_ALERT, 10, 18))
+	center_box.add_child(card)
+
+	var col: VBoxContainer = VBoxContainer.new()
+	col.add_theme_constant_override("separation", 10)
+	card.add_child(col)
+
+	col.add_child(_make_label("ENCRYPTED SUBSPACE DIRECTIVE  ·  HOME FLEET COMMAND", 11, COLOR_ALERT))
+	col.add_child(_make_label("MISSION 02A: OPERATION STARFALL — TARSIS REACH", 18, COLOR_TEXT))
+
+	var body: Label = _make_label(
+		"Nav-cores captured by your Marines in Caledon confirm Vaelor's 3rd Raider Squadron is supplied from a clandestine orbital drydock—Depot 09 (Anvil Station)—orbiting Tarsis IV.\n\n"
+		+ "REINFORCEMENTS ASSIGNED:\n"
+		+ "• RANS Spectre (FF-19, Scout Frigate): Equipped with 3× Ghost Decoy Drones to spoof Vaelor picket destroyers.\n"
+		+ "• RANS Warspite (CL-14): Refitted with External Missile Pod racks (5 salvos total) for heavy Time-on-Target strikes.\n\n"
+		+ "TACTICAL ORDERS:\n"
+		+ "1. EMCON STEALTH: You translate across the 15.2 lm hyper-limit on PASSIVE sensors. Stay passive or deploy Spectre's Ghost Decoy Drone to slip past the VHN Picket Destroyers.\n"
+		+ "2. COLD-START WINDOW: Going Active Radar or opening fire trips the Tarsis Alarm—starting VHN Hammerfall's 06:00 cold-start spool-up and a 20:00 countdown until VHN Battlecruiser reinforcements arrive.\n"
+		+ "3. PRIMARY OBJECTIVE: Destroy Depot 09 (Anvil Station), then plot HYPER OUT and cross the hyper-limit intact.",
+		12,
+		COLOR_TEXT
+	)
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(body)
+
+	var btn_row: HBoxContainer = HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_END
+	var start_btn: Button = _make_button("ASSUME COMMAND — COMMENCE RAID", COLOR_FRIENDLY)
+	start_btn.custom_minimum_size = Vector2(260.0, 40.0)
+	start_btn.pressed.connect(_begin_mission)
+	btn_row.add_child(start_btn)
+	col.add_child(btn_row)
+	return overlay
 
 
 func _build_debriefing_overlay() -> void:
@@ -3137,25 +3245,94 @@ func _make_modal_backdrop() -> ColorRect:
 func _begin_mission() -> void:
 	if _briefing_overlay != null and _briefing_overlay.has_method("stop_briefing"):
 		_briefing_overlay.stop_briefing()
-	else:
+	elif _briefing_overlay != null:
 		_briefing_overlay.visible = false
 	_paused = false
 	_pause_button.text = "PAUSE"
-	_set_status("MISSION 01 UNDERWAY  ·  Select Bridge Stations below to issue orders.", COLOR_FRIENDLY)
+	var m_tag: String = "OPERATION STARFALL" if _mission_state.is_operation_starfall() else "MISSION 01"
+	_set_status("%s UNDERWAY  ·  Select Bridge Stations below to issue orders." % m_tag, COLOR_FRIENDLY)
 
 
 func _show_debriefing() -> void:
 	var info: Dictionary = _mission_state.get_debriefing_summary()
 	_debrief_header_button.visible = true
 	var camp: Node = get_node_or_null("/root/CampaignState")
+	var is_starfall: bool = _mission_state.is_operation_starfall()
 	if camp != null:
-		camp.record_mission_01_result(
-			info["mission_outcome"],
-			_mission_state.intel_captured,
-			info["sim_time_seconds"]
-		)
+		if is_starfall:
+			camp.record_mission_02a_result(
+				info["mission_outcome"],
+				_mission_state.anvil_station_destroyed,
+				_mission_state.hammerfall_undocked,
+				info["sim_time_seconds"]
+			)
+		else:
+			camp.record_mission_01_result(
+				info["mission_outcome"],
+				_mission_state.intel_captured,
+				info["sim_time_seconds"]
+			)
 	var is_victory: bool = info["mission_outcome"] == "VICTORY"
 	var is_escaped: bool = info["mission_outcome"] == "ESCAPED"
+	if is_starfall:
+		if is_victory:
+			_debrief_title_label.text = "OPERATION STARFALL — DECISIVE VICTORY"
+			_debrief_title_label.add_theme_color_override("font_color", COLOR_FRIENDLY)
+		elif is_escaped:
+			_debrief_title_label.text = "OPERATION STARFALL — RAID ABORTED (EXTRACTED)"
+			_debrief_title_label.add_theme_color_override("font_color", COLOR_PREDICTION)
+		else:
+			_debrief_title_label.text = "OPERATION STARFALL FAILED — RANS WARSPITE DESTROYED"
+			_debrief_title_label.add_theme_color_override("font_color", COLOR_ALERT)
+		var strategic_impact: String = (
+			"\n\nSTRATEGIC CAMPAIGN IMPACT:\n"
+			+ "• Vaelor Hegemony Industrial Capacity: -2 (Depot 09 drydock destroyed)\n"
+			+ "• Vaelor Hegemony Economic Output: -1 (Raider pod stockpile vaporized)"
+			if is_victory
+			else "\n\nSTRATEGIC CAMPAIGN IMPACT:\n• Anvil Station remains operational — no Vaelor industrial penalty."
+		)
+		_debrief_body_label.text = (
+			"ENGAGEMENT TIME:  T+%s\n"
+			+ "DEPOT 09 (ANVIL STATION):  %s\n"
+			+ "VHN HAMMERFALL:  %s\n"
+			+ "VHN RELIEF SQUADRON:  %s\n"
+			+ "FLAGSHIP INTEGRITY:  Hull %.0f%%  ·  Port SW %.0f%%  ·  Starboard SW %.0f%%\n\n"
+			+ "SALVO & DEFENSE BREAKDOWN:\n"
+			+ "• Hostile Missiles Launched:  %d  (CM: %d  ·  PD: %d  ·  Impacts: %d)\n"
+			+ "• Warspite Pod / Broadsides Fired:  %d / %d\n"
+			+ "• Spitfire CM Salvos Fired:  %d / %d  ·  Gallant Strikes:  %d / %d"
+			+ strategic_impact
+		) % [
+			_format_duration(info["sim_time_seconds"]),
+			"DESTROYED" if _mission_state.anvil_station_destroyed else ("DAMAGED (%.0f HP)" % _mission_state.cruiser_group_hull_hp),
+			"UNDOCKED & ENGAGED" if _mission_state.hammerfall_undocked else "CAUGHT COLD IN SLIPWAY",
+			"TRANSLATED AT HYPER-LIMIT" if _mission_state.relief_squadron_arrived else "EVADED BEFORE ARRIVAL",
+			info["hull_hp"],
+			info["port_sidewall_hp"],
+			info["starboard_sidewall_hp"],
+			info["enemy_total"],
+			info["enemy_cm_intercepted"],
+			info["enemy_pd_intercepted"],
+			info["enemy_impacted"],
+			info["warspite_salvos_used"],
+			info["warspite_salvos_max"],
+			info["counter_salvos_used"],
+			info["counter_salvos_max"],
+			info["offensive_salvos_used"],
+			info["offensive_salvos_max"]
+		]
+		if (is_victory or is_escaped) and is_instance_valid(_victory_comm_overlay) and _victory_comm_overlay.has_method("start_starfall_debrief_call"):
+			_debriefing_overlay.visible = false
+			_victory_comm_overlay.start_starfall_debrief_call(
+				is_victory,
+				_debrief_body_label.text,
+				_audio != null and _audio.is_muted()
+			)
+		else:
+			if is_instance_valid(_victory_comm_overlay) and _victory_comm_overlay.has_method("stop_call"):
+				_victory_comm_overlay.stop_call()
+			_debriefing_overlay.visible = true
+		return
 	if is_victory:
 		_debrief_title_label.text = "MISSION ACCOMPLISHED — RAIDERS RETREATING"
 		_debrief_title_label.add_theme_color_override("font_color", COLOR_FRIENDLY)
@@ -3230,28 +3407,37 @@ func _show_debriefing() -> void:
 
 
 func _restart_mission() -> void:
-	_mission_state = Mission01BridgeState.new()
+	_mission_state = _create_active_mission_state()
 	if _holotank != null:
 		_holotank.set_mission_state(_mission_state)
 	if _action_window != null:
 		_action_window.set_mission_state(_mission_state)
+	if _mission_title_label != null:
+		_mission_title_label.text = _mission_state.mission_data.title
+	if _holotank_heading_label != null:
+		_holotank_heading_label.text = "HOLOTANK  /  %s SYSTEM" % _mission_state.star_system_data.system_name.to_upper()
 	_debrief_shown = false
 	_debriefing_overlay.visible = false
 	if is_instance_valid(_victory_comm_overlay) and _victory_comm_overlay.has_method("stop_call"):
 		_victory_comm_overlay.stop_call()
-	_briefing_overlay.visible = false
+	if is_instance_valid(_briefing_overlay):
+		if _briefing_overlay.has_method("stop_briefing"):
+			_briefing_overlay.stop_briefing()
+		_briefing_overlay.queue_free()
+	_build_briefing_overlay()
 	_debrief_header_button.visible = false
-	_selected_contact = "ghost"
+	_selected_contact = "cruisers" if _mission_state.is_operation_starfall() else "ghost"
 	_selected_station = "TACTICAL"
 	_selected_speed = "1x"
 	_time_multiplier = 1.0
-	_paused = false
-	_pause_button.text = "PAUSE"
-	_prototype_tag_label.text = "PROTOTYPE  ·  LAYERED DEFENSE  ·  MISSION 01"
+	_paused = true
+	_pause_button.text = "RESUME"
+	var m_short: String = "MISSION 02A" if _mission_state.is_operation_starfall() else "MISSION 01"
+	_prototype_tag_label.text = "PROTOTYPE  ·  LAYERED DEFENSE  ·  " + m_short
 	_prototype_tag_label.add_theme_color_override("font_color", COLOR_MUTED)
 	_reset_immersion_trackers()
 	_sync_all_ui()
-	_set_status("MISSION 01 RESTARTED  ·  T+00:00", COLOR_FRIENDLY)
+	_set_status("%s READY  ·  T+00:00" % m_short, COLOR_FRIENDLY)
 
 
 func _build_footer(parent: VBoxContainer) -> void:
@@ -3545,17 +3731,41 @@ func _refresh_ew_status() -> void:
 	)
 	if _ew_decoy_button != null:
 		_ew_decoy_button.disabled = not _mission_state.can_deploy_ew_decoy()
+		var is_sf_ew: bool = _mission_state.is_operation_starfall()
 		if _mission_state.ew_decoy_active_remaining > 0.0:
-			_ew_decoy_button.text = "DECOY ACTIVE (%ds) · +25%% PD" % int(ceil(_mission_state.ew_decoy_active_remaining))
-			_ew_decoy_status.text = "False flagship wedge blooming — enemy seeker locks split!"
+			_ew_decoy_button.text = (
+				"SPECTRE DECOY ACTIVE (%ds) · SPOOFING" % int(ceil(_mission_state.ew_decoy_active_remaining))
+				if is_sf_ew
+				else "DECOY ACTIVE (%ds) · +25%% PD" % int(ceil(_mission_state.ew_decoy_active_remaining))
+			)
+			_ew_decoy_status.text = (
+				"RANS Spectre Ghost Drone luring VHN Picket Destroyers off-axis (+25% PD & extended stealth)!"
+				if is_sf_ew
+				else "False flagship wedge blooming — enemy seeker locks split!"
+			)
 			_ew_decoy_status.add_theme_color_override("font_color", COLOR_GHOST)
 		elif _mission_state.ew_decoy_cooldown_seconds > 0.0:
 			_ew_decoy_button.text = "DECOY RACK CYCLING (%ds)" % int(ceil(_mission_state.ew_decoy_cooldown_seconds))
-			_ew_decoy_status.text = "%d/%d decoy drones remaining." % [_mission_state.ew_decoy_charges, _mission_state.ew_decoy_max_charges]
+			_ew_decoy_status.text = (
+				"RANS Spectre: %d/%d Ghost Decoy Drones remaining." % [_mission_state.ew_decoy_charges, _mission_state.ew_decoy_max_charges]
+				if is_sf_ew
+				else "%d/%d decoy drones remaining." % [_mission_state.ew_decoy_charges, _mission_state.ew_decoy_max_charges]
+			)
 			_ew_decoy_status.add_theme_color_override("font_color", COLOR_MUTED)
 		else:
-			_ew_decoy_button.text = "DEPLOY DECOY DRONE (%d/%d)" % [_mission_state.ew_decoy_charges, _mission_state.ew_decoy_max_charges]
-			_ew_decoy_status.text = "Ready — adds +25% PD evasion for 45s." if _mission_state.ew_decoy_charges > 0 else "Decoy drone racks depleted."
+			_ew_decoy_button.text = (
+				"SPECTRE: LAUNCH GHOST DECOY (%d/%d)" % [_mission_state.ew_decoy_charges, _mission_state.ew_decoy_max_charges]
+				if is_sf_ew
+				else "DEPLOY DECOY DRONE (%d/%d)" % [_mission_state.ew_decoy_charges, _mission_state.ew_decoy_max_charges]
+			)
+			if is_sf_ew:
+				_ew_decoy_status.text = (
+					"VHN Pickets spoofed — safe to close on Anvil Station under Passive EMCON!"
+					if (_mission_state.picket_spoofed_by_decoy and not _mission_state.tarsis_alarm_triggered)
+					else ("RANS Spectre (FF-19): Launch to spoof VHN Picket Destroyers & extend EMCON stealth (+25% PD)." if _mission_state.ew_decoy_charges > 0 else "Spectre decoy drone racks depleted.")
+				)
+			else:
+				_ew_decoy_status.text = "Ready — adds +25% PD evasion for 45s." if _mission_state.ew_decoy_charges > 0 else "Decoy drone racks depleted."
 			_ew_decoy_status.add_theme_color_override("font_color", COLOR_GHOST if _mission_state.ew_decoy_charges > 0 else COLOR_MUTED)
 	if is_active:
 		_sensor_picture_label.text = "ACTIVE RADAR  ·  %s" % emission_tag
