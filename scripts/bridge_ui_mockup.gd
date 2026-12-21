@@ -635,6 +635,24 @@ class HolotankView extends Control:
 				1.5
 			)
 
+		# Active EW Ghost / Decoy Drone false-flagship wedge signature (#4)
+		if _mission_state_ref != null and _mission_state_ref.ew_decoy_active_remaining > 0.0:
+			var decoy_off: Vector2 = Vector2(-28.0, -34.0)
+			var decoy_pt: Vector2 = task_group + decoy_off
+			var d_pulse: float = 0.5 + 0.5 * sin(_sweep_phase * TAU * 4.0)
+			draw_line(task_group, decoy_pt, Color(0.28, 0.92, 1.0, 0.35), 1.2, true)
+			draw_arc(decoy_pt, 11.0 + 4.0 * d_pulse, 0.0, TAU, 24, Color(0.28, 0.92, 1.0, 0.72), 1.6, true)
+			draw_circle(decoy_pt, 3.8, Color(0.55, 0.96, 1.0, 0.90))
+			draw_string(
+				ThemeDB.fallback_font,
+				decoy_pt + Vector2(-26.0, -16.0),
+				"DECOY (%ds)" % int(ceil(_mission_state_ref.ew_decoy_active_remaining)),
+				HORIZONTAL_ALIGNMENT_LEFT,
+				-1.0,
+				9,
+				Color(0.36, 0.94, 1.0, 0.92)
+			)
+
 		var tg_label: String = "TG 14.2  [PD SCREEN]" if screen_established else "TG 14.2"
 		label_requests.append({
 			"anchor": task_group,
@@ -1627,6 +1645,29 @@ var _pause_button: Button
 var _auto_pause_button: Button
 var _action_cam_button: Button
 var _sfx_button: Button
+var _sector_map_button: Button
+var _sector_map_overlay: Control
+var _sector_map_paused_sim: bool = false
+var _main_margin: MarginContainer
+var _bridge_shake_timer: float = 0.0
+var _bridge_shake_intensity: float = 0.0
+var _countdown_last_sec: int = -1
+var _brace_voice_fired_wave: bool = false
+var _raider_chatter_fired: bool = false
+var _prev_damaged_subsys: String = ""
+var _prev_repaired_subsys: String = ""
+var _tot_salvo_button: Button
+var _tot_salvo_status: Label
+var _ew_decoy_button: Button
+var _ew_decoy_status: Label
+var _stress_bar: ProgressBar
+var _stress_label: Label
+var _composure_button: Button
+var _subsys_labels: Dictionary = {}
+var _dc_prio_buttons: Dictionary = {}
+var _cic_log_button: Button
+var _cic_log_panel: PanelContainer
+var _cic_log_text: RichTextLabel
 var _debrief_header_button: Button
 var _action_window: Window
 var _audio
@@ -1663,6 +1704,7 @@ var _pd_wave_start_imp: int = 0
 var _prev_vox_hull_hp: float = 100.0
 var _prev_vox_dd_defeated: bool = false
 var _prev_vox_cruiser_state: String = "ACTIVE"
+var _flee_voice_announced: bool = false
 var _prev_hail_state: String = "IDLE"
 var _prev_can_marines: bool = false
 var _prev_can_orbit: bool = false
@@ -1772,7 +1814,14 @@ func _reset_immersion_trackers() -> void:
 	_prev_vox_hull_hp = _mission_state.warspite_hull_hp
 	_prev_vox_dd_defeated = false
 	_prev_vox_cruiser_state = "ACTIVE"
+	_flee_voice_announced = false
 	_prev_reactor_tripped = false
+	_countdown_last_sec = -1
+	_brace_voice_fired_wave = false
+	_raider_chatter_fired = false
+	_prev_damaged_subsys = ""
+	_prev_repaired_subsys = ""
+	_bridge_shake_timer = 0.0
 	_prev_hail_state = "IDLE"
 	_prev_can_marines = false
 	_prev_can_orbit = false
@@ -1896,6 +1945,24 @@ func _update_bridge_immersion(delta: float) -> void:
 	_sweep_phase = fmod(_sweep_phase + delta * 0.24, 1.0)
 	_hit_flash = maxf(0.0, _hit_flash - delta * 1.9)
 
+	# Physical bridge hull-shudder shake & Holotank power flicker on impact (#6)
+	if _bridge_shake_timer > 0.0:
+		_bridge_shake_timer = maxf(0.0, _bridge_shake_timer - delta)
+		if is_instance_valid(_main_margin):
+			if _bridge_shake_timer <= 0.0:
+				_main_margin.position = Vector2.ZERO
+			else:
+				var amp: float = _bridge_shake_intensity * (_bridge_shake_timer / 0.55)
+				_main_margin.position = Vector2(
+					sin(_badge_pulse_time * 95.0) * amp,
+					cos(_badge_pulse_time * 112.0) * amp * 0.7
+				)
+		if is_instance_valid(_holotank):
+			var flk: float = 1.0 if _bridge_shake_timer <= 0.0 else (0.72 + 0.28 * absf(sin(_badge_pulse_time * 68.0)))
+			_holotank.modulate = Color(1.0, flk, flk, 1.0)
+	elif is_instance_valid(_holotank) and _holotank.modulate != Color.WHITE:
+		_holotank.modulate = Color.WHITE
+
 	# Smoothly transition entire bridge room into Red-Alert Battle Stations lighting
 	var target_red: float = 1.0 if _mission_state.is_battle_stations() else 0.0
 	_red_alert_blend = lerpf(_red_alert_blend, target_red, minf(1.0, delta * 3.8))
@@ -1932,7 +1999,35 @@ func _update_bridge_immersion(delta: float) -> void:
 		_audio.play_klaxon()
 		_audio.play_voice("tactical_missile_launch", true)
 		_show_officer_callout("TACTICAL", "MISSILE LAUNCH DETECTED — ×%d INBOUND ON TG 14.2!" % inbound_n, COLOR_ALERT)
+		_mission_state.crew_stress = clampf(_mission_state.crew_stress + 8.0, 0.0, 100.0)
+		if not _raider_chatter_fired:
+			_raider_chatter_fired = true
+			_audio.play_voice("raider_intercept_chatter")
 	_prev_inbound_count = inbound_n
+
+	# Dynamic CIC Tension Soundscape (#5) & 10-Second Imminent Impact Countdown (#8)
+	var nearest_imp: float = _mission_state.get_nearest_inbound_impact_seconds()
+	var tension_target: float = 0.0
+	if _mission_state.get_mission_outcome_name() != "IN_PROGRESS" or _mission_state.get_intercept_course_name() == "ORBIT_CALEDON":
+		tension_target = 0.0
+	elif nearest_imp > 0.0 and nearest_imp <= 60.0:
+		tension_target = 0.95
+	elif _mission_state.is_battle_stations():
+		tension_target = 0.52
+	_audio.set_tension_level(tension_target, delta)
+
+	if nearest_imp > 0.0 and nearest_imp <= 10.5 and not _paused:
+		var sec_left: int = int(ceil(nearest_imp))
+		if not _brace_voice_fired_wave:
+			_brace_voice_fired_wave = true
+			_audio.play_voice("tac_brace_pd", true)
+		if sec_left != _countdown_last_sec and sec_left >= 1 and sec_left <= 10:
+			_countdown_last_sec = sec_left
+			_audio.play_countdown_tick(sec_left <= 3)
+			_show_officer_callout("TACTICAL", "IMPACT IN %ds — ALL HANDS BRACE · PD WEAPONS FREE!" % sec_left, COLOR_ALERT)
+	elif nearest_imp < 0.0 or nearest_imp > 15.0:
+		_countdown_last_sec = -1
+		_brace_voice_fired_wave = false
 
 	var salvo_now: Dictionary = _mission_state.get_salvo_summary()
 	var cm_flight_now: int = int(salvo_now.get("counter_in_flight", 0))
@@ -2007,13 +2102,19 @@ func _update_bridge_immersion(delta: float) -> void:
 	_prev_vox_dd_defeated = dd_dead
 
 	var cl_state_now: String = _mission_state.get_cruiser_group_state_name()
-	if cl_state_now != _prev_vox_cruiser_state:
-		if cl_state_now == "DESTROYED":
-			_audio.play_voice("tac_bda_cl_killed", true)
-			_show_officer_callout("TACTICAL", "REACTOR BREACHES CONFIRMED — HOSTILE BATTLECRUISERS DESTROYED!", COLOR_FRIENDLY)
-		elif cl_state_now in ["DISENGAGING", "HYPERED_OUT"] and _prev_vox_cruiser_state == "ACTIVE":
-			_audio.play_voice("tac_bda_cl_flee", true)
-			_show_officer_callout("SENSORS", "HOSTILE CRUISERS BREAKING OFF — RUNNING FOR HYPER-LIMIT!", COLOR_PREDICTION)
+	var b_in_flight: int = int(salvo_now.get("broadside_in_flight", 0))
+	if cl_state_now == "DESTROYED" and _prev_vox_cruiser_state != "DESTROYED":
+		_audio.cancel_voice("tac_bda_cl_flee")
+		_audio.cancel_voice("tac_bda_cl_hit")
+		_audio.play_voice("tac_bda_cl_killed", true)
+		_show_officer_callout("TACTICAL", "REACTOR BREACHES CONFIRMED — HOSTILE BATTLECRUISERS DESTROYED!", COLOR_FRIENDLY)
+	elif (
+		not _flee_voice_announced
+		and (cl_state_now == "HYPERED_OUT" or (cl_state_now == "DISENGAGING" and b_in_flight == 0))
+	):
+		_flee_voice_announced = true
+		_audio.play_voice("tac_bda_cl_flee", true)
+		_show_officer_callout("SENSORS", "HOSTILE CRUISERS BREAKING OFF — RUNNING FOR HYPER-LIMIT!", COLOR_PREDICTION)
 	_prev_vox_cruiser_state = cl_state_now
 
 	var b_hits: int = int(salvo_now.get("broadside_hits", 0))
@@ -2119,8 +2220,26 @@ func _update_bridge_immersion(delta: float) -> void:
 		+ _mission_state.warspite_starboard_sidewall_hp
 	)
 	if hp_sum < _prev_warspite_hp_sum - 0.1:
+		var hull_drop: bool = _mission_state.warspite_hull_hp < _prev_vox_hull_hp - 0.5
 		_hit_flash = 1.0
+		_bridge_shake_timer = 0.58 if hull_drop else 0.36
+		_bridge_shake_intensity = 7.5 if hull_drop else 3.8
+		_audio.play_hull_impact(hull_drop)
 	_prev_warspite_hp_sum = hp_sum
+
+	# Subsystem damage / repair voice notifications (#2)
+	if not _mission_state.last_damaged_subsystem.is_empty() and _mission_state.last_damaged_subsystem != _prev_damaged_subsys:
+		_prev_damaged_subsys = _mission_state.last_damaged_subsystem
+		if _prev_damaged_subsys == "reactor":
+			_audio.play_voice("eng_subsys_reactor", true)
+			_show_officer_callout("ENGINEERING", "SUBSYSTEM HIT — MAIN REACTOR BAFFLING DAMAGED!", COLOR_ALERT)
+		elif _prev_damaged_subsys == "fire_control":
+			_audio.play_voice("eng_subsys_fc", true)
+			_show_officer_callout("ENGINEERING", "SUBSYSTEM HIT — FIRE-CONTROL ARRAY DAMAGED!", COLOR_ALERT)
+	if not _mission_state.last_repaired_subsystem.is_empty() and _mission_state.last_repaired_subsystem != _prev_repaired_subsys:
+		_prev_repaired_subsys = _mission_state.last_repaired_subsystem
+		_audio.play_voice("eng_subsys_repaired")
+		_show_officer_callout("ENGINEERING", "DAMAGE CONTROL — %s BACK ONLINE!" % _prev_repaired_subsys, COLOR_FRIENDLY)
 
 	var eng_tripped: bool = _mission_state.reactor_overheated_tripped
 	if eng_tripped and not _prev_reactor_tripped:
@@ -2184,6 +2303,9 @@ func _show_officer_callout(station: String, message: String, accent: Color) -> v
 	_callout_panel.visible = true
 	_callout_panel.modulate.a = 1.0
 	_callout_timer = 5.5
+	if _mission_state != null:
+		_mission_state.add_cic_log(station, message)
+		_refresh_cic_log_drawer()
 
 
 func _toggle_sfx_mute() -> void:
@@ -2210,6 +2332,8 @@ func _refresh_sfx_button() -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if _briefing_overlay.visible or _debriefing_overlay.visible:
 		return
+	if is_instance_valid(_sector_map_overlay) and _sector_map_overlay.visible:
+		return
 	if (
 		event is InputEventKey
 		and event.pressed
@@ -2221,6 +2345,37 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_toggle_holotank_map_mode()
 
 
+func _open_sector_map() -> void:
+	if _audio != null:
+		_audio.play_click()
+	if not is_instance_valid(_sector_map_overlay):
+		var scene: PackedScene = load("res://scenes/sector_map.tscn") as PackedScene
+		if scene == null:
+			return
+		_sector_map_overlay = scene.instantiate()
+		_sector_map_overlay.set_overlay_mode(true)
+		_sector_map_overlay.set_active_mission_system("caledon")
+		_sector_map_overlay.closed.connect(_close_sector_map)
+		add_child(_sector_map_overlay)
+	_sector_map_paused_sim = not _paused
+	if not _paused:
+		_paused = true
+		_pause_button.text = "RESUME"
+	_sector_map_overlay.visible = true
+	_sector_map_overlay.move_to_front()
+
+
+func _close_sector_map() -> void:
+	if _audio != null:
+		_audio.play_click()
+	if is_instance_valid(_sector_map_overlay):
+		_sector_map_overlay.visible = false
+	if _sector_map_paused_sim:
+		_paused = false
+		_pause_button.text = "PAUSE"
+		_sector_map_paused_sim = false
+
+
 func _build_layout() -> void:
 	_bridge_bg_rect = ColorRect.new()
 	_bridge_bg_rect.color = COLOR_BACKGROUND
@@ -2229,6 +2384,7 @@ func _build_layout() -> void:
 	add_child(_bridge_bg_rect)
 
 	var margin: MarginContainer = MarginContainer.new()
+	_main_margin = margin
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 16)
 	margin.add_theme_constant_override("margin_top", 10)
@@ -2421,6 +2577,11 @@ func _build_holotank_panel(parent: HBoxContainer) -> void:
 	_map_mode_button.tooltip_text = "Toggle between TG 14.2 Tactical View and the full true-scale Caledon Star System Atlas (0-55 lm)."
 	_map_mode_button.pressed.connect(_toggle_holotank_map_mode)
 	heading.add_child(_map_mode_button)
+	_sector_map_button = _make_button("SECTOR MAP", COLOR_GHOST)
+	_sector_map_button.custom_minimum_size = Vector2(104.0, 24.0)
+	_sector_map_button.tooltip_text = "Open the Strategic Sector Atlas showing all 16 star systems, hyper-junction lanes, and faction stats."
+	_sector_map_button.pressed.connect(_open_sector_map)
+	heading.add_child(_sector_map_button)
 
 	_holotank = HolotankView.new()
 	_holotank.custom_minimum_size = Vector2(400.0, 300.0)
@@ -2512,6 +2673,14 @@ func _build_detail_panel(parent: HBoxContainer) -> void:
 	_tactical_options_box.add_theme_constant_override("separation", 6)
 	tactical_view.add_child(_tactical_options_box)
 
+	_tot_salvo_button = _make_button("FIRE TIME-ON-TARGET SALVO (+18% HIT)", COLOR_PREDICTION)
+	_tot_salvo_button.tooltip_text = "Synchronizes Warspite broadside + an extra magazine charge into a simultaneous 8-missile PD-saturation strike (+18% hit chance)."
+	_tot_salvo_button.pressed.connect(_fire_tot_salvo)
+	tactical_view.add_child(_tot_salvo_button)
+	_tot_salvo_status = _make_label("", 10, COLOR_MUTED)
+	_tot_salvo_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tactical_view.add_child(_tot_salvo_status)
+
 	var tac_div_2: HSeparator = HSeparator.new()
 	tactical_view.add_child(tac_div_2)
 	tactical_view.add_child(_make_label("MISSILE DEFENSE  (RANS SPITFIRE)", 10, COLOR_MUTED))
@@ -2559,6 +2728,18 @@ func _build_detail_panel(parent: HBoxContainer) -> void:
 	_sensor_mode_button = _make_button("ENABLE ACTIVE SENSORS", COLOR_GHOST)
 	_sensor_mode_button.pressed.connect(_toggle_sensor_mode)
 	ew_view.add_child(_sensor_mode_button)
+
+	var decoy_div: HSeparator = HSeparator.new()
+	ew_view.add_child(decoy_div)
+	ew_view.add_child(_make_label("GHOST / DECOY DRONES", 10, COLOR_MUTED))
+	_ew_decoy_button = _make_button("DEPLOY DECOY DRONE (2/2)", COLOR_GHOST)
+	_ew_decoy_button.tooltip_text = "Launches a false-flagship gravity decoy for 45s (+25% effective PD/evasion against incoming missiles)."
+	_ew_decoy_button.pressed.connect(_deploy_ew_decoy)
+	ew_view.add_child(_ew_decoy_button)
+	_ew_decoy_status = _make_label("2/2 decoy drones ready in launch racks.", 10, COLOR_MUTED)
+	_ew_decoy_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ew_view.add_child(_ew_decoy_status)
+
 	column.add_child(ew_view)
 	_station_views["EW"] = ew_view
 
@@ -2704,6 +2885,26 @@ func _build_detail_panel(parent: HBoxContainer) -> void:
 	_marine_boarding_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	comms_view.add_child(_marine_boarding_label)
 
+	var stress_div: HSeparator = HSeparator.new()
+	comms_view.add_child(stress_div)
+	var stress_hdr: HBoxContainer = HBoxContainer.new()
+	var st_title: Label = _make_label("BRIDGE CREW STRESS", 10, COLOR_MUTED)
+	st_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stress_hdr.add_child(st_title)
+	_stress_label = _make_label("0% (CALM)", 10, COLOR_FRIENDLY)
+	stress_hdr.add_child(_stress_label)
+	comms_view.add_child(stress_hdr)
+	_stress_bar = ProgressBar.new()
+	_stress_bar.min_value = 0.0
+	_stress_bar.max_value = 100.0
+	_stress_bar.show_percentage = false
+	_stress_bar.custom_minimum_size = Vector2(0.0, 6.0)
+	comms_view.add_child(_stress_bar)
+	_composure_button = _make_button("XO RALLY: STEADY BRIDGE (-32% STRESS)", COLOR_FRIENDLY)
+	_composure_button.tooltip_text = "High stress slows bridge order execution (up to 8.3s). XO rally steadies the crew immediately (75s cooldown)."
+	_composure_button.pressed.connect(_order_crew_composure)
+	comms_view.add_child(_composure_button)
+
 	column.add_child(comms_view)
 	_station_views["FLAG COMMS"] = comms_view
 
@@ -2760,6 +2961,31 @@ func _build_detail_panel(parent: HBoxContainer) -> void:
 	_eng_overdrive_status = _make_label("", 10, COLOR_MUTED)
 	_eng_overdrive_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	eng_view.add_child(_eng_overdrive_status)
+
+	var sub_div: HSeparator = HSeparator.new()
+	eng_view.add_child(sub_div)
+	eng_view.add_child(_make_label("SUBSYSTEMS & DC PRIORITY", 10, COLOR_MUTED))
+	for sub_spec in [
+		["hull", "HULL PLATING"],
+		["port_sw", "PORT SW EMITTER"],
+		["stbd_sw", "STBD SW EMITTER"],
+		["reactor", "MAIN REACTOR"],
+		["fire_control", "FIRE-CONTROL ARRAY"]
+	]:
+		var skey: String = sub_spec[0]
+		var sname: String = sub_spec[1]
+		var srow: HBoxContainer = HBoxContainer.new()
+		srow.add_theme_constant_override("separation", 6)
+		var slbl: Label = _make_label(sname + ": 100%", 10, COLOR_FRIENDLY)
+		slbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		srow.add_child(slbl)
+		_subsys_labels[skey] = slbl
+		var pbtn: Button = _make_button("DC", COLOR_GHOST)
+		pbtn.custom_minimum_size = Vector2(48.0, 22.0)
+		pbtn.pressed.connect(_set_dc_priority.bind(skey))
+		srow.add_child(pbtn)
+		_dc_prio_buttons[skey] = pbtn
+		eng_view.add_child(srow)
 
 	column.add_child(eng_view)
 	_station_views["ENGINEERING"] = eng_view
@@ -3021,6 +3247,42 @@ func _build_footer(parent: VBoxContainer) -> void:
 	)
 	row.add_child(_prototype_tag_label)
 
+	_cic_log_button = _make_button("CIC LOG (0)", COLOR_GHOST)
+	_cic_log_button.custom_minimum_size = Vector2(96.0, 24.0)
+	_cic_log_button.tooltip_text = "Toggle timestamped Captain's Tactical CIC Event Log."
+	_cic_log_button.pressed.connect(_toggle_cic_log)
+	row.add_child(_cic_log_button)
+
+	# Collapsible floating CIC Event Log Drawer (#7)
+	_cic_log_panel = PanelContainer.new()
+	_cic_log_panel.visible = false
+	_cic_log_panel.anchor_left = 0.56
+	_cic_log_panel.anchor_right = 0.99
+	_cic_log_panel.anchor_top = 0.52
+	_cic_log_panel.anchor_bottom = 0.93
+	_cic_log_panel.add_theme_stylebox_override("panel", _make_style(Color(0.02, 0.035, 0.058, 0.96), COLOR_GHOST, 6, 8))
+	var log_col: VBoxContainer = VBoxContainer.new()
+	log_col.add_theme_constant_override("separation", 4)
+	_cic_log_panel.add_child(log_col)
+	var log_hdr: HBoxContainer = HBoxContainer.new()
+	var log_title: Label = _make_label("CAPTAIN'S TACTICAL CIC LOG", 11, COLOR_GHOST)
+	log_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	log_hdr.add_child(log_title)
+	var log_close: Button = _make_button("CLOSE", COLOR_MUTED)
+	log_close.custom_minimum_size = Vector2(58.0, 22.0)
+	log_close.pressed.connect(_toggle_cic_log)
+	log_hdr.add_child(log_close)
+	log_col.add_child(log_hdr)
+	_cic_log_text = RichTextLabel.new()
+	_cic_log_text.bbcode_enabled = false
+	_cic_log_text.scroll_following = true
+	_cic_log_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cic_log_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_cic_log_text.add_theme_font_size_override("normal_font_size", 10)
+	_cic_log_text.add_theme_color_override("default_color", COLOR_TEXT)
+	log_col.add_child(_cic_log_text)
+	add_child(_cic_log_panel)
+
 
 func _make_panel() -> PanelContainer:
 	var panel: PanelContainer = PanelContainer.new()
@@ -3255,6 +3517,20 @@ func _refresh_ew_status() -> void:
 			ew["hit_probability"] * 100.0
 		]
 	)
+	if _ew_decoy_button != null:
+		_ew_decoy_button.disabled = not _mission_state.can_deploy_ew_decoy()
+		if _mission_state.ew_decoy_active_remaining > 0.0:
+			_ew_decoy_button.text = "DECOY ACTIVE (%ds) · +25%% PD" % int(ceil(_mission_state.ew_decoy_active_remaining))
+			_ew_decoy_status.text = "False flagship wedge blooming — enemy seeker locks split!"
+			_ew_decoy_status.add_theme_color_override("font_color", COLOR_GHOST)
+		elif _mission_state.ew_decoy_cooldown_seconds > 0.0:
+			_ew_decoy_button.text = "DECOY RACK CYCLING (%ds)" % int(ceil(_mission_state.ew_decoy_cooldown_seconds))
+			_ew_decoy_status.text = "%d/%d decoy drones remaining." % [_mission_state.ew_decoy_charges, _mission_state.ew_decoy_max_charges]
+			_ew_decoy_status.add_theme_color_override("font_color", COLOR_MUTED)
+		else:
+			_ew_decoy_button.text = "DEPLOY DECOY DRONE (%d/%d)" % [_mission_state.ew_decoy_charges, _mission_state.ew_decoy_max_charges]
+			_ew_decoy_status.text = "Ready — adds +25% PD evasion for 45s." if _mission_state.ew_decoy_charges > 0 else "Decoy drone racks depleted."
+			_ew_decoy_status.add_theme_color_override("font_color", COLOR_GHOST if _mission_state.ew_decoy_charges > 0 else COLOR_MUTED)
 	if is_active:
 		_sensor_picture_label.text = "ACTIVE RADAR  ·  %s" % emission_tag
 		_sensor_picture_label.add_theme_color_override("font_color", status_color)
@@ -3478,6 +3754,60 @@ func _refresh_engineering_panel() -> void:
 		_eng_overdrive_btn.text = "ENGAGE REACTOR OVERDRIVE (+25% / +30%)"
 		_eng_overdrive_status.text = "Boosts intercept burn & close-range lasers." if _mission_state.is_battle_stations() else "Requires Battle Stations."
 		_eng_overdrive_status.add_theme_color_override("font_color", COLOR_MUTED)
+
+	# Refresh 4-Subsystem status + DC priority buttons (#2)
+	var sub: Dictionary = _mission_state.get_subsystem_summary()
+	var sub_vals: Dictionary = {
+		"hull": _mission_state.warspite_hull_hp,
+		"port_sw": sub["port_sw"],
+		"stbd_sw": sub["stbd_sw"],
+		"reactor": sub["reactor"],
+		"fire_control": sub["fire_control"]
+	}
+	var sub_names: Dictionary = {
+		"hull": "HULL PLATING",
+		"port_sw": "PORT SW EMITTER",
+		"stbd_sw": "STBD SW EMITTER",
+		"reactor": "MAIN REACTOR",
+		"fire_control": "FIRE-CONTROL"
+	}
+	for skey in _subsys_labels:
+		var hp_v: float = float(sub_vals.get(skey, 100.0))
+		var sl: Label = _subsys_labels[skey]
+		sl.text = "%s: %.0f%%" % [sub_names[skey], hp_v]
+		sl.add_theme_color_override("font_color", COLOR_ALERT if hp_v < 65.0 else (COLOR_PREDICTION if hp_v < 95.0 else COLOR_FRIENDLY))
+		var pb: Button = _dc_prio_buttons[skey]
+		var is_p: bool = (sub["dc_priority"] == skey)
+		pb.text = "★ DC" if is_p else "DC"
+		pb.add_theme_stylebox_override("normal", _make_style(Color(0.08, 0.22, 0.18) if is_p else Color(0.045, 0.08, 0.12), COLOR_FRIENDLY if is_p else COLOR_PANEL_EDGE, 4, 4))
+
+	# Refresh Crew Stress bar & Composure button (#3)
+	if _stress_bar != null:
+		var st: float = _mission_state.crew_stress
+		var st_col: Color = COLOR_ALERT if st >= 65.0 else (COLOR_PREDICTION if st >= 30.0 else COLOR_FRIENDLY)
+		var st_tag: String = "HIGH STRESS" if st >= 65.0 else ("TENSE" if st >= 30.0 else "CALM")
+		_stress_label.text = "%.0f%% (%s · %.1fs ORD)" % [st, st_tag, _mission_state.get_effective_order_resolution_seconds()]
+		_stress_label.add_theme_color_override("font_color", st_col)
+		_stress_bar.value = st
+		var ssb: StyleBoxFlat = StyleBoxFlat.new()
+		ssb.bg_color = st_col
+		ssb.set_corner_radius_all(3)
+		_stress_bar.add_theme_stylebox_override("fill", ssb)
+		_composure_button.disabled = not _mission_state.can_order_crew_composure()
+		if _mission_state.composure_cooldown_seconds > 0.0:
+			_composure_button.text = "XO RALLY COOLDOWN (%ds)" % int(ceil(_mission_state.composure_cooldown_seconds))
+		else:
+			_composure_button.text = "XO RALLY: STEADY BRIDGE (-32% STRESS)"
+
+	# Refresh ToT Salvo button (#1)
+	if _tot_salvo_button != null:
+		_tot_salvo_button.disabled = not _mission_state.can_fire_tot_salvo()
+		if _mission_state.can_fire_tot_salvo():
+			_tot_salvo_status.text = "Synchronized 8-missile Time-on-Target strike ready (+18% PD saturation)!"
+			_tot_salvo_status.add_theme_color_override("font_color", COLOR_PREDICTION)
+		else:
+			_tot_salvo_status.text = "Requires Warspite broadside ready + 1 extra magazine charge."
+			_tot_salvo_status.add_theme_color_override("font_color", COLOR_MUTED)
 
 
 func _order_sidewall_boost() -> void:
@@ -3809,7 +4139,73 @@ func _fire_offensive_salvo() -> void:
 	if not _mission_state.fire_offensive_salvo():
 		_set_status(_mission_state.get_offensive_salvo_status_text(), COLOR_ALERT)
 		return
+	if _audio != null:
+		_audio.play_voice("gallant_strike_ack")
+	_show_officer_callout("RANS GALLANT", "GALLANT ACTUAL — LOCK CONFIRMED, BIRDS AWAY ON YOUR MARK!", COLOR_GHOST)
 	_refresh_offensive_salvo_status()
+
+
+func _fire_tot_salvo() -> void:
+	if not _mission_state.fire_tot_salvo():
+		_set_status("TIME-ON-TARGET SALVO NOT READY", COLOR_ALERT)
+		return
+	if _audio != null:
+		_audio.play_click()
+		_audio.play_voice("tac_tot_staged", true)
+	_show_officer_callout("TACTICAL", "TIME-ON-TARGET SALVO LAUNCHING — 8 WARHEADS SYNCHRONIZED (+18% HIT)!", COLOR_PREDICTION)
+	_refresh_offensive_salvo_status()
+
+
+func _deploy_ew_decoy() -> void:
+	if not _mission_state.deploy_ew_decoy():
+		return
+	if _audio != null:
+		_audio.play_click()
+		_audio.play_voice("ew_decoy_deployed", true)
+	_show_officer_callout("EW", "DECOY DRONE DEPLOYED — FALSE FLAGSHIP WEDGE BLOOMING (+25% PD)!", COLOR_GHOST)
+	_refresh_ew_status()
+
+
+func _order_crew_composure() -> void:
+	if not _mission_state.order_crew_composure():
+		return
+	if _audio != null:
+		_audio.play_click()
+		_audio.play_voice("xo_composure")
+	_show_officer_callout("XO", "STEADY ON THE BRIDGE — EXECUTE BY THE NUMBERS!", COLOR_FRIENDLY)
+	_refresh_engineering_panel()
+
+
+func _set_dc_priority(target: String) -> void:
+	_mission_state.set_dc_priority(target)
+	if _audio != null:
+		_audio.play_click()
+	_set_status("DAMAGE CONTROL PRIORITY SET TO: %s" % target.to_upper(), COLOR_GHOST)
+	_refresh_engineering_panel()
+
+
+func _toggle_cic_log() -> void:
+	if not is_instance_valid(_cic_log_panel):
+		return
+	if _audio != null:
+		_audio.play_click()
+	_cic_log_panel.visible = not _cic_log_panel.visible
+	if _cic_log_panel.visible:
+		_cic_log_panel.move_to_front()
+		_refresh_cic_log_drawer()
+
+
+func _refresh_cic_log_drawer() -> void:
+	if _mission_state == null:
+		return
+	if is_instance_valid(_cic_log_button):
+		_cic_log_button.text = "CIC LOG (%d)" % _mission_state.cic_log.size()
+	if not is_instance_valid(_cic_log_text):
+		return
+	var lines: PackedStringArray = PackedStringArray()
+	for entry in _mission_state.cic_log:
+		lines.append("[T+%s] [%s] %s" % [entry["time_str"], entry["station"], entry["message"]])
+	_cic_log_text.text = "\n".join(lines)
 
 
 func _refresh_counter_missile_status() -> void:
@@ -3897,6 +4293,9 @@ func _issue_escort_screen_order() -> void:
 		else:
 			_set_status("ESCORT SCREEN ORDER ALREADY ISSUED", COLOR_MUTED)
 		return
+	if _audio != null:
+		_audio.play_voice("spitfire_screen_ack")
+	_show_officer_callout("RANS SPITFIRE", "SPITFIRE ACTUAL — MOVING TO FORWARD SCREEN POSITION, AYE!", COLOR_FRIENDLY)
 	_refresh_order_status()
 
 

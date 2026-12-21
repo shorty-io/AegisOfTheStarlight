@@ -228,6 +228,7 @@ func _initialize() -> void:
 	_run_hyper_out_tests()
 	_run_mission_objectives_and_cruiser_combat_tests()
 	_run_engineering_tests()
+	_run_combat_intensity_tests()
 
 	if failures == 0:
 		print("Bridge command state tests passed.")
@@ -1218,6 +1219,42 @@ func _run_engineering_tests() -> void:
 	_check(eng.toggle_reactor_overdrive(), "Reactor Overdrive engages under Battle Stations")
 	eng.advance_frame(260.0, 1.0)
 	_check(eng.reactor_overheated_tripped and not eng.reactor_overdrive_active, "Reactor Overdrive trips thermal interlock at 95% heat")
+
+
+func _run_combat_intensity_tests() -> void:
+	var st = BridgeState.new(20261213)
+	# 1. EW Decoy Drone adds +25% PD probability for 45s
+	var base_pd: float = st.get_point_defense_probability()
+	_check(st.deploy_ew_decoy(), "EW Decoy Drone deploys cleanly")
+	_check_equal(st.ew_decoy_charges, 1, "EW Decoy Drone decrements remaining charges")
+	_check_near(st.get_point_defense_probability(), base_pd + 0.25, "Active EW Decoy Drone boosts PD by +25%")
+	st.advance_frame(50.0, 1.0)
+	_check_near(st.get_point_defense_probability(), base_pd, "EW Decoy Drone PD bonus expires after 45s")
+
+	# 2. Subsystem Damage & DC Priority Repair + Crew Stress & XO Composure
+	st.apply_missile_impact_damage(35.0)
+	_check(st.crew_stress >= 20.0, "Hull breach raises bridge crew stress")
+	_check(
+		st.subsys_reactor_hp < 100.0 or st.subsys_fire_control_hp < 100.0,
+		"Hull breach damages either main reactor or fire-control subsystem"
+	)
+	var damaged_key: String = "reactor" if st.subsys_reactor_hp < 100.0 else "fire_control"
+	st.set_dc_priority(damaged_key)
+	_check(st.toggle_damage_control(), "Damage Control activates to repair damaged subsystem")
+	st.advance_frame(30.0, 1.0)
+	_check(
+		st.subsys_reactor_hp >= 99.9 and st.subsys_fire_control_hp >= 99.9,
+		"Priority Damage Control restores damaged subsystem back to 100%"
+	)
+	st.crew_stress = 40.0
+	var stressed_delay: float = st.get_effective_order_resolution_seconds()
+	_check(stressed_delay > st.mission_data.order_resolution_seconds, "Crew stress slows order resolution time")
+	_check(st.order_crew_composure(), "XO Rally steadies bridge crew when stress >= 15%")
+	_check(st.crew_stress < 10.0, "XO Rally reduces crew stress immediately")
+
+	# 3. CIC Event Log
+	st.add_cic_log("TACTICAL", "Test CIC log entry")
+	_check_equal(st.cic_log.size(), 1, "CIC Event Log records timestamped entries")
 
 
 func _check_equal(actual: Variant, expected: Variant, description: String) -> void:

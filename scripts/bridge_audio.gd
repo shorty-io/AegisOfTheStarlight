@@ -7,6 +7,8 @@ const SAMPLE_RATE: int = 22050
 
 var _muted: bool = false
 var _hum_player: AudioStreamPlayer
+var _tension_player: AudioStreamPlayer
+var _tension_level: float = 0.0
 var _voice_player: AudioStreamPlayer
 var _voice_queue: Array[String] = []
 var _voice_cache: Dictionary = {}
@@ -20,6 +22,9 @@ var _wav_option_ready: AudioStreamWAV
 var _wav_comms_reply: AudioStreamWAV
 var _wav_click: AudioStreamWAV
 var _wav_hum: AudioStreamWAV
+var _wav_tension: AudioStreamWAV
+var _wav_hull_impact: AudioStreamWAV
+var _wav_countdown_tick: AudioStreamWAV
 
 
 func _ready() -> void:
@@ -31,6 +36,9 @@ func _ready() -> void:
 	_wav_comms_reply = _synth_comms_reply()
 	_wav_click = _synth_click()
 	_wav_hum = _synth_reactor_hum()
+	_wav_tension = _synth_tension_ostinato()
+	_wav_hull_impact = _synth_hull_impact()
+	_wav_countdown_tick = _synth_countdown_tick()
 
 	for _i in range(4):
 		var p: AudioStreamPlayer = AudioStreamPlayer.new()
@@ -49,8 +57,15 @@ func _ready() -> void:
 	_hum_player.stream = _wav_hum
 	_hum_player.volume_db = -26.0
 	add_child(_hum_player)
+
+	_tension_player = AudioStreamPlayer.new()
+	_tension_player.stream = _wav_tension
+	_tension_player.volume_db = -55.0
+	add_child(_tension_player)
+
 	if not _muted and not DisplayServer.get_name().to_lower().contains("headless"):
 		_hum_player.play()
+		_tension_player.play()
 
 
 func is_muted() -> bool:
@@ -69,6 +84,23 @@ func set_muted(muted: bool) -> void:
 			_hum_player.stop()
 		elif not _hum_player.playing and not DisplayServer.get_name().to_lower().contains("headless"):
 			_hum_player.play()
+	if is_instance_valid(_tension_player):
+		if _muted:
+			_tension_player.stop()
+		elif not _tension_player.playing and not DisplayServer.get_name().to_lower().contains("headless"):
+			_tension_player.play()
+
+
+func set_tension_level(target: float, delta: float) -> void:
+	_tension_level = lerpf(_tension_level, clampf(target, 0.0, 1.0), minf(1.0, delta * 2.5))
+	if is_instance_valid(_tension_player):
+		if _tension_level <= 0.01:
+			_tension_player.volume_db = -55.0
+		else:
+			# Non-linear curve: Battle Stations (~0.52) sits cleanly around -16 dB; Inbound Missiles (~0.95) swells to -10 dB
+			var shaped: float = pow(_tension_level, 0.42)
+			_tension_player.volume_db = lerpf(-34.0, -9.5, shaped)
+		_tension_player.pitch_scale = lerpf(0.95, 1.12, _tension_level)
 
 
 func _setup_cic_voice_bus() -> void:
@@ -113,6 +145,14 @@ func play_voice(voice_id: String, urgent: bool = false) -> void:
 			return
 		_voice_queue.append(voice_id)
 	if is_instance_valid(_voice_player) and not _voice_player.playing:
+		_play_next_voice()
+
+
+func cancel_voice(voice_id: String) -> void:
+	_voice_queue.erase(voice_id)
+	if _current_voice_id == voice_id and is_instance_valid(_voice_player):
+		_voice_player.stop()
+		_current_voice_id = ""
 		_play_next_voice()
 
 
@@ -175,6 +215,14 @@ func play_comms_reply() -> void:
 
 func play_click() -> void:
 	_play_clip(_wav_click, -16.0)
+
+
+func play_hull_impact(heavy: bool = false) -> void:
+	_play_clip(_wav_hull_impact, -3.5 if heavy else -7.5)
+
+
+func play_countdown_tick(urgent: bool = false) -> void:
+	_play_clip(_wav_countdown_tick, -9.0 if urgent else -13.5)
 
 
 func _play_clip(clip: AudioStreamWAV, volume_db: float) -> void:
@@ -371,3 +419,81 @@ func _synth_reactor_hum() -> AudioStreamWAV:
 		var slow_mod: float = 0.88 + 0.12 * sin(TAU * 0.5 * t)
 		buf[i] = base * slow_mod * 0.38
 	return _make_wav(buf, true)
+
+
+func _synth_tension_ostinato() -> AudioStreamWAV:
+	# Seamless 4.0s cinematic naval CIC tension bed (audible on both headphones and desktop speakers)
+	# Combines warm A-minor low brass/string drone, rhythmic double-thump pulse, and subtle CIC sonar overtone
+	var dur: float = 4.0
+	var n: int = int(dur * SAMPLE_RATE)
+	var buf: PackedFloat32Array = PackedFloat32Array()
+	buf.resize(n)
+	for i in range(n):
+		var t: float = float(i) / float(SAMPLE_RATE)
+		# Rhythmic 1.0s naval percussion / heartbeat pulse with audible 110-180 Hz punch + 55 Hz sub
+		var beat_t: float = fmod(t, 1.0)
+		var p1_env: float = exp(-beat_t * 11.0)
+		var pulse1: float = p1_env * (
+			0.55 * sin(TAU * 55.0 * t)
+			+ 0.48 * sin(TAU * 110.0 * t)
+			+ 0.28 * sin(TAU * 165.0 * t)
+		)
+		var pulse2: float = 0.0
+		if beat_t >= 0.25:
+			var b2: float = beat_t - 0.25
+			var p2_env: float = exp(-b2 * 13.0)
+			pulse2 = p2_env * (
+				0.42 * sin(TAU * 55.0 * t)
+				+ 0.36 * sin(TAU * 110.0 * t)
+				+ 0.20 * sin(TAU * 147.0 * t)
+			)
+		# Dark A-minor cinematic tension pad (all integer cycles over 4.0s -> zero click loop)
+		var pad_sw: float = 0.78 + 0.22 * sin(TAU * 0.25 * t)
+		var pad: float = pad_sw * (
+			0.34 * sin(TAU * 110.0 * t)
+			+ 0.24 * sin(TAU * 131.0 * t)
+			+ 0.20 * sin(TAU * 165.0 * t)
+			+ 0.14 * sin(TAU * 220.0 * t)
+			+ 0.09 * sin(TAU * 262.0 * t)
+		)
+		# Crisp submarine CIC sonar harmonic ping at t=2.0s
+		var ping: float = 0.0
+		if t >= 2.0 and t < 3.0:
+			var pt: float = t - 2.0
+			ping = exp(-pt * 5.2) * (0.18 * sin(TAU * 528.0 * pt) + 0.07 * sin(TAU * 1056.0 * pt))
+		var mix: float = pulse1 * 0.56 + pulse2 * 0.42 + pad * 0.46 + ping
+		buf[i] = tanh(mix * 1.25) * 0.86
+	return _make_wav(buf, true)
+
+
+func _synth_hull_impact() -> AudioStreamWAV:
+	# Deep metallic warship hull shudder + bulkhead groan + brief static burst (~0.95s)
+	var dur: float = 0.95
+	var n: int = int(dur * SAMPLE_RATE)
+	var buf: PackedFloat32Array = PackedFloat32Array()
+	buf.resize(n)
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 9001
+	var phase: float = 0.0
+	for i in range(n):
+		var t: float = float(i) / float(SAMPLE_RATE)
+		var freq: float = lerpf(88.0, 32.0, minf(1.0, t * 2.5))
+		phase += TAU * freq / float(SAMPLE_RATE)
+		var thump: float = sin(phase) * exp(-t * 4.8) * 0.85
+		var groan: float = (sin(TAU * 136.0 * t) * 0.35 + sin(TAU * 197.0 * t) * 0.25) * exp(-t * 3.2)
+		var crackle: float = rng.randf_range(-1.0, 1.0) * exp(-t * 14.0) * 0.45
+		buf[i] = tanh((thump + groan + crackle) * 1.45) * 0.78
+	return _make_wav(buf)
+
+
+func _synth_countdown_tick() -> AudioStreamWAV:
+	# Crisp naval CIC tactical countdown pip (~0.09s)
+	var dur: float = 0.09
+	var n: int = int(dur * SAMPLE_RATE)
+	var buf: PackedFloat32Array = PackedFloat32Array()
+	buf.resize(n)
+	for i in range(n):
+		var t: float = float(i) / float(SAMPLE_RATE)
+		var env: float = minf(1.0, t / 0.004) * exp(-t * 38.0)
+		buf[i] = (0.78 * sin(TAU * 1180.0 * t) + 0.22 * sin(TAU * 2360.0 * t)) * env * 0.52
+	return _make_wav(buf)

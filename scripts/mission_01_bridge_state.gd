@@ -237,6 +237,27 @@ var reactor_overheated_tripped: bool = false
 var damage_control_active: bool = false
 var sidewall_boost_remaining_seconds: float = 0.0
 var sidewall_boost_cooldown_seconds: float = 0.0
+# Subsystem damage & DC priority (#2)
+var subsys_port_sw_hp: float = 100.0
+var subsys_stbd_sw_hp: float = 100.0
+var subsys_reactor_hp: float = 100.0
+var subsys_fire_control_hp: float = 100.0
+var dc_priority: String = "hull"
+var last_damaged_subsystem: String = ""
+var last_repaired_subsystem: String = ""
+# Officer Stress & Composure (#3)
+var crew_stress: float = 0.0
+var composure_cooldown_seconds: float = 0.0
+# EW Ghost / Decoy Drones (#4)
+var ew_decoy_charges: int = 2
+var ew_decoy_max_charges: int = 2
+var ew_decoy_active_remaining: float = 0.0
+var ew_decoy_cooldown_seconds: float = 0.0
+# Time-on-Target (ToT) Salvo Coordination (#1)
+var tot_salvo_bonus_active: bool = false
+var tot_salvos_fired: int = 0
+# CIC Event Log (#7)
+var cic_log: Array[Dictionary] = []
 var caledon_orbit_achieved: bool = false
 var boarding_state: int = BoardingState.NOT_AVAILABLE
 var _boarding_start_time: float = -1.0
@@ -1816,13 +1837,41 @@ func can_fire_warspite_broadside() -> bool:
 func fire_warspite_broadside() -> bool:
 	if not can_fire_warspite_broadside():
 		return false
+	tot_salvo_bonus_active = false
 	warspite_salvos_remaining -= 1
 	warspite_salvo_state = OffensiveMissileState.TRANSMITTING
-	_warspite_salvo_launch_time = (
-		_simulation.sim_time_seconds + mission_data.order_resolution_seconds
-	)
+	var delay_s: float = get_effective_order_resolution_seconds()
+	_warspite_salvo_launch_time = _simulation.sim_time_seconds + delay_s
+	var fc_reload_mul: float = 1.0 + (1.0 - subsys_fire_control_hp / 100.0) * 0.45
 	_warspite_reload_ready_time = (
-		_warspite_salvo_launch_time + mission_data.salvo_reload_seconds
+		_warspite_salvo_launch_time + mission_data.salvo_reload_seconds * fc_reload_mul
+	)
+	return true
+
+
+func can_fire_tot_salvo() -> bool:
+	return (
+		can_fire_warspite_broadside()
+		and (warspite_salvos_remaining >= 2 or offensive_salvos_remaining >= 1)
+	)
+
+
+func fire_tot_salvo() -> bool:
+	if not can_fire_tot_salvo():
+		return false
+	tot_salvo_bonus_active = true
+	tot_salvos_fired += 1
+	warspite_salvos_remaining -= 1
+	if offensive_salvos_remaining >= 1:
+		offensive_salvos_remaining -= 1
+	else:
+		warspite_salvos_remaining -= 1
+	warspite_salvo_state = OffensiveMissileState.TRANSMITTING
+	var delay_s: float = get_effective_order_resolution_seconds()
+	_warspite_salvo_launch_time = _simulation.sim_time_seconds + delay_s
+	var fc_reload_mul: float = 1.0 + (1.0 - subsys_fire_control_hp / 100.0) * 0.45
+	_warspite_reload_ready_time = (
+		_warspite_salvo_launch_time + mission_data.salvo_reload_seconds * fc_reload_mul
 	)
 	return true
 
@@ -1881,8 +1930,12 @@ func _launch_warspite_broadside() -> void:
 	_warspite_salvo_seq += 1
 	var earliest_intercept: float = INF
 	var launched_any: bool = false
-	for i in range(WARSPITE_BROADSIDE_SALVO_SIZE):
-		var offset_fraction: float = (float(i) / float(WARSPITE_BROADSIDE_SALVO_SIZE - 1) - 0.5) * 2.0
+	var is_tot: bool = tot_salvo_bonus_active
+	tot_salvo_bonus_active = false
+	var salvo_count: int = WARSPITE_BROADSIDE_SALVO_SIZE + (4 if is_tot else 0)
+	var hit_bonus: float = 0.18 if is_tot else 0.0
+	for i in range(salvo_count):
+		var offset_fraction: float = (float(i) / float(maxi(1, salvo_count - 1)) - 0.5) * 2.0
 		var launch_pos: PackedFloat64Array = _vector(
 			flagship["position"][0],
 			flagship["position"][1] + offset_fraction * 0.06 * LIGHT_MINUTE_M
@@ -1920,7 +1973,8 @@ func _launch_warspite_broadside() -> void:
 			"state": OffensiveMissileState.IN_FLIGHT,
 			"origin_lm": _relative_light_minutes(launch_pos, flagship["position"]),
 			"intercept_position_lm": intercept_lm,
-			"intercept_time": abs_time
+			"intercept_time": abs_time,
+			"hit_bonus": hit_bonus
 		})
 		if abs_time < earliest_intercept:
 			earliest_intercept = abs_time
@@ -2701,7 +2755,82 @@ func get_point_defense_probability() -> float:
 		and intercept_course == InterceptCourse.BROADSIDE_CLOSURE
 	):
 		probability += 0.10
-	return clampf(probability, 0.0, 1.0)
+	if ew_decoy_active_remaining > 0.0:
+		probability += 0.25
+	return clampf(probability, 0.0, 0.96)
+
+
+func get_effective_order_resolution_seconds() -> float:
+	return mission_data.order_resolution_seconds * (1.0 + (crew_stress / 100.0) * 0.65)
+
+
+func can_order_crew_composure() -> bool:
+	return (
+		mission_outcome == MissionOutcome.IN_PROGRESS
+		and crew_stress >= 15.0
+		and composure_cooldown_seconds <= ORDER_TIME_EPSILON
+	)
+
+
+func order_crew_composure() -> bool:
+	if not can_order_crew_composure():
+		return false
+	crew_stress = maxf(0.0, crew_stress - 32.0)
+	composure_cooldown_seconds = 75.0
+	return true
+
+
+func can_deploy_ew_decoy() -> bool:
+	return (
+		mission_outcome == MissionOutcome.IN_PROGRESS
+		and ew_decoy_charges > 0
+		and ew_decoy_active_remaining <= ORDER_TIME_EPSILON
+		and ew_decoy_cooldown_seconds <= ORDER_TIME_EPSILON
+	)
+
+
+func deploy_ew_decoy() -> bool:
+	if not can_deploy_ew_decoy():
+		return false
+	ew_decoy_charges -= 1
+	ew_decoy_active_remaining = 45.0
+	ew_decoy_cooldown_seconds = 60.0
+	return true
+
+
+func set_dc_priority(target: String) -> void:
+	if target in ["hull", "port_sw", "stbd_sw", "reactor", "fire_control"]:
+		dc_priority = target
+
+
+func get_subsystem_summary() -> Dictionary:
+	return {
+		"port_sw": subsys_port_sw_hp,
+		"stbd_sw": subsys_stbd_sw_hp,
+		"reactor": subsys_reactor_hp,
+		"fire_control": subsys_fire_control_hp,
+		"dc_priority": dc_priority
+	}
+
+
+func add_cic_log(station: String, message: String, level: String = "INFO") -> void:
+	cic_log.append({
+		"time_str": _format_duration(_simulation.sim_time_seconds),
+		"station": station,
+		"message": message,
+		"level": level
+	})
+	if cic_log.size() > 60:
+		cic_log.pop_front()
+
+
+func get_nearest_inbound_impact_seconds() -> float:
+	var best: float = INF
+	for msl in get_reported_inbound_enemy_missiles():
+		var rem: float = float(msl.get("impact_time", 0.0)) - _simulation.sim_time_seconds
+		if rem > 0.0 and rem < best:
+			best = rem
+	return -1.0 if best == INF else best
 
 
 func get_mission_outcome_name() -> String:
@@ -2976,7 +3105,13 @@ func can_toggle_damage_control() -> bool:
 		return false
 	if damage_control_active:
 		return true
-	return warspite_hull_hp > 0.0 and warspite_hull_hp < 85.0
+	var any_subsys_damaged: bool = (
+		subsys_port_sw_hp < 99.5
+		or subsys_stbd_sw_hp < 99.5
+		or subsys_reactor_hp < 99.5
+		or subsys_fire_control_hp < 99.5
+	)
+	return (warspite_hull_hp > 0.0 and warspite_hull_hp < 85.0) or any_subsys_damaged
 
 
 func toggle_damage_control() -> bool:
@@ -3012,6 +3147,16 @@ func _update_engineering_systems(dt: float) -> void:
 
 	if sidewall_boost_cooldown_seconds > 0.0:
 		sidewall_boost_cooldown_seconds = maxf(0.0, sidewall_boost_cooldown_seconds - dt)
+	if composure_cooldown_seconds > 0.0:
+		composure_cooldown_seconds = maxf(0.0, composure_cooldown_seconds - dt)
+	if ew_decoy_active_remaining > 0.0:
+		ew_decoy_active_remaining = maxf(0.0, ew_decoy_active_remaining - dt)
+	if ew_decoy_cooldown_seconds > 0.0:
+		ew_decoy_cooldown_seconds = maxf(0.0, ew_decoy_cooldown_seconds - dt)
+
+	# Natural crew stress recovery
+	var under_fire: bool = not get_reported_inbound_enemy_missiles().is_empty()
+	crew_stress = maxf(0.0, crew_stress - (0.06 if under_fire else 0.24) * dt)
 
 	var max_sw: float = WARSPITE_MAX_SIDEWALL_HP
 	if sidewall_boost_remaining_seconds > 0.0:
@@ -3027,19 +3172,44 @@ func _update_engineering_systems(dt: float) -> void:
 			warspite_starboard_sidewall_hp = minf(max_sw, warspite_starboard_sidewall_hp + recharge)
 
 	if damage_control_active:
-		if warspite_hull_hp <= 0.0 or warspite_hull_hp >= 85.0:
-			damage_control_active = false
-		else:
+		var repaired_any: bool = false
+		if dc_priority == "port_sw" and subsys_port_sw_hp < 100.0:
+			subsys_port_sw_hp = minf(100.0, subsys_port_sw_hp + 1.35 * dt)
+			repaired_any = true
+			if subsys_port_sw_hp >= 100.0:
+				last_repaired_subsystem = "PORT SIDEWALL EMITTER"
+		elif dc_priority == "stbd_sw" and subsys_stbd_sw_hp < 100.0:
+			subsys_stbd_sw_hp = minf(100.0, subsys_stbd_sw_hp + 1.35 * dt)
+			repaired_any = true
+			if subsys_stbd_sw_hp >= 100.0:
+				last_repaired_subsystem = "STARBOARD SIDEWALL EMITTER"
+		elif dc_priority == "reactor" and subsys_reactor_hp < 100.0:
+			subsys_reactor_hp = minf(100.0, subsys_reactor_hp + 1.35 * dt)
+			repaired_any = true
+			if subsys_reactor_hp >= 100.0:
+				last_repaired_subsystem = "MAIN REACTOR"
+		elif dc_priority == "fire_control" and subsys_fire_control_hp < 100.0:
+			subsys_fire_control_hp = minf(100.0, subsys_fire_control_hp + 1.35 * dt)
+			repaired_any = true
+			if subsys_fire_control_hp >= 100.0:
+				last_repaired_subsystem = "FIRE-CONTROL ARRAY"
+		elif warspite_hull_hp > 0.0 and warspite_hull_hp < 85.0:
 			warspite_hull_hp = minf(85.0, warspite_hull_hp + 0.38 * dt)
+			repaired_any = true
+		if repaired_any:
 			warspite_reactor_heat = clampf(warspite_reactor_heat + 0.06 * dt, 0.0, 100.0)
+		else:
+			damage_control_active = false
 
+	var cooling_factor: float = clampf(subsys_reactor_hp / 100.0, 0.35, 1.0)
 	if reactor_overdrive_active:
-		warspite_reactor_heat = clampf(warspite_reactor_heat + 0.42 * dt, 0.0, 100.0)
+		warspite_reactor_heat = clampf(warspite_reactor_heat + (0.42 / cooling_factor) * dt, 0.0, 100.0)
 		if warspite_reactor_heat >= 95.0:
 			reactor_overdrive_active = false
 			reactor_overheated_tripped = true
+			crew_stress = clampf(crew_stress + 15.0, 0.0, 100.0)
 	else:
-		warspite_reactor_heat = maxf(0.0, warspite_reactor_heat - 0.14 * dt)
+		warspite_reactor_heat = maxf(0.0, warspite_reactor_heat - 0.14 * cooling_factor * dt)
 		if reactor_overheated_tripped and warspite_reactor_heat <= 60.0:
 			reactor_overheated_tripped = false
 
@@ -3086,14 +3256,27 @@ func apply_missile_impact_damage(damage: float) -> void:
 		warspite_port_sidewall_hp -= absorbed
 		remaining_damage -= absorbed
 		absorbed_by_sidewall = absorbed > 0.0
+		if absorbed > 0.0:
+			subsys_port_sw_hp = maxf(15.0, subsys_port_sw_hp - absorbed * 0.42)
 	elif presented_aspect == PresentedAspect.STARBOARD:
 		var absorbed: float = minf(warspite_starboard_sidewall_hp, remaining_damage)
 		warspite_starboard_sidewall_hp -= absorbed
 		remaining_damage -= absorbed
 		absorbed_by_sidewall = absorbed > 0.0
+		if absorbed > 0.0:
+			subsys_stbd_sw_hp = maxf(15.0, subsys_stbd_sw_hp - absorbed * 0.42)
 
 	if remaining_damage > 0.0:
 		warspite_hull_hp = maxf(0.0, warspite_hull_hp - remaining_damage)
+		crew_stress = clampf(crew_stress + 22.0, 0.0, 100.0)
+		if _mission_rng.randf() < 0.5:
+			subsys_reactor_hp = maxf(25.0, subsys_reactor_hp - 24.0)
+			last_damaged_subsystem = "reactor"
+		else:
+			subsys_fire_control_hp = maxf(25.0, subsys_fire_control_hp - 24.0)
+			last_damaged_subsystem = "fire_control"
+	elif absorbed_by_sidewall:
+		crew_stress = clampf(crew_stress + 12.0, 0.0, 100.0)
 
 	if warspite_hull_hp <= 0.0:
 		last_defense_outcome = "HULL_DESTROYED"
@@ -3550,7 +3733,13 @@ func _update_missile_events() -> void:
 			and _simulation.sim_time_seconds
 			>= warspite_msl["intercept_time"] - ORDER_TIME_EPSILON
 		):
-			if not are_cruisers_neutralized() and _mission_rng.randf() < _warspite_salvo_hit_probability:
+			var fc_pen: float = (1.0 - subsys_fire_control_hp / 100.0) * 0.14
+			var eff_hit_p: float = clampf(
+				_warspite_salvo_hit_probability + float(warspite_msl.get("hit_bonus", 0.0)) - fc_pen,
+				0.10,
+				0.96
+			)
+			if not are_cruisers_neutralized() and _mission_rng.randf() < eff_hit_p:
 				warspite_msl["state"] = OffensiveMissileState.HIT
 				apply_cruiser_damage(WARSPITE_BROADSIDE_DAMAGE)
 			else:
