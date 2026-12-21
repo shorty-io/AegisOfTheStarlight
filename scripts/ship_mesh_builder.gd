@@ -430,6 +430,223 @@ static func build_anvil_station() -> Dictionary:
 	}
 
 
+static func build_talos_freighter() -> Dictionary:
+	# Talos Confederacy Civilian Bulk Ore Freighter (Convoy Alpha — Unarmed Modular Spine Hauler)
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/talos_freighter.glb",
+		14.0,
+		Color(1.0, 0.92, 0.70, 1.0),
+		Color(0.96, 0.56, 0.16, 0.88),
+		Color(0.96, 0.72, 0.28),
+		true,
+		[
+			Vector3(-6.95, 0.42, -1.28),
+			Vector3(-6.95, 0.42, 1.28),
+			Vector3(-6.95, -0.42, -1.28),
+			Vector3(-6.95, -0.42, 1.28)
+		],
+		0.34,
+		"",
+		false,
+		[],
+		true
+	)
+	if not glb_result.is_empty():
+		return glb_result
+
+	var root: Node3D = Node3D.new()
+	var spine_mat: StandardMaterial3D = _make_metal_mat(Color(0.58, 0.46, 0.22), 0.45, 0.55)
+	var pod_mat: StandardMaterial3D = _make_metal_mat(Color(0.46, 0.26, 0.16), 0.35, 0.62)
+	var dark_mat: StandardMaterial3D = _make_metal_mat(Color(0.14, 0.15, 0.17), 0.55, 0.50)
+	var glow_mat: StandardMaterial3D = _make_emissive_mat(Color(1.0, 0.68, 0.22), 2.6)
+	_add_box(root, Vector3(13.0, 1.1, 1.6), Vector3.ZERO, spine_mat)
+	for x_off in [-3.2, 0.2, 3.6]:
+		for z_sign in [-1.0, 1.0]:
+			_add_box(root, Vector3(2.8, 1.8, 1.8), Vector3(x_off, 0.0, z_sign * 2.1), pod_mat)
+	var plumes: Array[Node3D] = []
+	var exhaust_mat: ShaderMaterial = _make_exhaust_shader_mat(
+		Color(1.0, 0.92, 0.70, 1.0),
+		Color(0.96, 0.56, 0.16, 0.88)
+	)
+	for z_sign in [-1.0, 1.0]:
+		plumes.append(_add_engine_bell_and_plume(root, Vector3(-6.8, 0.0, z_sign * 1.1), 0.38, 4.2, dark_mat, glow_mat, exhaust_mat))
+	return {
+		"root": root,
+		"plumes": plumes,
+		"exhaust_mat": exhaust_mat,
+		"pd_turrets": []
+	}
+
+
+static func build_ksdf_corvette(hull_number: String = "KCV-07") -> Dictionary:
+	# Kagura System Defense Force (KSDF) Twin-Hull Catamaran Escort Corvette (Convoy Beta)
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/ksdf_corvette.glb",
+		5.8,
+		Color(0.90, 1.0, 0.98, 1.0),
+		Color(0.18, 0.92, 0.86, 0.92),
+		Color(0.32, 0.96, 0.88),
+		false,
+		[
+			Vector3(-2.86, 0.03, -1.00),
+			Vector3(-2.86, 0.03, 1.00)
+		],
+		0.16,
+		"",
+		false,
+		[
+			Vector2(0.85, -0.82),
+			Vector2(0.85, 0.82)
+		],
+		false,
+		false,
+		0.22
+	)
+	if not glb_result.is_empty():
+		if not hull_number.is_empty():
+			_apply_ksdf_glb_decals(glb_result["root"] as Node3D, hull_number)
+		return glb_result
+
+	var root: Node3D = Node3D.new()
+	var hull_mat: StandardMaterial3D = _make_metal_mat(Color(0.84, 0.88, 0.90), 0.58, 0.28)
+	var trim_mat: StandardMaterial3D = _make_metal_mat(Color(0.18, 0.34, 0.38), 0.65, 0.30)
+	var dark_mat: StandardMaterial3D = _make_metal_mat(Color(0.12, 0.16, 0.20), 0.55, 0.42)
+	var glow_mat: StandardMaterial3D = _make_emissive_mat(Color(0.22, 0.94, 0.88), 3.0)
+	for z_sign in [-1.0, 1.0]:
+		_add_box(root, Vector3(5.4, 0.42, 0.72), Vector3(0.0, 0.0, z_sign * 0.95), hull_mat)
+	_add_box(root, Vector3(2.4, 0.58, 1.65), Vector3(-0.3, 0.16, 0.0), trim_mat)
+	if not hull_number.is_empty():
+		_apply_ksdf_glb_decals(root, hull_number)
+	var pd_turrets: Array[Node3D] = []
+	pd_turrets.append(_create_pd_railgun_turret(root, Vector3(0.85, 0.30, -0.82), hull_mat, dark_mat, Color(0.32, 0.96, 0.88)))
+	pd_turrets.append(_create_pd_railgun_turret(root, Vector3(0.85, 0.30, 0.82), hull_mat, dark_mat, Color(0.32, 0.96, 0.88)))
+	var plumes: Array[Node3D] = []
+	var exhaust_mat: ShaderMaterial = _make_exhaust_shader_mat(
+		Color(0.90, 1.0, 0.98, 1.0),
+		Color(0.18, 0.92, 0.86, 0.92)
+	)
+	for z_sign in [-1.0, 1.0]:
+		plumes.append(_add_engine_bell_and_plume(root, Vector3(-2.82, 0.0, z_sign * 0.95), 0.18, 3.0, dark_mat, glow_mat, exhaust_mat))
+	return {
+		"root": root,
+		"plumes": plumes,
+		"exhaust_mat": exhaust_mat,
+		"pd_turrets": pd_turrets
+	}
+
+
+static func build_blockade_runner_qship() -> Dictionary:
+	# Disguised Vaelor Blockade Runner Q-Ship ("Starlight Merchant" — Convoy Gamma)
+	# Includes toggleable front container doors: CLOSED (civilian disguise) -> OPEN (hidden Vaelor missile tubes & crimson optics)!
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/blockade_runner_qship.glb",
+		12.0,
+		Color(1.0, 0.90, 0.68, 1.0),
+		Color(1.0, 0.32, 0.10, 0.95),
+		Color(1.0, 0.38, 0.18),
+		true,
+		[
+			Vector3(-5.95, 0.25, -1.28),
+			Vector3(-5.95, 0.25, 1.28),
+			Vector3(-5.95, 0.24, -0.78),
+			Vector3(-5.95, 0.24, 0.78)
+		],
+		0.30,
+		"",
+		false,
+		[
+			Vector2(1.4, -0.95),
+			Vector2(1.4, 0.95)
+		],
+		false,
+		false,
+		0.34
+	)
+	var res: Dictionary = glb_result
+	if res.is_empty():
+		var fb_root: Node3D = Node3D.new()
+		var hull_mat: StandardMaterial3D = _make_metal_mat(Color(0.24, 0.22, 0.20), 0.45, 0.55)
+		var dark_mat: StandardMaterial3D = _make_metal_mat(Color(0.10, 0.10, 0.12), 0.55, 0.48)
+		var glow_mat: StandardMaterial3D = _make_emissive_mat(Color(1.0, 0.32, 0.12), 3.0)
+		_add_box(fb_root, Vector3(11.5, 1.3, 3.6), Vector3.ZERO, hull_mat)
+		var plumes: Array[Node3D] = []
+		var exhaust_mat: ShaderMaterial = _make_exhaust_shader_mat(
+			Color(1.0, 0.90, 0.68, 1.0),
+			Color(1.0, 0.32, 0.10, 0.95)
+		)
+		for z_sign in [-1.0, 1.0]:
+			plumes.append(_add_engine_bell_and_plume(fb_root, Vector3(-5.8, 0.15, z_sign * 1.1), 0.32, 4.0, dark_mat, glow_mat, exhaust_mat))
+		res = {
+			"root": fb_root,
+			"plumes": plumes,
+			"exhaust_mat": exhaust_mat,
+			"pd_turrets": []
+		}
+
+	# Attach hinged front container covers + concealed Vaelor missile tubes & crimson optics!
+	var q_root: Node3D = res["root"] as Node3D
+	var cover_mat: StandardMaterial3D = _make_metal_mat(Color(0.46, 0.41, 0.34), 0.38, 0.58)
+	var rib_mat: StandardMaterial3D = _make_metal_mat(Color(0.24, 0.22, 0.20), 0.48, 0.52)
+	var pod_mat: StandardMaterial3D = _make_metal_mat(Color(0.11, 0.11, 0.14), 0.72, 0.35)
+	var optic_mat: StandardMaterial3D = _make_emissive_mat(Color(1.0, 0.18, 0.12), 4.2)
+
+	var door_pivots: Array[Dictionary] = []
+	var hidden_weapons: Array[Node3D] = []
+	for z_sign in [-1.0, 1.0]:
+		# Recessed hidden Vaelor 6-tube missile bay + crimson targeting optic bar (inside forward container)
+		var bay_node: Node3D = Node3D.new()
+		bay_node.position = Vector3(2.15, 0.06, z_sign * 1.72)
+		q_root.add_child(bay_node)
+		_add_box(bay_node, Vector3(2.55, 0.68, 0.22), Vector3.ZERO, pod_mat)
+		for mx in [-0.75, 0.0, 0.75]:
+			for my in [-0.14, 0.14]:
+				var tube: MeshInstance3D = MeshInstance3D.new()
+				var cyl: CylinderMesh = CylinderMesh.new()
+				cyl.top_radius = 0.09
+				cyl.bottom_radius = 0.09
+				cyl.height = 0.28
+				cyl.material = rib_mat
+				tube.mesh = cyl
+				tube.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+				tube.position = Vector3(mx, my, z_sign * 0.08)
+				bay_node.add_child(tube)
+		_add_box(bay_node, Vector3(2.35, 0.08, 0.08), Vector3(0.0, 0.28, z_sign * 0.13), optic_mat)
+		bay_node.visible = false
+		hidden_weapons.append(bay_node)
+
+		# Hinged merchant container armor panel (swings up +108 deg along top hinge when unmasked!)
+		var hinge: Node3D = Node3D.new()
+		hinge.position = Vector3(2.15, 0.44, z_sign * 1.88)
+		q_root.add_child(hinge)
+		_add_box(hinge, Vector3(2.75, 0.80, 0.12), Vector3(0.0, -0.38, 0.0), cover_mat)
+		for rx in [-0.95, 0.0, 0.95]:
+			_add_box(hinge, Vector3(0.14, 0.76, 0.16), Vector3(rx, -0.38, z_sign * 0.02), rib_mat)
+		door_pivots.append({"pivot": hinge, "z_sign": z_sign})
+
+	res["qship_door_pivots"] = door_pivots
+	res["qship_hidden_weapons"] = hidden_weapons
+	res["qship_doors_open"] = false
+	set_qship_containers_open(res, false)
+	return res
+
+
+static func set_qship_containers_open(ship_dict: Dictionary, is_open: bool) -> void:
+	ship_dict["qship_doors_open"] = is_open
+	for d in ship_dict.get("qship_door_pivots", []):
+		var pivot: Node3D = d["pivot"] as Node3D
+		var z_sign: float = float(d["z_sign"])
+		if is_instance_valid(pivot):
+			pivot.rotation_degrees = Vector3(z_sign * -108.0 if is_open else 0.0, 0.0, 0.0)
+	for w in ship_dict.get("qship_hidden_weapons", []):
+		var wn: Node3D = w as Node3D
+		if is_instance_valid(wn):
+			wn.visible = is_open
+	for t in ship_dict.get("pd_turrets", []):
+		var tn: Node3D = t as Node3D
+		if is_instance_valid(tn):
+			tn.visible = is_open
+
+
 static func build_raider_cruiser() -> Dictionary:
 	var glb_result: Dictionary = _try_load_glb_ship(
 		"res://assets/models/raider_cruiser.glb",
@@ -837,7 +1054,11 @@ static func _create_hull_marking_texture(hull_number: String) -> ImageTexture:
 	var glyphs: Dictionary = {
 		"C": ["01110", "10001", "10000", "10000", "10000", "10001", "01110"],
 		"D": ["11110", "10001", "10001", "10001", "10001", "10001", "11110"],
+		"F": ["11111", "10000", "10000", "11110", "10000", "10000", "10000"],
+		"K": ["10001", "10010", "10100", "11000", "10100", "10010", "10001"],
 		"L": ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
+		"S": ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
+		"V": ["10001", "10001", "10001", "10001", "10001", "01010", "00100"],
 		"-": ["00000", "00000", "00000", "11111", "00000", "00000", "00000"],
 		"0": ["01110", "10001", "10011", "10101", "11001", "10001", "01110"],
 		"1": ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
@@ -1098,6 +1319,89 @@ static func _apply_republic_glb_decals(
 		dorsal.size = Vector3(1.55, 1.4, 0.48)
 		dorsal.position = Vector3(0.85, 0.25, 0.0)
 	root.add_child(dorsal)
+
+
+static func _create_ksdf_marking_texture(hull_number: String) -> ImageTexture:
+	# Kagura System Defense Force (KSDF) Rising-Sun Diamond Crest + Crimson-Gold Hull Number
+	var w: int = 320
+	var h: int = 96
+	var img: Image = Image.create(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+
+	var cx: int = 48
+	var cy: int = 48
+	var gold_col: Color = Color(0.96, 0.78, 0.30, 0.98)
+	var crimson_col: Color = Color(0.84, 0.16, 0.20, 0.98)
+	for x in range(10, 86):
+		for y in range(10, 86):
+			var dx: float = absf(float(x - cx))
+			var dy: float = absf(float(y - cy))
+			var manhattan: float = dx + dy
+			var rad: float = sqrt(dx * dx + dy * dy)
+			if manhattan <= 32.0 and manhattan >= 26.5:
+				img.set_pixel(x, y, gold_col)
+			elif rad <= 14.5:
+				img.set_pixel(x, y, crimson_col)
+			elif manhattan < 26.5:
+				img.set_pixel(x, y, Color(0.08, 0.16, 0.22, 0.85))
+
+	var glyphs: Dictionary = {
+		"C": ["01110", "10001", "10000", "10000", "10000", "10001", "01110"],
+		"D": ["11110", "10001", "10001", "10001", "10001", "10001", "11110"],
+		"F": ["11111", "10000", "10000", "11110", "10000", "10000", "10000"],
+		"K": ["10001", "10010", "10100", "11000", "10100", "10010", "10001"],
+		"S": ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
+		"V": ["10001", "10001", "10001", "10001", "10001", "01010", "00100"],
+		"-": ["00000", "00000", "00000", "11111", "00000", "00000", "00000"],
+		"0": ["01110", "10001", "10011", "10101", "11001", "10001", "01110"],
+		"1": ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
+		"2": ["01110", "10001", "00001", "00110", "01000", "10000", "11111"],
+		"3": ["11110", "00001", "00001", "01110", "00001", "00001", "11110"],
+		"4": ["00010", "00110", "01010", "10010", "11111", "00010", "00010"],
+		"5": ["11111", "10000", "11110", "00001", "00001", "10001", "01110"],
+		"6": ["01110", "10000", "11110", "10001", "10001", "10001", "01110"],
+		"7": ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
+		"8": ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
+		"9": ["01110", "10001", "10001", "01111", "00001", "00001", "01110"]
+	}
+	var cursor_x: int = 96
+	var start_y: int = 26
+	var scale: int = 6
+	var text_col: Color = Color(0.96, 0.84, 0.42, 0.98)
+	for idx in range(hull_number.length()):
+		var ch: String = hull_number.substr(idx, 1).to_upper()
+		if not glyphs.has(ch):
+			cursor_x += 4 * scale
+			continue
+		var rows: Array = glyphs[ch]
+		for r in range(rows.size()):
+			var row_str: String = rows[r]
+			for c in range(row_str.length()):
+				if row_str.substr(c, 1) == "1":
+					for sx in range(scale):
+						for sy in range(scale):
+							var px: int = cursor_x + c * scale + sx
+							var py: int = start_y + r * scale + sy
+							if px >= 0 and px < w and py >= 0 and py < h:
+								img.set_pixel(px, py, text_col)
+		cursor_x += 6 * scale
+	return ImageTexture.create_from_image(img)
+
+
+static func _apply_ksdf_glb_decals(root: Node3D, hull_number: String) -> void:
+	var tex: ImageTexture = _create_ksdf_marking_texture(hull_number)
+	# Project KSDF Sun-Crest insignia & hull number onto both port & starboard twin-hull bow decks!
+	for z_sign in [-1.0, 1.0]:
+		var d: Decal = Decal.new()
+		d.texture_albedo = tex
+		d.texture_emission = tex
+		d.emission_energy = 0.65
+		d.upper_fade = 0.12
+		d.lower_fade = 0.12
+		d.normal_fade = 0.55
+		d.size = Vector3(1.55, 1.4, 0.48)
+		d.position = Vector3(1.35, 0.30, z_sign * 0.92)
+		root.add_child(d)
 
 
 static func _add_plume_only(
