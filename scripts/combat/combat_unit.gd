@@ -107,6 +107,8 @@ var follow_leader_id: String = ""
 var formation_offset_m: PackedFloat64Array = PackedFloat64Array([0.0, 0.0])
 var waypoint_active: bool = false
 var waypoint_m: PackedFloat64Array = PackedFloat64Array([0.0, 0.0])
+var intercept_target_id: String = ""
+var intercept_mode: String = ""
 var hyper_out_active: bool = false
 var reactor_overdrive: bool = false
 
@@ -168,7 +170,9 @@ static func from_ship_data(
 		var cap_salvos: int = p_ship_data.get_broadside_salvos_capacity() if p_ship_data.has_method("get_broadside_salvos_capacity") else 4
 		u.strike_salvos_max = int(config.get("strike_salvos_max", cap_salvos))
 		u.cm_salvos_max = int(config.get("cm_salvos_max", maxi(0, int(p_ship_data.cm_magazine_capacity / maxi(1, u.cm_tubes))) if u.cm_tubes > 0 else 0))
-		u.strike_reload_seconds = float(config.get("strike_reload_seconds", maxf(15.0, p_ship_data.tube_reload_seconds)))
+		var is_friendly_ship: bool = int(config.get("iff", IFF.FRIENDLY)) == IFF.FRIENDLY
+		var default_reload: float = maxf(30.0, p_ship_data.tube_reload_seconds * 2.0) if is_friendly_ship else maxf(80.0, p_ship_data.tube_reload_seconds * 4.5)
+		u.strike_reload_seconds = float(config.get("strike_reload_seconds", default_reload))
 	else:
 		u.display_name = str(config.get("display_name", p_unit_id))
 		u.hull_class = str(config.get("hull_class", "CL"))
@@ -186,7 +190,7 @@ static func from_ship_data(
 	u.strike_salvos_remaining = int(config.get("strike_salvos_remaining", u.strike_salvos_max))
 	u.cm_salvos_remaining = int(config.get("cm_salvos_remaining", u.cm_salvos_max))
 	u.strike_range_lm = float(config.get("strike_range_lm", 7.5))
-	u.cm_reload_seconds = float(config.get("cm_reload_seconds", 45.0))
+	u.cm_reload_seconds = float(config.get("cm_reload_seconds", 20.0 if int(config.get("iff", IFF.FRIENDLY)) == IFF.FRIENDLY else 45.0))
 	u.ai_auto_cm = bool(config.get("ai_auto_cm", false))
 	u.iff = int(config.get("iff", IFF.FRIENDLY))
 	u.ai_behavior = int(config.get("ai_behavior", AIBehavior.PLAYER_CONTROLLED))
@@ -231,6 +235,12 @@ func get_effective_sensor_strength() -> float:
 func get_effective_pd_probability(extra_screen_bonus: float = 0.0) -> float:
 	var decoy_bonus: float = 0.25 if ew_decoy_active_remaining > 0.0 else 0.0
 	return clampf(base_pd_probability + extra_screen_bonus + decoy_bonus, 0.0, 0.92)
+
+
+func is_broadside_unmasked() -> bool:
+	if ai_behavior != AIBehavior.PLAYER_CONTROLLED:
+		return true
+	return presented_aspect == Aspect.PORT or presented_aspect == Aspect.STARBOARD
 
 
 func can_fire_strike(sim_time: float) -> bool:

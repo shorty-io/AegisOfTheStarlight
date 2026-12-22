@@ -204,8 +204,8 @@ func _active_subtitle_cues() -> Array[Dictionary]:
 		return VIDEO_SUBTITLE_CUES_M02A
 	if mission_id == "mission_02b":
 		return [
-			{"t": 0.0, "sub": "[ADM. VANCE] \"Commander. Those raiders in Caledon remain unmasked. Republic Naval Intelligence has traced anomalous bulk-freighter traffic through New Geneva toward Oakhaven.\""},
-			{"t": 8.0, "sub": "[CMDR. THORNE] \"Three convoys crowd the lane—including neutral Kagura sovereign freighters. Scan transponders with RANS Spectre within 5.5 lm, unmask the blockade runner, cripple its drives, and board it before it escapes.\""}
+			{"t": 0.0, "sub": "[ADM. VANCE] \"Warspite, deploy to neutral New Geneva. Strict rules of engagement—do not fire on unverified civilian or Kagura ships.\""},
+			{"t": 6.5, "sub": "[CMDR. THORNE] \"Move Spectre within four light-minutes to scan each convoy, unmask the blockade runner, and force it to surrender with its nav-core intact.\""}
 		]
 	return VIDEO_SUBTITLE_CUES
 

@@ -171,8 +171,8 @@ func _update_combatant(engine, unit, preferred_range_lm: float) -> void:
 			unit.disengage_start_time = engine.sim_time
 			engine.log_event("UNIT_DISENGAGING", {"unit_id": unit.unit_id})
 
-	# Defensive CM always active while alive
-	_try_defensive_cm(engine, unit, 2.5)
+	# Defensive CM (self-defense & tight 0.6 lm wing screen only)
+	_try_defensive_cm(engine, unit, 0.6)
 	_pick_best_sidewall(unit)
 
 	var target = _find_nearest_hostile(engine, unit)
@@ -251,7 +251,11 @@ func _try_defensive_cm(engine, unit, screen_radius_lm: float) -> void:
 
 func _find_nearest_hostile(engine, unit):
 	var best = null
-	var best_dist: float = INF
+	var best_score: float = INF
+	var prefer_flagship: bool = (
+		unit.ai_behavior == CombatUnitRef.AIBehavior.RAIDER_CRUISER
+		or unit.ai_behavior == CombatUnitRef.AIBehavior.BLOCKADE_RUNNER
+	)
 	for other_id in engine.units:
 		if other_id == unit.unit_id:
 			continue
@@ -261,8 +265,14 @@ func _find_nearest_hostile(engine, unit):
 		if not engine.are_hostile(unit, other):
 			continue
 		var d: float = engine.distance_lm(unit.unit_id, other_id)
-		if d < best_dist:
-			best_dist = d
+		var score: float = d
+		# Capital raiders & Q-Ships prioritize the enemy flagship (within weapon range) instead of dogpiling a forward scout!
+		if prefer_flagship and other.is_flagship and d <= unit.strike_range_lm:
+			score -= 2.5
+		elif unit.ai_behavior == CombatUnitRef.AIBehavior.PICKET_DESTROYER and other.is_flagship and unit.unit_id.ends_with("_1") and d <= unit.strike_range_lm:
+			score -= 1.5
+		if score < best_score:
+			best_score = score
 			best = other
 	return best
 

@@ -15,9 +15,14 @@ var mission_id: String = "GENERIC"
 var mission_title: String = "FLEET ENGAGEMENT"
 var flagship_id: String = ""
 var selected_contact_id: String = ""
+var active_intercept_course: String = "NONE"
 var scenario = null
 var outcome: String = "IN_PROGRESS"
 var outcome_reason: String = ""
+var eng_reactor_heat: float = 0.0
+var eng_sw_boost_ready_time: float = -1.0
+var eng_dc_active: bool = false
+var eng_overdrive_active: bool = false
 
 var _consumed_event_idx: int = 0
 var _fired_trigger_ids: Dictionary = {}
@@ -58,10 +63,75 @@ func _detect_flagship_id() -> String:
 
 
 func step(real_delta: float, time_multiplier: float = 1.0) -> Array[Dictionary]:
+	var prev_t: float = engine.sim_time
 	engine.step(real_delta, time_multiplier)
+	var sim_dt: float = maxf(0.0, engine.sim_time - prev_t)
+	_tick_engineering(sim_dt)
 	var fresh: Array[Dictionary] = _collect_new_events()
 	_evaluate_outcome()
 	return fresh
+
+
+func _tick_engineering(sim_dt: float) -> void:
+	if sim_dt <= 0.0:
+		return
+	var flag = engine.get_unit(flagship_id)
+	if flag == null or not flag.is_alive():
+		return
+	var heat_delta: float = -0.35 * sim_dt
+	if eng_dc_active:
+		heat_delta += 0.12 * sim_dt
+		var max_patch: float = flag.max_hull_hp * 0.90
+		if flag.hull_hp < max_patch:
+			flag.hull_hp = minf(max_patch, flag.hull_hp + 0.55 * sim_dt)
+		flag.subsys_reactor_hp = minf(100.0, flag.subsys_reactor_hp + 0.5 * sim_dt)
+		flag.subsys_fire_control_hp = minf(100.0, flag.subsys_fire_control_hp + 0.5 * sim_dt)
+		if flag.hull_hp >= max_patch - 0.1 and flag.subsys_reactor_hp >= 99.5 and flag.subsys_fire_control_hp >= 99.5:
+			eng_dc_active = false
+	if eng_overdrive_active:
+		heat_delta += 0.65 * sim_dt
+		if eng_reactor_heat >= 95.0:
+			eng_overdrive_active = false
+			flag.reactor_overdrive = false
+	eng_reactor_heat = clampf(eng_reactor_heat + heat_delta, 0.0, 100.0)
+
+
+func issue_sidewall_boost() -> Dictionary:
+	var flag = engine.get_unit(flagship_id)
+	if flag == null or not flag.is_alive():
+		return {"ok": false, "reason": "Flagship unavailable."}
+	if eng_sw_boost_ready_time > engine.sim_time:
+		return {"ok": false, "reason": "Sidewall capacitors recharging."}
+	if flag.presented_aspect == CombatUnitRef.Aspect.PORT:
+		flag.port_sidewall_hp = minf(flag.max_sidewall_hp, flag.port_sidewall_hp + 38.0)
+	elif flag.presented_aspect == CombatUnitRef.Aspect.STARBOARD:
+		flag.starboard_sidewall_hp = minf(flag.max_sidewall_hp, flag.starboard_sidewall_hp + 38.0)
+	else:
+		if flag.port_sidewall_hp <= flag.starboard_sidewall_hp:
+			flag.port_sidewall_hp = minf(flag.max_sidewall_hp, flag.port_sidewall_hp + 38.0)
+		else:
+			flag.starboard_sidewall_hp = minf(flag.max_sidewall_hp, flag.starboard_sidewall_hp + 38.0)
+	eng_reactor_heat = minf(100.0, eng_reactor_heat + 24.0)
+	eng_sw_boost_ready_time = engine.sim_time + 75.0
+	_cic_log.append({"time": engine.sim_time, "text": "[ENGINEERING] Emergency capacitor boost routed +38 HP to sidewall!", "type": "ENG"})
+	return {"ok": true}
+
+
+func toggle_damage_control() -> Dictionary:
+	var flag = engine.get_unit(flagship_id)
+	if flag == null or not flag.is_alive():
+		return {"ok": false, "reason": "Flagship unavailable."}
+	eng_dc_active = not eng_dc_active
+	return {"ok": true, "active": eng_dc_active}
+
+
+func toggle_reactor_overdrive() -> Dictionary:
+	var flag = engine.get_unit(flagship_id)
+	if flag == null or not flag.is_alive():
+		return {"ok": false, "reason": "Flagship unavailable."}
+	eng_overdrive_active = not eng_overdrive_active
+	flag.reactor_overdrive = eng_overdrive_active
+	return {"ok": true, "active": eng_overdrive_active}
 
 
 func _collect_new_events() -> Array[Dictionary]:
@@ -108,7 +178,13 @@ func _evaluate_outcome() -> void:
 	var flagship = engine.get_unit(flagship_id)
 	if flagship != null and flagship.status == CombatUnitRef.Status.DESTROYED:
 		outcome = "DEFEAT"
-		outcome_reason = "Flagship %s destroyed in action." % flagship.display_name
+		var cause_str: String = ""
+		for i in range(engine.event_log.size() - 1, -1, -1):
+			var ev_d: Dictionary = engine.event_log[i]
+			if str(ev_d.get("type", "")) == "UNIT_DESTROYED" and str(ev_d.get("data", {}).get("unit_id", "")) == flagship_id:
+				cause_str = " by %s (%s)" % [str(ev_d["data"].get("killer_id", "hostile")), str(ev_d["data"].get("weapon", "FIRE"))]
+				break
+		outcome_reason = "Flagship %s destroyed%s." % [flagship.display_name, cause_str]
 		return
 
 	var rules: Dictionary = scenario.victory_rules
@@ -204,9 +280,11 @@ func get_contact_inspector(contact_id: String) -> Dictionary:
 	var flagship = engine.get_unit(flagship_id)
 	var dist: float = engine.distance_lm(flagship_id, contact_id) if (flagship != null and contact_id != flagship_id) else 0.0
 	var is_hostile: bool = unit.iff == CombatUnitRef.IFF.HOSTILE and unit.is_alive()
+	var broadside_unmasked: bool = flagship != null and flagship.is_broadside_unmasked()
 	var can_strike: bool = (
 		is_hostile
 		and flagship != null
+		and broadside_unmasked
 		and flagship.can_fire_strike(engine.sim_time)
 		and dist <= flagship.strike_range_lm
 	)
@@ -233,6 +311,7 @@ func get_contact_inspector(contact_id: String) -> Dictionary:
 		"port_sw_pct": (unit.port_sidewall_hp / maxf(1.0, unit.max_sidewall_hp)) * 100.0,
 		"stbd_sw_pct": (unit.starboard_sidewall_hp / maxf(1.0, unit.max_sidewall_hp)) * 100.0,
 		"distance_lm": dist,
+		"broadside_unmasked": broadside_unmasked,
 		"can_strike": can_strike,
 		"can_escort_strike": is_hostile and not escort_id.is_empty(),
 		"ready_escort_id": escort_id,
@@ -282,7 +361,17 @@ func issue_transponder_scan(target_unit_id: String, scanner_id: String = "") -> 
 func issue_waypoint(target_lm: Vector2) -> bool:
 	if flagship_id.is_empty():
 		return false
+	active_intercept_course = "CUSTOM_WAYPOINT"
 	return engine.order_waypoint(flagship_id, target_lm)
+
+
+func issue_intercept(target_unit_id: String, mode: String) -> bool:
+	if flagship_id.is_empty():
+		return false
+	var ok: bool = engine.order_intercept(flagship_id, target_unit_id, mode)
+	if ok:
+		active_intercept_course = mode
+	return ok
 
 
 func issue_aspect(aspect: int) -> bool:
@@ -327,6 +416,26 @@ func get_bridge_tactical_picture() -> Dictionary:
 
 	var flagship = engine.get_unit(flagship_id)
 	if flagship != null:
+		var flag_state: Dictionary = engine.get_unit_state(flagship_id)
+		var fp: PackedFloat64Array = flag_state["position"]
+		var fv: PackedFloat64Array = flag_state["velocity"]
+		var fa: PackedFloat64Array = flag_state["acceleration"]
+		var flag_pos_lm: Vector2 = Vector2(fp[0] / CombatUnitRef.LIGHT_MINUTE_M, fp[1] / CombatUnitRef.LIGHT_MINUTE_M)
+		var vel_c: Vector2 = Vector2(fv[0] / CombatUnitRef.LIGHT_SPEED_MPS, fv[1] / CombatUnitRef.LIGHT_SPEED_MPS)
+		var acc_vec: Vector2 = Vector2(fa[0], fa[1])
+		var wp_rel_lm: Vector2 = Vector2.ZERO
+		var wp_eta_s: float = 0.0
+		if flagship.waypoint_active:
+			var dx_m: float = flagship.waypoint_m[0] - fp[0]
+			var dy_m: float = flagship.waypoint_m[1] - fp[1]
+			var dist_m: float = sqrt(dx_m * dx_m + dy_m * dy_m)
+			wp_rel_lm = Vector2(dx_m / CombatUnitRef.LIGHT_MINUTE_M, dy_m / CombatUnitRef.LIGHT_MINUTE_M)
+			if dist_m > 1.0:
+				var ux: float = dx_m / dist_m
+				var uy: float = dy_m / dist_m
+				var v_close: float = maxf(0.0, fv[0] * ux + fv[1] * uy)
+				var a_eff: float = maxf(1000.0, flagship.max_acceleration_mps2 * 0.75)
+				wp_eta_s = (-v_close + sqrt(v_close * v_close + 2.0 * a_eff * dist_m)) / a_eff
 		pic["flagship"] = {
 			"unit_id": flagship.unit_id,
 			"display_name": flagship.display_name,
@@ -336,7 +445,14 @@ func get_bridge_tactical_picture() -> Dictionary:
 			"presented_aspect": flagship.presented_aspect,
 			"pd_pct": flagship.get_effective_pd_probability() * 100.0,
 			"strike_salvos_remaining": flagship.strike_salvos_remaining,
-			"cm_salvos_remaining": flagship.cm_salvos_remaining
+			"cm_salvos_remaining": flagship.cm_salvos_remaining,
+			"velocity_c": vel_c,
+			"speed_c": vel_c.length(),
+			"accel_vec": acc_vec,
+			"accel_mps2": acc_vec.length(),
+			"waypoint_active": flagship.waypoint_active,
+			"waypoint_rel_lm": wp_rel_lm,
+			"waypoint_eta_s": wp_eta_s
 		}
 
 	if star_system_data != null:
@@ -344,32 +460,124 @@ func get_bridge_tactical_picture() -> Dictionary:
 	else:
 		pic["star_system"] = {}
 
+	pic["intercept_course"] = active_intercept_course
+	pic["intercept_options"] = _build_intercept_options()
+
 	return pic
+
+
+func _build_intercept_options() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if flagship_id.is_empty() or not engine.units.has(flagship_id):
+		return out
+	var target_id: String = selected_contact_id
+	if target_id.is_empty() or target_id.begins_with("salvo:") or not engine.units.has(target_id) or target_id == flagship_id:
+		return out
+	var flag = engine.get_unit(flagship_id)
+	var tgt = engine.get_unit(target_id)
+	if flag == null or tgt == null or not tgt.is_alive():
+		return out
+
+	var flag_pos: Vector2 = engine.get_unit_position_lm(flagship_id)
+	var tgt_pos: Vector2 = engine.get_unit_position_lm(target_id)
+	var rel: Vector2 = tgt_pos - flag_pos
+	var dist_lm: float = rel.length()
+	if dist_lm < 0.15:
+		return out
+
+	var dir_lm: Vector2 = rel / dist_lm
+	var perp_lm: Vector2 = Vector2(-dir_lm.y, dir_lm.x)
+	var fv: PackedFloat64Array = engine.get_unit_state(flagship_id)["velocity"]
+	var v_close: float = maxf(0.0, fv[0] * dir_lm.x + fv[1] * dir_lm.y)
+	var a_eff: float = maxf(1000.0, flag.max_acceleration_mps2 * 0.8)
+
+	# Helper to sample a smooth quadratic curve in relative lm
+	var opt1_end: Vector2 = rel - dir_lm * 1.3 + perp_lm * 1.55
+	var opt1_ctrl: Vector2 = rel * 0.45 + perp_lm * 1.8
+	var opt1_pts: Array[Vector2] = _sample_curve_lm(opt1_ctrl, opt1_end, 12)
+	var opt1_dist_m: float = opt1_end.length() * CombatUnitRef.LIGHT_MINUTE_M * 1.15
+	var opt1_eta: float = (-v_close + sqrt(v_close * v_close + 2.0 * a_eff * opt1_dist_m)) / a_eff
+
+	var opt2_end: Vector2 = rel - dir_lm * 0.45
+	var opt2_pts: Array[Vector2] = _sample_curve_lm(opt2_end * 0.5, opt2_end, 8)
+	var opt2_dist_m: float = opt2_end.length() * CombatUnitRef.LIGHT_MINUTE_M
+	var opt2_eta: float = (-v_close + sqrt(v_close * v_close + 2.0 * a_eff * opt2_dist_m)) / a_eff
+
+	var opt3_end: Vector2 = -dir_lm * 1.6 + perp_lm * 2.1
+	var opt3_ctrl: Vector2 = perp_lm * 2.0
+	var opt3_pts: Array[Vector2] = _sample_curve_lm(opt3_ctrl, opt3_end, 12)
+	var opt3_dist_m: float = opt3_end.length() * CombatUnitRef.LIGHT_MINUTE_M * 1.12
+	var opt3_eta: float = sqrt(2.0 * opt3_dist_m / a_eff)
+
+	var is_active_target: bool = (flag.intercept_target_id == target_id)
+	out.append({
+		"id": "BROADSIDE_CLOSURE",
+		"course": 2,
+		"title": "OPT 1: OBLIQUE BROADSIDE INTERCEPT",
+		"short_label": "OPT 1: OBLIQUE",
+		"tradeoff": "Keeps Sidewall angled & broadsides unmasked during closure.",
+		"eta_seconds": opt1_eta,
+		"selected": is_active_target and active_intercept_course == "BROADSIDE_CLOSURE",
+		"waypoints_lm": opt1_pts
+	})
+	out.append({
+		"id": "FLANK_INTERCEPT",
+		"course": 1,
+		"title": "OPT 2: HIGH-G DIRECT INTERCEPT",
+		"short_label": "OPT 2: DIRECT",
+		"tradeoff": "Fastest closure into scan & energy range; exposes FORE throat.",
+		"eta_seconds": opt2_eta,
+		"selected": is_active_target and active_intercept_course == "FLANK_INTERCEPT",
+		"waypoints_lm": opt2_pts
+	})
+	out.append({
+		"id": "HOLD_COURSE",
+		"course": 3,
+		"title": "OPT 3: DEFENSIVE STAND-OFF",
+		"short_label": "OPT 3: STAND-OFF",
+		"tradeoff": "Holds lateral range to maximize CM & PD window.",
+		"eta_seconds": opt3_eta,
+		"selected": is_active_target and active_intercept_course == "HOLD_COURSE",
+		"waypoints_lm": opt3_pts
+	})
+	return out
+
+
+func _sample_curve_lm(ctrl_lm: Vector2, end_lm: Vector2, steps: int) -> Array[Vector2]:
+	var pts: Array[Vector2] = []
+	for i in range(steps + 1):
+		var t: float = float(i) / float(steps)
+		var omt: float = 1.0 - t
+		pts.append(2.0 * omt * t * ctrl_lm + t * t * end_lm)
+	return pts
 
 
 func _build_star_system_dict(observer_id: String) -> Dictionary:
 	var obs_lm: Vector2 = engine.get_unit_position_lm(observer_id) if not observer_id.is_empty() and engine.units.has(observer_id) else Vector2.ZERO
-	var star_pos: Vector2 = -obs_lm
+	var star_origin: Vector2 = star_system_data.star_world_origin_lm if star_system_data.get("star_world_origin_lm") != null else Vector2.ZERO
+	var star_rel_lm: Vector2 = star_origin - obs_lm
 	var bodies_out: Array[Dictionary] = []
 	var bodies_prop = star_system_data.get("bodies")
 	if bodies_prop != null:
 		for b in bodies_prop:
-			var b_pos: Vector2 = Vector2.ZERO
 			if b is Dictionary:
-				b_pos = b.get("position_lm", Vector2.ZERO) - obs_lm
-				bodies_out.append({
-					"name": str(b.get("name", "")),
-					"orbit_lm": float(b.get("orbit_lm", 0.0)),
-					"position_lm": b_pos,
-					"radius_px": float(b.get("radius_px", 5.0)),
-					"color": b.get("color", Color(0.55, 0.72, 0.88))
-				})
+				var entry: Dictionary = b.duplicate(true)
+				var world_b: Vector2 = star_system_data.get_body_world_lm(b) if star_system_data.has_method("get_body_world_lm") else b.get("position_lm", Vector2.ZERO)
+				entry["position_lm"] = world_b - obs_lm
+				bodies_out.append(entry)
 	return {
-		"system_name": str(star_system_data.get("system_name")) if star_system_data.get("system_name") != null else "SYSTEM",
-		"star_position_lm": star_pos,
-		"star_color": star_system_data.get("star_color") if star_system_data.get("star_color") != null else Color(1.0, 0.96, 0.85),
-		"hyper_limit_lm": float(star_system_data.get("hyper_limit_lm")) if star_system_data.get("hyper_limit_lm") != null else 15.0,
-		"bodies": bodies_out
+		"system_name": str(star_system_data.system_name),
+		"faction_tag": str(star_system_data.faction_tag),
+		"star_name": str(star_system_data.star_name),
+		"spectral_class": str(star_system_data.spectral_class),
+		"star_mass_solar": float(star_system_data.star_mass_solar),
+		"star_color": star_system_data.star_color,
+		"star_position_lm": star_rel_lm,
+		"hyper_limit_lm": float(star_system_data.hyper_limit_lm),
+		"hyper_limit_au": float(star_system_data.hyper_limit_au),
+		"flagship_star_dist_lm": (obs_lm - star_origin).length(),
+		"bodies": bodies_out,
+		"hyper_junctions": star_system_data.hyper_junctions
 	}
 
 
@@ -422,8 +630,11 @@ func _event_to_cinematic_cue(ev: Dictionary) -> Dictionary:
 		"STRIKE_LAUNCHED":
 			var launcher = engine.get_unit(str(data.get("launcher_id", "")))
 			var is_friendly: bool = launcher != null and launcher.iff == CombatUnitRef.IFF.FRIENDLY
+			if not is_friendly:
+				# Hostile launch 3D cue is deferred until light-speed report_time so 3D and Holotank stay in sync!
+				return {}
 			return {
-				"cue": "FRIENDLY_STRIKE_LAUNCH" if is_friendly else "HOSTILE_STRIKE_LAUNCH",
+				"cue": "FRIENDLY_STRIKE_LAUNCH",
 				"launcher_id": str(data.get("launcher_id", "")),
 				"target_id": str(data.get("target_id", "")),
 				"count": int(data.get("count", 4)),
@@ -467,9 +678,11 @@ func _event_to_cinematic_cue(ev: Dictionary) -> Dictionary:
 				"unit_id": str(data.get("unit_id", ""))
 			}
 		"UNIT_DESTROYED":
+			var d_unit = engine.get_unit(str(data.get("unit_id", "")))
 			return {
 				"cue": "UNIT_DESTROYED",
-				"unit_id": str(data.get("unit_id", ""))
+				"unit_id": str(data.get("unit_id", "")),
+				"target_friendly": d_unit != null and d_unit.iff == CombatUnitRef.IFF.FRIENDLY
 			}
 	return {}
 

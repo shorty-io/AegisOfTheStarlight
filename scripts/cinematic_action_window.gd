@@ -1680,31 +1680,167 @@ func consume_combat_cues(cues: Array) -> int:
 		if not (raw_cue is Dictionary):
 			continue
 		var cue_name: String = str(raw_cue.get("cue", ""))
+		var cnt: int = clampi(int(raw_cue.get("count", 4)), 2, 10)
 		match cue_name:
 			"FRIENDLY_STRIKE_LAUNCH":
-				_trigger_director_scene(DirectorScene.STRIKE_LAUNCH, 3.8, 7)
+				_trigger_director_scene(DirectorScene.STRIKE_LAUNCH, 4.2, 7)
+				var launch_ships: Array[Node3D] = []
+				var lid: String = str(raw_cue.get("launcher_id", ""))
+				if lid == "warspite" and is_instance_valid(_warspite_node):
+					launch_ships.append(_warspite_node)
+				elif lid == "gallant" and is_instance_valid(_gallant_node):
+					launch_ships.append(_gallant_node)
+				elif lid == "spitfire" and is_instance_valid(_spitfire_node):
+					launch_ships.append(_spitfire_node)
+				elif is_instance_valid(_warspite_node):
+					launch_ships.append(_warspite_node)
+				if not launch_ships.is_empty():
+					_spawn_hull_bay_salvo(launch_ships, Vector3(1.0, 0.04, 0.0), "REPUBLIC", cnt, lid == "warspite")
 				handled += 1
 			"HOSTILE_STRIKE_LAUNCH":
-				_trigger_director_scene(DirectorScene.CRUISER_LAUNCH, 3.6, 6)
+				_trigger_director_scene(DirectorScene.CRUISER_LAUNCH, 4.0, 6)
+				var enemy_ships: Array[Node3D] = _active_enemy_capital_nodes()
+				if not enemy_ships.is_empty():
+					_spawn_hull_bay_salvo(enemy_ships, Vector3(-1.0, 0.02, 0.0), "RAIDER", cnt, true)
 				handled += 1
-			"FRIENDLY_CM_LAUNCH", "HOSTILE_CM_LAUNCH":
-				_trigger_director_scene(DirectorScene.CM_LAUNCH, 3.4, 8)
+			"FRIENDLY_CM_LAUNCH":
+				_trigger_director_scene(DirectorScene.CM_LAUNCH, 3.6, 8)
+				var cm_ships: Array[Node3D] = []
+				if is_instance_valid(_spitfire_node):
+					cm_ships.append(_spitfire_node)
+				elif is_instance_valid(_warspite_node):
+					cm_ships.append(_warspite_node)
+				if not cm_ships.is_empty():
+					_spawn_hull_bay_salvo(cm_ships, Vector3(1.0, 0.08, 0.0), "CM", cnt, false)
+				handled += 1
+			"HOSTILE_CM_LAUNCH":
+				_trigger_director_scene(DirectorScene.CM_LAUNCH, 3.4, 7)
+				var ecm_ships: Array[Node3D] = _active_enemy_capital_nodes()
+				if not ecm_ships.is_empty():
+					_spawn_hull_bay_salvo(ecm_ships, Vector3(-1.0, 0.08, 0.0), "ENEMY_CM", cnt, false)
 				handled += 1
 			"CM_INTERCEPT":
-				_trigger_director_scene(DirectorScene.CM_INTERCEPT, 3.2, 8)
+				_trigger_director_scene(DirectorScene.CM_INTERCEPT, 3.8, 8)
+				if _fx_container != null and is_instance_valid(_fx_container):
+					var mid_pt: Vector3 = Vector3(1200.0, 1.0, 0.0)
+					_spawn_3d_missiles(mid_pt + Vector3(-28.0, 0.5, -2.0), mid_pt + Vector3(6.0, 0.0, 0.0), "COUNTER_MISSILE", 5, false, 27.0, "CM_INTERCEPT")
+					_spawn_3d_missiles(mid_pt + Vector3(28.0, 1.2, 2.0), mid_pt + Vector3(-6.0, 0.0, 0.0), "RAIDER", 5, false, 27.0, "CM_INTERCEPT")
 				handled += 1
 			"PD_KILL":
-				_trigger_director_scene(DirectorScene.PD_ENGAGEMENT, 3.0, 9)
+				_pd_kills_queued = maxi(_pd_kills_queued, 2)
+				_pd_active_timer = maxf(_pd_active_timer, 5.5)
+				if _pd_target_missile == null or not is_instance_valid(_pd_target_missile):
+					_spawn_pd_incoming_target()
+				_trigger_director_scene(DirectorScene.PD_ENGAGEMENT, 4.5, 9)
 				handled += 1
 			"STRIKE_IMPACT", "UNIT_DESTROYED":
-				_trigger_director_scene(DirectorScene.STRIKE_IMPACT, 4.2, 10)
+				var is_friendly_tgt: bool = bool(raw_cue.get("target_friendly", false))
+				var tid: String = str(raw_cue.get("target_id", raw_cue.get("unit_id", "")))
+				if is_friendly_tgt:
+					_pd_kills_queued = maxi(_pd_kills_queued, 2)
+					_pd_active_timer = maxf(_pd_active_timer, 5.8)
+					if _pd_target_missile == null or not is_instance_valid(_pd_target_missile):
+						_spawn_pd_incoming_target()
+					_trigger_director_scene(DirectorScene.PD_ENGAGEMENT, 4.8, 10)
+					var friendly_tgt: Node3D = _warspite_node
+					if tid == "spitfire" and is_instance_valid(_spitfire_node):
+						friendly_tgt = _spitfire_node
+					elif tid == "gallant" and is_instance_valid(_gallant_node):
+						friendly_tgt = _gallant_node
+					elif tid == "spectre" and is_instance_valid(_spectre_node):
+						friendly_tgt = _spectre_node
+					if is_instance_valid(friendly_tgt):
+						_spawn_ship_hitting_missiles([friendly_tgt], Vector3(36.0, 2.5, 4.0), "RAIDER", 2, Vector3(3.2, 0.8, 1.2), "HULL_HIT")
+						if cue_name == "UNIT_DESTROYED":
+							_trigger_ship_disintegration(friendly_tgt.global_position, friendly_tgt, 0.85, false)
+				else:
+					var target_node: Node3D = _isolate_single_enemy_ship(tid)
+					var is_dd_tgt: bool = tid.contains("_dd") or tid.contains("picket")
+					_strike_target_is_cruisers = not is_dd_tgt
+					_enemy_pd_active_timer = 4.6
+					_trigger_director_scene(DirectorScene.STRIKE_IMPACT, 4.8, 10)
+					if target_node != null and is_instance_valid(target_node):
+						var extents: Vector3 = Vector3(2.8, 0.7, 1.0) if is_dd_tgt else Vector3(5.2, 1.2, 1.8)
+						var det_style: String = "REACTOR_BREACH" if cue_name == "UNIT_DESTROYED" else "HULL_HIT"
+						_spawn_ship_hitting_missiles([target_node], Vector3(-34.0, 2.5, 4.5), "REPUBLIC", 3, extents, det_style)
+						if cue_name == "UNIT_DESTROYED":
+							_trigger_ship_disintegration(target_node.global_position, target_node, 0.85 if is_dd_tgt else 1.25, true)
+					else:
+						_spawn_realistic_explosion(Vector3(110.0, 0.0, 0.0), "HULL_HIT", 1.1)
 				handled += 1
 			"QSHIP_UNMASKED":
 				if not _qship_dict.is_empty():
 					ShipMeshBuilder.set_qship_containers_open(_qship_dict, true)
-				_trigger_director_scene(DirectorScene.CRUISER_LAUNCH, 4.0, 9)
+				_trigger_director_scene(DirectorScene.CRUISER_LAUNCH, 4.2, 9)
 				handled += 1
 	return handled
+
+
+func sync_friendly_visibility(alive_map: Dictionary) -> void:
+	if is_instance_valid(_spectre_node):
+		_spectre_node.visible = bool(alive_map.get("spectre", false))
+	if is_instance_valid(_spitfire_node) and alive_map.has("spitfire"):
+		_spitfire_node.visible = bool(alive_map["spitfire"])
+	if is_instance_valid(_gallant_node) and alive_map.has("gallant"):
+		_gallant_node.visible = bool(alive_map["gallant"])
+	if is_instance_valid(_warspite_node) and alive_map.has("warspite"):
+		_warspite_node.visible = bool(alive_map["warspite"])
+
+
+func show_salvo_in_flight(is_friendly: bool, count: int) -> void:
+	if _scene_hold_timer > 0.0 or _current_scene == DirectorScene.MISSILES_IN_FLIGHT:
+		return
+	_tracking_salvo_side = "FRIENDLY_STRIKE" if is_friendly else "ENEMY"
+	_tracking_salvo_count = clampi(count, 2, 12)
+	_tracking_salvo_timer = 5.0
+	var mid_x: float = 1200.0
+	if is_friendly:
+		_tracked_lead_missile = _spawn_3d_missiles(Vector3(mid_x - 36.0, 0.0, 0.0), Vector3(mid_x + 80.0, 0.0, 0.0), "REPUBLIC_STRIKE", _tracking_salvo_count, true)
+	else:
+		_tracked_lead_missile = _spawn_3d_missiles(Vector3(mid_x + 36.0, 0.0, 0.0), Vector3(mid_x - 80.0, 0.0, 0.0), "RAIDER", _tracking_salvo_count, true)
+	_trigger_director_scene(DirectorScene.MISSILES_IN_FLIGHT, 4.8, 4)
+
+
+func _isolate_single_enemy_ship(unit_id: String) -> Node3D:
+	var chosen: Node3D = null
+	var is_dd: bool = unit_id.contains("_dd") or unit_id.contains("picket")
+	if is_dd and not _enemy_dd_nodes.is_empty():
+		var dd_idx: int = 1 if (unit_id.ends_with("_2") and _enemy_dd_nodes.size() >= 2) else 0
+		for i in range(_enemy_dd_nodes.size()):
+			if is_instance_valid(_enemy_dd_nodes[i]):
+				_enemy_dd_nodes[i].visible = (i == dd_idx)
+		chosen = _enemy_dd_nodes[dd_idx]
+		if _enemy_destroyer_group != null:
+			_enemy_destroyer_group.visible = true
+	elif unit_id == "qship" and is_instance_valid(_qship_node):
+		_qship_node.visible = true
+		for c in _enemy_cl_nodes:
+			if is_instance_valid(c):
+				c.visible = false
+		if _anvil_station_node != null:
+			_anvil_station_node.visible = false
+		chosen = _qship_node
+		if _enemy_cruiser_group != null:
+			_enemy_cruiser_group.visible = true
+	elif unit_id == "anvil_station" and is_instance_valid(_anvil_station_node):
+		_anvil_station_node.visible = true
+		for c in _enemy_cl_nodes:
+			if is_instance_valid(c):
+				c.visible = false
+		chosen = _anvil_station_node
+		if _enemy_cruiser_group != null:
+			_enemy_cruiser_group.visible = true
+	elif not _enemy_cl_nodes.is_empty():
+		var cl_idx: int = 1 if (unit_id == "black_spire" and _enemy_cl_nodes.size() >= 2) else 0
+		for i in range(_enemy_cl_nodes.size()):
+			if is_instance_valid(_enemy_cl_nodes[i]):
+				_enemy_cl_nodes[i].visible = (i == cl_idx)
+		if is_instance_valid(_qship_node):
+			_qship_node.visible = false
+		chosen = _enemy_cl_nodes[cl_idx]
+		if _enemy_cruiser_group != null:
+			_enemy_cruiser_group.visible = true
+	return chosen
 
 
 func _update_3d_ships(delta: float) -> void:
@@ -2511,6 +2647,8 @@ func _trigger_ship_disintegration(
 
 
 func _spawn_realistic_explosion(pos: Vector3, style: String = "HULL_HIT", scale_mult: float = 1.0) -> void:
+	if _fx_container == null or not is_instance_valid(_fx_container):
+		return
 	var is_cm: bool = (style == "CM_INTERCEPT")
 	var is_pd: bool = (style == "PD_KILL")
 	var is_ship: bool = (style == "SHIP_DESTROY")

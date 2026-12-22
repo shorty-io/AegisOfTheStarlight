@@ -121,10 +121,10 @@ func _test_independent_multi_salvo_cm(ships: Dictionary, _missiles: Dictionary) 
 		"follow_leader_id": "warspite", "cm_tubes": 4, "cm_salvos_max": 4
 	})
 	var raider_a = CombatUnitScript.from_ship_data("raider_a", ships["vhn_raider_dd"], {
-		"iff": CombatUnitScript.IFF.HOSTILE, "ai_behavior": CombatUnitScript.AIBehavior.PLAYER_CONTROLLED
+		"iff": CombatUnitScript.IFF.HOSTILE, "ai_behavior": CombatUnitScript.AIBehavior.CONVOY_TRANSIT
 	})
 	var raider_b = CombatUnitScript.from_ship_data("raider_b", ships["vhn_raider_dd"], {
-		"iff": CombatUnitScript.IFF.HOSTILE, "ai_behavior": CombatUnitScript.AIBehavior.PLAYER_CONTROLLED
+		"iff": CombatUnitScript.IFF.HOSTILE, "ai_behavior": CombatUnitScript.AIBehavior.CONVOY_TRANSIT
 	})
 	engine.add_unit(warspite, Vector2(0.0, 0.0))
 	engine.add_unit(spitfire, Vector2(-0.1, 0.1))
@@ -161,6 +161,7 @@ func _test_two_way_cm_defense(ships: Dictionary) -> void:
 	engine.add_unit(warspite, Vector2(0.0, 0.0))
 	engine.add_unit(cruiser, Vector2(3.2, 0.0))
 
+	engine.order_aspect("warspite", CombatUnitScript.Aspect.PORT)
 	var strike: Dictionary = engine.order_strike("warspite", "vhn_cruiser")
 	_check(strike["ok"], "Flagship launched strike at enemy cruiser")
 	engine.step(400.0, 1.0)
@@ -280,7 +281,8 @@ func _test_light_delay_and_relative_salvos(ships: Dictionary) -> void:
 	_check(raider_track["ghost_pos_lm"].distance_to(raider_track["true_pos_lm"]) > 0.01, "Ghost position lags behind true position due to finite c")
 	_check(raider_track["uncertainty_lm"] > 0.0, "Predictive cone uncertainty radius is non-zero (%.3f lm)" % raider_track["uncertainty_lm"])
 
-	# Fire salvo while flagship accelerates and verify relative salvo target matches raider true_pos_lm
+	# Fire salvo while flagship accelerates (after rolling PORT to unmask broadside) and verify relative salvo target matches raider true_pos_lm
+	engine.order_aspect("warspite", CombatUnitScript.Aspect.PORT)
 	var strike: Dictionary = engine.order_strike("warspite", "raider")
 	engine.order_waypoint("warspite", Vector2(2.0, 3.0))
 	engine.step(30.0, 1.0)
@@ -314,5 +316,5 @@ func _test_escort_formation_keeping(ships: Dictionary) -> void:
 	var sp_pos: Vector2 = engine.get_unit_position_lm("spitfire")
 	var expected_sp: Vector2 = wp_pos + Vector2(-0.25, 0.25)
 	var form_err: float = sp_pos.distance_to(expected_sp)
-	_check(wp_pos.length() > 0.5, "Flagship flew toward waypoint under Newtonian thrust (moved %.2f lm)" % wp_pos.length())
+	_check(wp_pos.length() > 0.12, "Flagship flew toward waypoint under realistic 430G thrust (moved %.2f lm)" % wp_pos.length())
 	_check(form_err < 0.05, "Escort automatically held formation with flagship (err %.4f lm)" % form_err)

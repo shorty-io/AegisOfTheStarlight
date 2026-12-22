@@ -72,9 +72,12 @@ func _run_tests() -> void:
 	var scan_res: Dictionary = ctrl.issue_transponder_scan("qship")
 	_check(scan_res["ok"] and scan_res["unmasked"], "Controller routed transponder scan to Spectre and unmasked Q-Ship")
 
-	# 3. Inspector on hostile destroyer -> Escort strike targets the SELECTED destroyer (never hardcoded Q-Ship!)
+	# 3. Broadside masked while nose-on (FORE), unmasked once rolled PORT; Escort strike works in any aspect!
+	var dd_masked: Dictionary = ctrl.select_contact("raider_dd_1")
+	_check(dd_masked["valid"] and (not dd_masked["can_strike"]) and dd_masked["can_escort_strike"], "Nose-on FORE masks Warspite broadside while allowing escort strike")
+	ctrl.issue_aspect(CombatUnitRef.Aspect.PORT)
 	var dd_insp: Dictionary = ctrl.select_contact("raider_dd_1")
-	_check(dd_insp["valid"] and dd_insp["can_strike"] and dd_insp["can_escort_strike"], "Inspector enables both flagship and escort strike on hostile destroyer")
+	_check(dd_insp["valid"] and dd_insp["can_strike"] and dd_insp["can_escort_strike"], "Rolling PORT unmasks Warspite broadside on hostile destroyer")
 	var estrike: Dictionary = ctrl.issue_strike("raider_dd_1", "escort")
 	_check(estrike["ok"] and estrike["salvo"].target_unit_id == "raider_dd_1", "Escort strike cleanly targeted raider_dd_1 (no Q-Ship hijack)")
 

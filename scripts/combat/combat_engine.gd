@@ -24,6 +24,7 @@ var ai: RefCounted
 var rng: RandomNumberGenerator
 var units: Dictionary = {} # unit_id -> CombatUnit
 var salvos: Array = []
+var active_energy_beams: Array[Dictionary] = []
 var event_log: Array[Dictionary] = []
 var neutral_roe_violations: int = 0
 var sim_time: float = 0.0
@@ -88,6 +89,19 @@ func get_unit_position_lm(unit_id: String) -> Vector2:
 
 
 func set_unit_acceleration(unit_id: String, accel_m: PackedFloat64Array) -> void:
+	var u = units.get(unit_id, null)
+	if u != null and u.max_speed_mps > 0.0:
+		var vel: PackedFloat64Array = sim.get_entity_state(unit_id)["velocity"]
+		var spd_sq: float = vel[0] * vel[0] + vel[1] * vel[1]
+		if spd_sq >= u.max_speed_mps * u.max_speed_mps:
+			# Prevent accelerating further along velocity vector once drive speed cap is reached
+			var dot_va: float = vel[0] * accel_m[0] + vel[1] * accel_m[1]
+			if dot_va > 0.0:
+				var spd: float = sqrt(spd_sq)
+				var ux: float = vel[0] / spd
+				var uy: float = vel[1] / spd
+				var proj: float = accel_m[0] * ux + accel_m[1] * uy
+				accel_m = PackedFloat64Array([accel_m[0] - proj * ux, accel_m[1] - proj * uy])
 	sim.set_entity_acceleration(unit_id, accel_m)
 
 
@@ -121,9 +135,62 @@ func order_waypoint(unit_id: String, target_lm: Vector2) -> bool:
 	var unit = units.get(unit_id, null)
 	if unit == null or not unit.is_alive() or unit.max_acceleration_mps2 <= 0.0:
 		return false
+	unit.intercept_target_id = ""
+	unit.intercept_mode = ""
 	unit.waypoint_active = true
 	unit.waypoint_m = PackedFloat64Array([target_lm.x * LIGHT_MINUTE_M, target_lm.y * LIGHT_MINUTE_M])
 	return true
+
+
+func order_intercept(unit_id: String, target_unit_id: String, mode: String) -> bool:
+	var unit = units.get(unit_id, null)
+	var tgt = units.get(target_unit_id, null)
+	if unit == null or tgt == null or not unit.is_alive() or not tgt.is_alive() or unit.max_acceleration_mps2 <= 0.0:
+		return false
+	unit.intercept_target_id = target_unit_id
+	unit.intercept_mode = mode
+	unit.waypoint_active = true
+	_refresh_intercept_waypoint(unit)
+	return true
+
+
+func _refresh_intercept_waypoint(unit) -> void:
+	if unit.intercept_target_id.is_empty() or not units.has(unit.intercept_target_id):
+		return
+	var tgt = units[unit.intercept_target_id]
+	if tgt == null or not tgt.is_alive():
+		unit.intercept_target_id = ""
+		unit.intercept_mode = ""
+		return
+	var fp: PackedFloat64Array = sim.get_entity_state(unit.unit_id)["position"]
+	var t_state: Dictionary = sim.get_entity_state(tgt.unit_id)
+	var tp: PackedFloat64Array = t_state["position"]
+	var tv: PackedFloat64Array = t_state["velocity"]
+	var dx: float = tp[0] - fp[0]
+	var dy: float = tp[1] - fp[1]
+	var dist_m: float = sqrt(dx * dx + dy * dy)
+	var dir_x: float = (dx / dist_m) if dist_m > 1.0 else 1.0
+	var dir_y: float = (dy / dist_m) if dist_m > 1.0 else 0.0
+	var perp_x: float = -dir_y
+	var perp_y: float = dir_x
+	var lead_s: float = clampf(dist_m / maxf(1.0e5, unit.max_speed_mps * 0.5), 0.0, 240.0)
+	var lead_x: float = tp[0] + tv[0] * lead_s * 0.5
+	var lead_y: float = tp[1] + tv[1] * lead_s * 0.5
+
+	match unit.intercept_mode:
+		"BROADSIDE_CLOSURE":
+			unit.waypoint_m = PackedFloat64Array([
+				lead_x - dir_x * 1.3 * LIGHT_MINUTE_M + perp_x * 1.55 * LIGHT_MINUTE_M,
+				lead_y - dir_y * 1.3 * LIGHT_MINUTE_M + perp_y * 1.55 * LIGHT_MINUTE_M
+			])
+		"HOLD_COURSE":
+			unit.waypoint_m = PackedFloat64Array([
+				lead_x - dir_x * 3.2 * LIGHT_MINUTE_M + perp_x * 2.0 * LIGHT_MINUTE_M,
+				lead_y - dir_y * 3.2 * LIGHT_MINUTE_M + perp_y * 2.0 * LIGHT_MINUTE_M
+			])
+		_:
+			# FLANK_INTERCEPT (Direct intercept onto live moving target)
+			unit.waypoint_m = PackedFloat64Array([lead_x, lead_y])
 
 
 func order_aspect(unit_id: String, aspect: int) -> bool:
@@ -212,6 +279,8 @@ func order_strike(
 		return {"ok": false, "reason": "Unknown launcher or target."}
 	if not launcher.can_fire_strike(sim_time):
 		return {"ok": false, "reason": "Strike tubes reloading or magazine empty."}
+	if not launcher.is_broadside_unmasked():
+		return {"ok": false, "reason": "BROADSIDE MASKED: Roll PORT or STARBOARD in Astrogator to unmask broadside tubes."}
 	if not target.is_alive():
 		return {"ok": false, "reason": "Target is already neutralized."}
 	if target.unit_id == launcher.unit_id:
@@ -495,6 +564,8 @@ func _on_before_physics_step() -> void:
 func _update_player_waypoint(unit) -> void:
 	if not unit.waypoint_active:
 		return
+	if not unit.intercept_target_id.is_empty():
+		_refresh_intercept_waypoint(unit)
 	var st: Dictionary = sim.get_entity_state(unit.unit_id)
 	var pos: PackedFloat64Array = st["position"]
 	var vel: PackedFloat64Array = st["velocity"]
@@ -520,18 +591,31 @@ func _update_player_waypoint(unit) -> void:
 
 
 func _tick_energy_weapons(dt: float) -> void:
+	active_energy_beams.clear()
 	var unit_ids: Array = units.keys()
 	for i in range(unit_ids.size()):
 		var a = units[unit_ids[i]]
-		if not a.is_alive() or a.energy_dps <= 0.0:
+		if (
+			not a.is_alive()
+			or a.energy_dps <= 0.0
+			or not a.visible_on_sensors
+			or a.ai_behavior == CombatUnitRef.AIBehavior.AMBUSH_LURK
+			or a.ai_behavior == CombatUnitRef.AIBehavior.COLD_DOCKED
+		):
 			continue
+		var eff_range: float = minf(a.energy_range_lm, 0.85)
 		for j in range(unit_ids.size()):
 			if i == j:
 				continue
 			var b = units[unit_ids[j]]
-			if not b.is_alive() or not are_hostile(a, b):
+			if not b.is_alive() or not b.visible_on_sensors or not are_hostile(a, b):
 				continue
-			if distance_lm(a.unit_id, b.unit_id) <= a.energy_range_lm:
+			if distance_lm(a.unit_id, b.unit_id) <= eff_range:
+				active_energy_beams.append({
+					"from_id": a.unit_id,
+					"to_id": b.unit_id,
+					"is_friendly": a.iff == CombatUnitRef.IFF.FRIENDLY
+				})
 				var dmg_res: Dictionary = b.apply_damage(a.energy_dps * dt, rng, 0.35)
 				if dmg_res["destroyed"]:
 					log_event("UNIT_DESTROYED", {"unit_id": b.unit_id, "killer_id": a.unit_id, "weapon": "ENERGY"})
@@ -848,6 +932,10 @@ func get_tactical_picture(observer_unit_id: String) -> Dictionary:
 		var pos_rel_lm: Vector2 = Vector2((cx - obs_pos[0]) / LIGHT_MINUTE_M, (cy - obs_pos[1]) / LIGHT_MINUTE_M)
 		var tgt_rel_lm: Vector2 = Vector2((tx - obs_pos[0]) / LIGHT_MINUTE_M, (ty - obs_pos[1]) / LIGHT_MINUTE_M)
 
+		var cm_engaged: bool = (
+			s.kind == CombatSalvoRef.Kind.STRIKE
+			and has_active_cm_against(s.salvo_id, not s.is_friendly)
+		)
 		salvo_tracks.append({
 			"salvo_id": s.salvo_id,
 			"launcher_id": s.launcher_id,
@@ -862,13 +950,26 @@ func get_tactical_picture(observer_unit_id: String) -> Dictionary:
 			"origin_lm": origin_rel_lm,
 			"position_lm": pos_rel_lm,
 			"target_lm": tgt_rel_lm,
-			"eta_seconds": min_eta if min_eta < INF else 0.0
+			"eta_seconds": min_eta if min_eta < INF else 0.0,
+			"cm_engaged": cm_engaged
 		})
+
+	var beam_tracks: Array[Dictionary] = []
+	for bm in active_energy_beams:
+		if units.has(bm["from_id"]) and units.has(bm["to_id"]):
+			var fp_b: PackedFloat64Array = sim.get_entity_state(bm["from_id"])["position"]
+			var tp_b: PackedFloat64Array = sim.get_entity_state(bm["to_id"])["position"]
+			beam_tracks.append({
+				"from_lm": Vector2((fp_b[0] - obs_pos[0]) / LIGHT_MINUTE_M, (fp_b[1] - obs_pos[1]) / LIGHT_MINUTE_M),
+				"to_lm": Vector2((tp_b[0] - obs_pos[0]) / LIGHT_MINUTE_M, (tp_b[1] - obs_pos[1]) / LIGHT_MINUTE_M),
+				"is_friendly": bool(bm["is_friendly"])
+			})
 
 	return {
 		"sim_time": sim_time,
 		"observer_id": obs_id,
 		"units": unit_tracks,
 		"salvos": salvo_tracks,
+		"energy_beams": beam_tracks,
 		"neutral_roe_violations": neutral_roe_violations
 	}

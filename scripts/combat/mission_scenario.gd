@@ -354,7 +354,7 @@ static func create_mission_02b():
 		{
 			"unit_id": "convoy_alpha",
 			"ship_key": "",
-			"pos_lm": Vector2(2.4, 2.1),
+			"pos_lm": Vector2(3.8, 2.6),
 			"vel_c": Vector2(0.002, 0.0005),
 			"config": {
 				"display_name": "Convoy Alpha (Talos Ore Haulers)",
@@ -369,7 +369,7 @@ static func create_mission_02b():
 		{
 			"unit_id": "convoy_beta",
 			"ship_key": "ksdf_corvette",
-			"pos_lm": Vector2(2.6, -2.0),
+			"pos_lm": Vector2(3.9, -2.5),
 			"vel_c": Vector2(0.002, -0.0004),
 			"config": {
 				"display_name": "Convoy Beta (KSDF Escort)",
@@ -381,9 +381,9 @@ static func create_mission_02b():
 		{
 			"unit_id": "qship",
 			"ship_key": "vhn_blockade_runner",
-			"pos_lm": Vector2(2.9, 0.35),
+			"pos_lm": Vector2(4.32, 0.55),
 			"vel_c": Vector2(0.0025, 0.0),
-			"escape_accel_mps2": Vector2(14000.0, 2500.0),
+			"escape_accel_mps2": Vector2(7200.0, 1200.0),
 			"config": {
 				"display_name": "Convoy Gamma (Starlight Merchant)",
 				"faction_id": "TALOS",
@@ -392,7 +392,7 @@ static func create_mission_02b():
 				"transponder_spoofed": true,
 				"true_display_name": "VHN Q-Ship 'Starlight'",
 				"true_faction_id": "VHN",
-				"surrender_hull_ratio": 0.35
+				"surrender_hull_ratio": 0.40
 			}
 		},
 		{

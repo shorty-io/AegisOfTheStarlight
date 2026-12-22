@@ -19,6 +19,8 @@ const VIDEO_INTEL_PATH: String = "res://assets/video/victory_caledon_intel.ogv"
 const VIDEO_UNID_PATH: String = "res://assets/video/victory_caledon_unid.ogv"
 const VIDEO_M02A_VICTORY_PATH: String = "res://assets/video/victory_m02a.ogv"
 const VIDEO_M02A_ABORTED_PATH: String = "res://assets/video/aborted_m02a.ogv"
+const VIDEO_M02B_VICTORY_PATH: String = "res://assets/video/victory_m02b.ogv"
+const VIDEO_M02B_PARTIAL_PATH: String = "res://assets/video/partial_m02b.ogv"
 
 const CUES_INTEL: Array[Dictionary] = [
 	{"t": 0.0, "sub": "[MACALLISTER] \"Welcome to Caledon Prime orbit, Warspite. Please accept our deepest apologies that our pickets failed to detect and pursue those raiders ourselves.\""},
@@ -40,12 +42,24 @@ const CUES_M02A_ABORTED: Array[Dictionary] = [
 	{"t": 7.2, "sub": "[ADM. VANCE] \"Expect a harder push toward Vespera—regroup at sector command. Vance out.\""}
 ]
 
+const CUES_M02B_VICTORY: Array[Dictionary] = [
+	{"t": 0.0, "sub": "[CMDR. THORNE] \"Outstanding work, Captain. Starlight's intact nav-core unmasks Vaelor and pinpoints their depot in Tarsis Reach.\""},
+	{"t": 6.2, "sub": "[ADM. VANCE] \"You protected neutral lanes, beat their ambush, and gave us the smoking gun. Prepare for Operation Starfall.\""}
+]
+
+const CUES_M02B_PARTIAL: Array[Dictionary] = [
+	{"t": 0.0, "sub": "[CMDR. THORNE] \"Salvage from Starlight confirms Vaelor Hegemony origin. Without an intact nav-core, triangulating Tarsis Reach will take longer—giving them time to reinforce.\""},
+	{"t": 7.2, "sub": "[ADM. VANCE] \"You broke their ambush and kept the Kagura lanes clear, Captain. Stand by for updated strike orders. Vance out.\""}
+]
+
 var _portrait_rect: TextureRect
 var _video_player: VideoStreamPlayer
 var _stream_intel: VideoStreamTheora
 var _stream_unid: VideoStreamTheora
 var _stream_m02a_victory: VideoStreamTheora
 var _stream_m02a_aborted: VideoStreamTheora
+var _stream_m02b_victory: VideoStreamTheora
+var _stream_m02b_partial: VideoStreamTheora
 var _feed_overlay: CaledonFeedOverlay
 var _header_sub_label: Label
 var _header_title_label: Label
@@ -59,6 +73,8 @@ var _has_video: bool = false
 var _intel_captured: bool = false
 var _starfall_mode: bool = false
 var _starfall_victory: bool = false
+var _ghost_trail_mode: bool = false
+var _ghost_trail_full_victory: bool = false
 var _muted: bool = false
 var _elapsed: float = 0.0
 var _speech_level: float = 0.0
@@ -184,6 +200,8 @@ func _preload_videos() -> void:
 
 
 func _active_cues() -> Array[Dictionary]:
+	if _ghost_trail_mode:
+		return CUES_M02B_VICTORY if _ghost_trail_full_victory else CUES_M02B_PARTIAL
 	if _starfall_mode:
 		return CUES_M02A_VICTORY if _starfall_victory else CUES_M02A_ABORTED
 	return CUES_INTEL if _intel_captured else CUES_UNID
@@ -191,6 +209,7 @@ func _active_cues() -> Array[Dictionary]:
 
 func start_victory_call(intel_captured: bool, summary_text: String, muted: bool = false) -> void:
 	_starfall_mode = false
+	_ghost_trail_mode = false
 	_intel_captured = intel_captured
 	_muted = muted
 	_summary_label.text = summary_text
@@ -220,6 +239,7 @@ func start_victory_call(intel_captured: bool, summary_text: String, muted: bool 
 
 func start_starfall_debrief_call(is_victory: bool, summary_text: String, muted: bool = false) -> void:
 	_starfall_mode = true
+	_ghost_trail_mode = false
 	_starfall_victory = is_victory
 	_muted = muted
 	_summary_label.text = summary_text
@@ -257,6 +277,48 @@ func start_starfall_debrief_call(is_victory: bool, summary_text: String, muted: 
 
 	var active_stream: VideoStreamTheora = _stream_m02a_victory if is_victory else _stream_m02a_aborted
 	_start_stream(active_stream, "INCOMING HOME FLEET DEBRIEF — ALCYONE HIGHGATE")
+
+
+func start_ghost_trail_debrief_call(full_victory: bool, summary_text: String, muted: bool = false) -> void:
+	_starfall_mode = false
+	_ghost_trail_mode = true
+	_ghost_trail_full_victory = full_victory
+	_muted = muted
+	_summary_label.text = summary_text
+	if _header_sub_label != null:
+		_header_sub_label.text = "HOME FLEET SUBSPACE DEBRIEF  ·  NEW GENEVA INTERDICTION"
+	if _header_title_label != null:
+		_header_title_label.text = (
+			"GHOST TRAIL — DECISIVE VICTORY (NAV-CORE CAPTURED)"
+			if full_victory
+			else "GHOST TRAIL — TACTICAL VICTORY (PARTIAL INTEL)"
+		)
+		_header_title_label.add_theme_color_override("font_color", COLOR_CALEDON if full_victory else COLOR_GOLD)
+	if _intel_badge_label != null:
+		_intel_badge_label.text = (
+			"VAELOR UNMASKED · TARSIS REACH COORDS SECURED"
+			if full_victory
+			else "VAELOR CONFIRMED · PARTIAL WRECKAGE INTEL"
+		)
+		_intel_badge_label.add_theme_color_override("font_color", COLOR_CALEDON if full_victory else COLOR_GOLD)
+	if _feed_overlay != null:
+		_feed_overlay.relay_live_text = "SUBSPACE RELAY  ·  HOME FLEET COMMAND (HIGHGATE)"
+		_feed_overlay.relay_end_text = "TRANSMISSION ENDED  ·  ORDERS LOGGED"
+		_feed_overlay.channel_text = "EYES-ONLY // RANS & RNI"
+		_feed_overlay.speaker_line_1 = "ADM. A. VANCE & CMDR. C. THORNE (RNI)"
+		_feed_overlay.speaker_line_2 = "HOME FLEET COMMAND & NAVAL INTELLIGENCE"
+	if _portrait_rect != null and ResourceLoader.exists("res://assets/portraits/starfall_briefing_duo.jpg"):
+		_portrait_rect.texture = load("res://assets/portraits/starfall_briefing_duo.jpg")
+
+	if _stream_m02b_victory == null and (ResourceLoader.exists(VIDEO_M02B_VICTORY_PATH) or FileAccess.file_exists(ProjectSettings.globalize_path(VIDEO_M02B_VICTORY_PATH))):
+		_stream_m02b_victory = VideoStreamTheora.new()
+		_stream_m02b_victory.file = VIDEO_M02B_VICTORY_PATH
+	if _stream_m02b_partial == null and (ResourceLoader.exists(VIDEO_M02B_PARTIAL_PATH) or FileAccess.file_exists(ProjectSettings.globalize_path(VIDEO_M02B_PARTIAL_PATH))):
+		_stream_m02b_partial = VideoStreamTheora.new()
+		_stream_m02b_partial.file = VIDEO_M02B_PARTIAL_PATH
+
+	var active_stream: VideoStreamTheora = _stream_m02b_victory if full_victory else _stream_m02b_partial
+	_start_stream(active_stream, "INCOMING HOME FLEET DEBRIEF — GHOST TRAIL")
 
 
 func _start_stream(active_stream: VideoStreamTheora, status_txt: String) -> void:
@@ -531,7 +593,9 @@ func _build_ui() -> void:
 	replay_comm_btn.custom_minimum_size = Vector2(122.0, 38.0)
 	replay_comm_btn.pressed.connect(
 		func() -> void:
-			if _starfall_mode:
+			if _ghost_trail_mode:
+				start_ghost_trail_debrief_call(_ghost_trail_full_victory, _summary_label.text, _muted)
+			elif _starfall_mode:
 				start_starfall_debrief_call(_starfall_victory, _summary_label.text, _muted)
 			else:
 				start_victory_call(_intel_captured, _summary_label.text, _muted)
