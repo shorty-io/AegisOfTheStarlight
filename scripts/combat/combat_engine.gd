@@ -17,6 +17,7 @@ const LIGHT_SPEED_MPS: float = 299792458.0
 const LIGHT_MINUTE_M: float = LIGHT_SPEED_MPS * 60.0
 const BACKGROUND_SENSOR_NOISE: float = 1.5
 const CM_INTERCEPT_RADIUS_M: float = 0.06 * LIGHT_MINUTE_M
+const CM_MIN_RANGE_LM: float = 0.45
 const STRIKE_IMPACT_RADIUS_M: float = 0.05 * LIGHT_MINUTE_M
 
 var sim: SimulationManager
@@ -27,6 +28,10 @@ var salvos: Array = []
 var active_energy_beams: Array[Dictionary] = []
 var event_log: Array[Dictionary] = []
 var neutral_roe_violations: int = 0
+var intel_captured: bool = false
+var active_boarding_target_id: String = ""
+var active_boarding_start_time: float = -1.0
+var active_boarding_end_time: float = -1.0
 var sim_time: float = 0.0
 var fixed_step_seconds: float = 0.5
 
@@ -90,6 +95,10 @@ func get_unit_position_lm(unit_id: String) -> Vector2:
 
 func set_unit_acceleration(unit_id: String, accel_m: PackedFloat64Array) -> void:
 	var u = units.get(unit_id, null)
+	if u != null and not u.is_drive_online():
+		# Cannot accelerate while gravity wedge is OFFLINE or SPINNING_UP (ballistic drift only)
+		sim.set_entity_acceleration(unit_id, PackedFloat64Array([0.0, 0.0]))
+		return
 	if u != null and u.max_speed_mps > 0.0:
 		var vel: PackedFloat64Array = sim.get_entity_state(unit_id)["velocity"]
 		var spd_sq: float = vel[0] * vel[0] + vel[1] * vel[1]
@@ -208,7 +217,118 @@ func set_sensor_mode(unit_id: String, mode: int) -> bool:
 	unit.sensor_mode = mode
 	if mode == CombatUnitRef.SensorMode.ACTIVE:
 		log_event("ACTIVE_SENSORS_ON", {"unit_id": unit_id})
+		if unit.iff != CombatUnitRef.IFF.FRIENDLY:
+			_update_sensor_visibility(unit)
 	return true
+
+
+func power_up_drive(unit_id: String) -> bool:
+	var unit = units.get(unit_id, null)
+	if unit == null or not unit.is_alive():
+		return false
+	if unit.drive_state != CombatUnitRef.DriveState.OFFLINE:
+		return false
+	if unit.wedge_spinup_seconds <= 0.0:
+		unit.drive_state = CombatUnitRef.DriveState.ONLINE
+		unit.wedge_ready_time = sim_time
+		unit.port_sidewall_hp = unit.max_sidewall_hp
+		unit.starboard_sidewall_hp = unit.max_sidewall_hp
+		log_event("WEDGE_ONLINE", {"unit_id": unit_id, "display_name": unit.display_name})
+	else:
+		unit.drive_state = CombatUnitRef.DriveState.SPINNING_UP
+		unit.wedge_ready_time = sim_time + unit.wedge_spinup_seconds
+		unit.cold_start_ready_time = unit.wedge_ready_time
+		log_event("WEDGE_SPINUP_BEGIN", {
+			"unit_id": unit_id,
+			"display_name": unit.display_name,
+			"ready_time": unit.wedge_ready_time,
+			"duration_s": unit.wedge_spinup_seconds
+		})
+	_update_sensor_visibility(unit)
+	return true
+
+
+func power_down_drive(unit_id: String) -> bool:
+	var unit = units.get(unit_id, null)
+	if unit == null or not unit.is_alive():
+		return false
+	unit.drive_state = CombatUnitRef.DriveState.OFFLINE
+	unit.wedge_ready_time = -1.0
+	unit.port_sidewall_hp = 0.0
+	unit.starboard_sidewall_hp = 0.0
+	sim.set_entity_acceleration(unit_id, PackedFloat64Array([0.0, 0.0]))
+	log_event("WEDGE_OFFLINE", {"unit_id": unit_id, "display_name": unit.display_name})
+	_update_sensor_visibility(unit)
+	return true
+
+
+func surrender_unit(unit_id: String) -> void:
+	var unit = units.get(unit_id, null)
+	if unit == null or unit.status == CombatUnitRef.Status.SURRENDERED:
+		return
+	unit.status = CombatUnitRef.Status.SURRENDERED
+	# Honorverse surrender protocol: drop gravity wedge, lower sidewalls, halt thrust, and self-destruct own in-flight salvos
+	unit.drive_state = CombatUnitRef.DriveState.OFFLINE
+	unit.wedge_ready_time = -1.0
+	unit.port_sidewall_hp = 0.0
+	unit.starboard_sidewall_hp = 0.0
+	sim.set_entity_acceleration(unit_id, PackedFloat64Array([0.0, 0.0]))
+	for s in salvos:
+		if s.launcher_id == unit_id and s.kind == CombatSalvoRef.Kind.STRIKE and s.is_active():
+			for m in s.missiles:
+				if int(m["status"]) == CombatSalvoRef.MissileStatus.IN_FLIGHT:
+					m["status"] = CombatSalvoRef.MissileStatus.EXPIRED
+			s.resolved_logged = true
+	log_event("UNIT_SURRENDERED", {
+		"unit_id": unit.unit_id,
+		"display_name": unit.display_name
+	})
+
+
+func _update_sensor_visibility(u) -> void:
+	if u == null or u.iff == CombatUnitRef.IFF.FRIENDLY or u.hull_class == "STATION":
+		return
+	if not u.is_alive():
+		return
+
+	var detected: bool = false
+	if u.sensor_mode == CombatUnitRef.SensorMode.ACTIVE:
+		detected = true
+	else:
+		var emitting: bool = u.is_drive_emitting()
+		for f_uid in units:
+			var fu = units[f_uid]
+			if fu.iff != CombatUnitRef.IFF.FRIENDLY or not fu.is_alive():
+				continue
+			var d_lm: float = distance_lm(u.unit_id, f_uid)
+			if emitting:
+				var wedge_range: float = u.wedge_detection_range_lm * (1.35 if fu.sensor_mode == CombatUnitRef.SensorMode.ACTIVE else 1.0)
+				if d_lm <= wedge_range:
+					detected = true
+					break
+			else:
+				# Gravity wedge OFFLINE & passive sensors: invisible except at close thermal/optical range (or active ping)
+				var cold_range: float = u.cold_detection_range_lm * (2.5 if fu.sensor_mode == CombatUnitRef.SensorMode.ACTIVE else 1.0)
+				if d_lm <= cold_range:
+					detected = true
+					break
+
+	if detected and not u.visible_on_sensors:
+		u.visible_on_sensors = true
+		if u.is_drive_emitting():
+			log_event("WEDGE_DETECTED", {
+				"unit_id": u.unit_id,
+				"display_name": u.display_name,
+				"drive_state": u.get_drive_state_name()
+			})
+		else:
+			log_event("CONTACT_DETECTED", {
+				"unit_id": u.unit_id,
+				"display_name": u.display_name
+			})
+	elif not detected and u.visible_on_sensors and u.drive_state == CombatUnitRef.DriveState.OFFLINE and u.sensor_mode == CombatUnitRef.SensorMode.PASSIVE:
+		u.visible_on_sensors = false
+		log_event("CONTACT_LOST", {"unit_id": u.unit_id, "display_name": u.display_name})
 
 
 func deploy_ew_decoy(unit_id: String) -> Dictionary:
@@ -395,6 +515,9 @@ func order_strike(
 
 	launcher.strike_salvos_remaining = maxi(0, launcher.strike_salvos_remaining - salvos_consumed)
 	launcher.strike_reload_ready_time = sim_time + launcher.strike_reload_seconds
+	if not launcher.visible_on_sensors:
+		launcher.visible_on_sensors = true
+		log_event("CONTACT_DETECTED", {"unit_id": launcher_id, "display_name": launcher.display_name})
 	salvos.append(salvo)
 
 	log_event("STRIKE_LAUNCHED", {
@@ -423,12 +546,21 @@ func order_counter_missile(launcher_id: String, target_salvo_id: String) -> Dict
 	if active_targets.is_empty():
 		return {"ok": false, "reason": "No active missiles left in target salvo."}
 
+	var salvo_dist_lm: float = salvo_distance_to_unit_lm(target_salvo, launcher_id)
+	if salvo_dist_lm < CM_MIN_RANGE_LM:
+		return {
+			"ok": false,
+			"reason": "TOO CLOSE FOR CM (%.2f lm < %.2f lm) — TERMINAL PD ONLY" % [salvo_dist_lm, CM_MIN_RANGE_LM]
+		}
+
 	var mdata: Resource = launcher.cm_missile_data
 	if mdata == null:
 		mdata = _missile_catalog.get("rans_sparrow_cm" if launcher.iff == CombatUnitRef.IFF.FRIENDLY else "vhn_talon_cm", null)
 
 	var cm_speed_mps: float = (float(mdata.speed_c) if mdata != null else 0.54) * LIGHT_SPEED_MPS
-	var cm_hit_prob: float = float(mdata.base_hit_probability) if mdata != null else 0.78
+	var base_cm_prob: float = float(mdata.base_hit_probability) if mdata != null else 0.62
+	var active_boost: float = 0.10 if launcher.sensor_mode == CombatUnitRef.SensorMode.ACTIVE else 0.0
+	var cm_hit_prob: float = clampf(base_cm_prob + active_boost, 0.25, 0.80)
 	var pn_nav: float = float(mdata.pn_navigation_constant) if mdata != null else 4.0
 	var max_lat_accel: float = float(mdata.max_lateral_acceleration_mps2) if mdata != null else 600000.0
 	var burn_dur: float = float(mdata.burn_duration_s) if mdata != null else 75.0
@@ -545,20 +677,72 @@ func _on_before_physics_step() -> void:
 		if u.ew_decoy_active_remaining > 0.0:
 			u.ew_decoy_active_remaining = maxf(0.0, u.ew_decoy_active_remaining - dt)
 
-		if u.sidewall_regen_per_s > 0.0 and u.ai_behavior != CombatUnitRef.AIBehavior.COLD_DOCKED:
-			u.port_sidewall_hp = minf(u.max_sidewall_hp, u.port_sidewall_hp + u.sidewall_regen_per_s * dt)
-			u.starboard_sidewall_hp = minf(u.max_sidewall_hp, u.starboard_sidewall_hp + u.sidewall_regen_per_s * dt)
+		# Complete gravity wedge spin-up once timer elapses
+		if u.drive_state == CombatUnitRef.DriveState.SPINNING_UP and u.wedge_ready_time >= 0.0 and sim_time >= u.wedge_ready_time:
+			u.drive_state = CombatUnitRef.DriveState.ONLINE
+			u.port_sidewall_hp = u.max_sidewall_hp
+			u.starboard_sidewall_hp = u.max_sidewall_hp
+			log_event("WEDGE_ONLINE", {"unit_id": uid, "display_name": u.display_name})
+
+		# Intact/stressed sidewalls (> 0 HP) recover slowly; collapsed sidewalls (0 HP) have blown emitter nodes and do NOT passively regen!
+		if u.sidewall_regen_per_s > 0.0 and u.is_drive_online():
+			if u.port_sidewall_hp > 0.0 and u.port_sidewall_hp < u.max_sidewall_hp:
+				u.port_sidewall_hp = minf(u.max_sidewall_hp, u.port_sidewall_hp + u.sidewall_regen_per_s * dt)
+			if u.starboard_sidewall_hp > 0.0 and u.starboard_sidewall_hp < u.max_sidewall_hp:
+				u.starboard_sidewall_hp = minf(u.max_sidewall_hp, u.starboard_sidewall_hp + u.sidewall_regen_per_s * dt)
 
 		if u.ai_behavior == CombatUnitRef.AIBehavior.PLAYER_CONTROLLED:
 			_update_player_waypoint(u)
 		else:
 			ai.update_unit(self, u, dt)
+			_update_sensor_visibility(u)
 
 	# 2. Close-range energy weapons (<= energy_range_lm)
 	_tick_energy_weapons(dt)
 
 	# 3. Advance all active strike & counter-missile salvos
 	_tick_salvos(dt)
+
+	# 4. Advance active Marine Boarding operation
+	if not active_boarding_target_id.is_empty() and active_boarding_end_time >= 0.0 and sim_time >= active_boarding_end_time:
+		var b_tgt = units.get(active_boarding_target_id, null)
+		active_boarding_target_id = ""
+		active_boarding_start_time = -1.0
+		active_boarding_end_time = -1.0
+		if b_tgt != null and b_tgt.status == CombatUnitRef.Status.SURRENDERED:
+			b_tgt.boarded = true
+			b_tgt.unmasked = true
+			b_tgt.display_name = b_tgt.true_display_name
+			b_tgt.faction_id = b_tgt.true_faction_id
+			intel_captured = true
+			log_event("BOARDING_COMPLETE", {
+				"target_id": b_tgt.unit_id,
+				"true_name": b_tgt.display_name,
+				"faction_id": b_tgt.faction_id
+			})
+
+
+func order_marine_boarding(target_unit_id: String = "") -> Dictionary:
+	if not active_boarding_target_id.is_empty():
+		return {"ok": false, "reason": "Marine boarding shuttle already in transit."}
+	var target = units.get(target_unit_id, null) if not target_unit_id.is_empty() else null
+	if target == null:
+		for uid in units:
+			var u = units[uid]
+			if u.iff == CombatUnitRef.IFF.HOSTILE and u.status == CombatUnitRef.Status.SURRENDERED and not u.boarded:
+				target = u
+				break
+	if target == null or target.status != CombatUnitRef.Status.SURRENDERED or target.boarded:
+		return {"ok": false, "reason": "No surrendered hostile vessel available for boarding."}
+	active_boarding_target_id = target.unit_id
+	active_boarding_start_time = sim_time
+	active_boarding_end_time = sim_time + 45.0
+	log_event("BOARDING_LAUNCHED", {
+		"target_id": target.unit_id,
+		"display_name": target.display_name,
+		"eta_seconds": 45.0
+	})
+	return {"ok": true, "target_id": target.unit_id}
 
 
 func _update_player_waypoint(unit) -> void:
@@ -684,6 +868,26 @@ func _tick_strike_salvo(salvo, dt: float) -> void:
 		if dist_m <= STRIKE_IMPACT_RADIUS_M:
 			_resolve_strike_impact(salvo, m, target)
 
+	if not salvo.is_active() and not salvo.resolved_logged:
+		salvo.resolved_logged = true
+		var sc: Dictionary = salvo.get_counts()
+		log_event("STRIKE_SALVO_RESOLVED", {
+			"salvo_id": salvo.salvo_id,
+			"is_friendly": salvo.is_friendly,
+			"target_id": target.unit_id,
+			"target_name": target.display_name,
+			"target_hull_class": target.hull_class,
+			"impacted": int(sc.get("impacted", 0)),
+			"pd_killed": int(sc.get("pd_killed", 0)),
+			"intercepted": int(sc.get("intercepted", 0)),
+			"missed": int(sc.get("missed", 0)),
+			"total_sw_dmg": salvo.total_sw_dmg,
+			"total_hull_dmg": salvo.total_hull_dmg,
+			"target_sw_collapsed": salvo.target_sw_collapsed,
+			"target_destroyed": target.status == CombatUnitRef.Status.DESTROYED,
+			"target_surrendered": target.status == CombatUnitRef.Status.SURRENDERED
+		})
+
 
 func _resolve_strike_impact(salvo, missile: Dictionary, target) -> void:
 	if not target.is_alive():
@@ -710,11 +914,17 @@ func _resolve_strike_impact(salvo, missile: Dictionary, target) -> void:
 
 	# Layer 3: Sidewall Aspect -> Armor -> Hull & Subsystems
 	missile["status"] = CombatSalvoRef.MissileStatus.IMPACTED
+	var sw_before: float = target.port_sidewall_hp if target.presented_aspect == CombatUnitRef.Aspect.PORT else (target.starboard_sidewall_hp if target.presented_aspect == CombatUnitRef.Aspect.STARBOARD else 0.0)
 	var dmg_res: Dictionary = target.apply_damage(
 		float(missile["damage"]),
 		rng,
 		float(missile.get("armor_penetration", 0.0))
 	)
+	var sw_after: float = target.port_sidewall_hp if target.presented_aspect == CombatUnitRef.Aspect.PORT else (target.starboard_sidewall_hp if target.presented_aspect == CombatUnitRef.Aspect.STARBOARD else 0.0)
+	salvo.total_sw_dmg += float(dmg_res["sidewall_absorbed"])
+	salvo.total_hull_dmg += float(dmg_res["hull_damage"])
+	if sw_before > 0.0 and sw_after <= 0.0:
+		salvo.target_sw_collapsed = true
 	log_event("MISSILE_IMPACTED", {
 		"salvo_id": salvo.salvo_id,
 		"missile_id": missile["id"],
@@ -729,6 +939,14 @@ func _resolve_strike_impact(salvo, missile: Dictionary, target) -> void:
 			"killer_id": salvo.launcher_id,
 			"weapon": "MISSILE"
 		})
+	elif (
+		target.iff == CombatUnitRef.IFF.HOSTILE
+		and target.is_alive()
+		and target.surrender_hull_ratio > 0.0
+		and (target.hull_class in ["BC", "CA", "Q-SHIP"])
+		and (target.hull_hp / maxf(1.0, target.max_hull_hp)) <= target.surrender_hull_ratio
+	):
+		surrender_unit(target.unit_id)
 
 
 func _tick_cm_salvo(cm_salvo, dt: float) -> void:
@@ -798,6 +1016,19 @@ func _tick_cm_salvo(cm_salvo, dt: float) -> void:
 				})
 			else:
 				cm["status"] = CombatSalvoRef.MissileStatus.MISSED
+
+	# Once all CMs in this salvo finish resolving, emit a single summary report for bridge audio/callout
+	if not cm_salvo.is_active():
+		var cm_counts: Dictionary = cm_salvo.get_counts()
+		var tgt_counts: Dictionary = target_salvo.get_counts()
+		log_event("CM_SALVO_RESOLVED", {
+			"cm_salvo_id": cm_salvo.salvo_id,
+			"target_salvo_id": target_salvo.salvo_id,
+			"is_friendly": cm_salvo.is_friendly,
+			"intercepted": int(cm_counts.get("impacted", 0)),
+			"total_targets": int(tgt_counts.get("total", 0)),
+			"surviving_targets": int(tgt_counts.get("active", 0))
+		})
 
 
 func _compute_pd_screen_bonus(target) -> float:
@@ -897,6 +1128,8 @@ func get_tactical_picture(observer_unit_id: String) -> Dictionary:
 			"uncertainty_lm": uncertainty_lm,
 			"light_delay_s": light_delay_s,
 			"distance_lm": rel_true_lm.length(),
+			"drive_state": u.get_drive_state_name(),
+			"wedge_spinup_remaining": maxf(0.0, u.wedge_ready_time - sim_time) if u.drive_state == CombatUnitRef.DriveState.SPINNING_UP else 0.0,
 			"transponder_scanned": u.transponder_scanned,
 			"unmasked": u.unmasked
 		})

@@ -80,7 +80,7 @@ static func create_catalog() -> Dictionary:
 			"burn_duration_s": 75.0,
 			"acceleration_g": 68000.0,
 			"tracking_eccm": 0.88,
-			"base_hit_probability": 0.86,
+			"base_hit_probability": 0.62,
 			"warhead_damage": 0.0,
 			"pn_navigation_constant": 4.0,
 			"max_lateral_acceleration_mps2": 620000.0,

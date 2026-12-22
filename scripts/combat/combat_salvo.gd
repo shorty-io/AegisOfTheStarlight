@@ -31,6 +31,10 @@ var report_time: float = 0.0
 var hit_probability: float = 0.75
 var is_tot: bool = false
 var origin_m: PackedFloat64Array = PackedFloat64Array([0.0, 0.0])
+var total_sw_dmg: float = 0.0
+var total_hull_dmg: float = 0.0
+var target_sw_collapsed: bool = false
+var resolved_logged: bool = false
 
 # Array of per-missile Dictionaries:
 # {id, status, target_missile_id, damage, speed_mps, pn_nav, max_lat_accel, launch_m, target_m, eta_time, max_flight_end}

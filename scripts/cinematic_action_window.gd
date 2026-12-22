@@ -367,6 +367,12 @@ var _escorted_qship_dict: Dictionary = {}
 var _escorted_qship_node: Node3D
 var _freighter_node: Node3D
 var _ksdf_corvette_node: Node3D
+var _combat_engine = null
+var _engine_fleet_root: Node3D
+var _engine_unit_nodes: Dictionary = {} # unit_id -> {root, plumes, pd_turrets, raw_dict, hull_class, is_friendly, is_capital}
+var _engine_fleet_built: bool = false
+var _engine_focus_unit_id: String = ""
+var _engine_disintegrating_ids: Dictionary = {} # unit_id -> remaining_seconds
 var _is_operation_starfall: bool = false
 var _is_ghost_trail: bool = false
 var _warspite_plumes: Array[Node3D] = []
@@ -478,6 +484,195 @@ func _ready() -> void:
 	_build_3d_world()
 	_build_hud()
 	_position_on_secondary_screen()
+
+
+func bind_combat_engine(engine) -> void:
+	_combat_engine = engine
+	_engine_fleet_built = false
+	_engine_focus_unit_id = ""
+	_engine_disintegrating_ids.clear()
+	_clear_engine_3d_fleet()
+	if _scene_root != null and _combat_engine != null:
+		_rebuild_engine_3d_fleet()
+
+
+func _clear_engine_3d_fleet() -> void:
+	for uid in _engine_unit_nodes:
+		var rec: Dictionary = _engine_unit_nodes[uid]
+		var n = rec.get("root", null)
+		if n != null and is_instance_valid(n):
+			n.queue_free()
+	_engine_unit_nodes.clear()
+	_friendly_pd_turrets.clear()
+	_enemy_dd_pd_turrets.clear()
+	_enemy_cl_pd_turrets.clear()
+
+
+func _hide_legacy_ship_nodes() -> void:
+	for n in [_warspite_node, _spitfire_node, _gallant_node, _spectre_node, _enemy_destroyer_group, _enemy_cruiser_group, _escorted_qship_node, _freighter_node, _ksdf_corvette_node]:
+		if n != null and is_instance_valid(n):
+			n.visible = false
+
+
+func _rebuild_engine_3d_fleet() -> void:
+	_clear_engine_3d_fleet()
+	if _combat_engine == null or _scene_root == null:
+		return
+	if _engine_fleet_root == null or not is_instance_valid(_engine_fleet_root):
+		_engine_fleet_root = Node3D.new()
+		_engine_fleet_root.name = "EngineFleetRoot"
+		_scene_root.add_child(_engine_fleet_root)
+	_hide_legacy_ship_nodes()
+
+	var friendly_dd_idx: int = 0
+	var hostile_idx: int = 0
+	var neutral_idx: int = 0
+
+	for uid in _combat_engine.units:
+		var u = _combat_engine.units[uid]
+		var iff_name: String = u.get_iff_name()
+		var hc: String = str(u.hull_class).to_upper()
+		var is_friendly: bool = (iff_name == "FRIENDLY")
+		var built: Dictionary = {}
+		var pos_3d: Vector3 = Vector3.ZERO
+		var rot_y_deg: float = 0.0
+		var is_cap: bool = hc in ["CL", "CA", "BC", "DN", "STATION", "Q-SHIP"]
+
+		if is_friendly:
+			if u.is_flagship or hc == "CL":
+				built = ShipMeshBuilder.build_republic_cruiser("CL-14")
+				pos_3d = Vector3.ZERO
+			elif hc == "FF":
+				built = ShipMeshBuilder.build_republic_frigate("FF-19")
+				pos_3d = Vector3(5.8, 2.2, -8.2)
+			else:
+				var h_tag: String = "DD-42" if friendly_dd_idx == 0 else "DD-47"
+				built = ShipMeshBuilder.build_republic_destroyer(h_tag)
+				var z_side: float = -9.2 if (friendly_dd_idx % 2 == 0) else 9.2
+				var y_off: float = 1.2 if (friendly_dd_idx % 2 == 0) else -1.2
+				pos_3d = Vector3(-6.2 - float(friendly_dd_idx / 2) * 5.0, y_off, z_side)
+				friendly_dd_idx += 1
+		elif hc == "STATION":
+			built = ShipMeshBuilder.build_anvil_station()
+			pos_3d = Vector3(260.0, 0.0, 0.0)
+		elif hc == "Q-SHIP":
+			built = ShipMeshBuilder.build_blockade_runner_qship()
+			pos_3d = Vector3(260.0, 0.0, 0.0)
+			rot_y_deg = 180.0
+			ShipMeshBuilder.set_qship_containers_open(built, bool(u.unmasked))
+		elif hc == "CT":
+			built = ShipMeshBuilder.build_ksdf_corvette("KCV-07")
+			pos_3d = Vector3(170.0, -3.0, -28.0 - float(neutral_idx) * 14.0)
+			neutral_idx += 1
+		elif hc == "FREIGHTER":
+			built = ShipMeshBuilder.build_talos_freighter()
+			pos_3d = Vector3(170.0, 3.0, 28.0 + float(neutral_idx) * 14.0)
+			neutral_idx += 1
+		elif hc in ["BC", "CA", "CL", "DN"]:
+			built = ShipMeshBuilder.build_raider_cruiser()
+			pos_3d = Vector3(260.0 + float(hostile_idx) * 12.0, 1.5 * float(hostile_idx % 2), -14.0 + float(hostile_idx) * 18.0)
+			rot_y_deg = 180.0
+			hostile_idx += 1
+		else:
+			built = ShipMeshBuilder.build_raider_destroyer()
+			pos_3d = Vector3(210.0 + float(hostile_idx) * 8.0, -1.5 + float(hostile_idx % 3) * 1.6, -10.0 + float(hostile_idx) * 12.0)
+			rot_y_deg = 180.0
+			hostile_idx += 1
+
+		var root_node: Node3D = built.get("root", null) as Node3D
+		if root_node == null:
+			continue
+		root_node.name = "EngineUnit_" + uid
+		root_node.position = pos_3d
+		root_node.rotation_degrees = Vector3(0.0, rot_y_deg, 0.0)
+		root_node.visible = u.is_alive() and (is_friendly or u.visible_on_sensors)
+		_engine_fleet_root.add_child(root_node)
+
+		var pd_list: Array = built.get("pd_turrets", [])
+		if is_friendly:
+			_friendly_pd_turrets.append_array(pd_list)
+		else:
+			_enemy_cl_pd_turrets.append_array(pd_list)
+
+		_engine_unit_nodes[uid] = {
+			"root": root_node,
+			"plumes": built.get("plumes", []),
+			"pd_turrets": pd_list,
+			"raw_dict": built,
+			"hull_class": hc,
+			"is_friendly": is_friendly,
+			"is_capital": is_cap
+		}
+	_engine_fleet_built = true
+
+
+func _sync_engine_3d_fleet(delta: float) -> void:
+	if _combat_engine == null:
+		return
+	if not _engine_fleet_built:
+		_rebuild_engine_3d_fleet()
+	_hide_legacy_ship_nodes()
+
+	# Decay disintegration hold timers
+	var expired_dis: Array[String] = []
+	for d_id in _engine_disintegrating_ids:
+		_engine_disintegrating_ids[d_id] = float(_engine_disintegrating_ids[d_id]) - delta
+		if float(_engine_disintegrating_ids[d_id]) <= 0.0:
+			expired_dis.append(d_id)
+	for d_id in expired_dis:
+		_engine_disintegrating_ids.erase(d_id)
+
+	var solo_hostile_scene: bool = (
+		not _engine_focus_unit_id.is_empty()
+		and _scene_hold_timer > 0.0
+		and _current_scene in [DirectorScene.STRIKE_IMPACT, DirectorScene.CRUISER_LAUNCH]
+		and _engine_unit_nodes.has(_engine_focus_unit_id)
+		and not bool(_engine_unit_nodes[_engine_focus_unit_id]["is_friendly"])
+	)
+
+	for uid in _engine_unit_nodes:
+		var rec: Dictionary = _engine_unit_nodes[uid]
+		var node: Node3D = rec["root"]
+		if not is_instance_valid(node):
+			continue
+		var u = _combat_engine.get_unit(uid)
+		if u == null:
+			node.visible = false
+			continue
+		var is_friendly: bool = bool(rec["is_friendly"])
+		var is_surrendered: bool = (u.get_status_name() == "SURRENDERED")
+		var alive_vis: bool = (u.is_alive() or is_surrendered or _engine_disintegrating_ids.has(uid)) and (is_friendly or u.visible_on_sensors)
+		if solo_hostile_scene and not is_friendly:
+			node.visible = alive_vis and (uid == _engine_focus_unit_id)
+		else:
+			node.visible = alive_vis
+
+		if str(rec["hull_class"]) == "Q-SHIP":
+			ShipMeshBuilder.set_qship_containers_open(rec["raw_dict"], bool(u.unmasked))
+
+		if node.visible and _combat_engine.units.has(uid):
+			var st: Dictionary = _combat_engine.get_unit_state(uid)
+			var acc: PackedFloat64Array = st["acceleration"]
+			var acc_mag: float = sqrt(acc[0] * acc[0] + acc[1] * acc[1])
+			var burning: bool = acc_mag > 500.0
+			var plen: float = (1.55 + 0.14 * sin(_fx_pulse_time * 20.0)) if burning else 0.45
+			for p in rec["plumes"]:
+				if is_instance_valid(p):
+					p.visible = (str(rec["hull_class"]) != "STATION")
+					p.scale = Vector3(plen, 1.1 if burning else 0.72, 1.1 if burning else 0.72)
+
+	if is_instance_valid(_caledon_planet_node):
+		var show_planet: bool = (
+			not _is_ghost_trail
+			and not _is_operation_starfall
+			and _current_scene == DirectorScene.ORBITAL_APPROACH
+		)
+		_caledon_planet_node.visible = show_planet
+		if show_planet:
+			if is_instance_valid(_caledon_surface_mesh):
+				_caledon_surface_mesh.rotate_y(delta * 0.008)
+			if is_instance_valid(_caledon_cloud_mesh):
+				_caledon_cloud_mesh.rotate_y(delta * 0.013)
 
 
 func set_mission_state(state) -> void:
@@ -1394,9 +1589,17 @@ func _process(delta: float) -> void:
 	if _shot_timer >= _shot_duration and _current_scene not in [DirectorScene.MARINE_BOARDING, DirectorScene.MISSILES_IN_FLIGHT]:
 		_pick_next_shot_variant(false)
 
-	_detect_action_events()
-	_process_pending_events(delta)
-	_update_3d_ships(delta)
+	if _combat_engine != null:
+		if _auto_director and _scene_hold_timer <= 0.0 and _current_scene != DirectorScene.TASK_FORCE_CRUISE:
+			_current_scene = DirectorScene.TASK_FORCE_CRUISE
+			_engine_focus_unit_id = ""
+			_pick_next_shot_variant(true)
+		_process_pending_events(delta)
+		_sync_engine_3d_fleet(delta)
+	else:
+		_detect_action_events()
+		_process_pending_events(delta)
+		_update_3d_ships(delta)
 	_update_pd_railguns(delta)
 	_update_fx(delta)
 	_update_camera(delta)
@@ -1683,10 +1886,17 @@ func consume_combat_cues(cues: Array) -> int:
 		var cnt: int = clampi(int(raw_cue.get("count", 4)), 2, 10)
 		match cue_name:
 			"FRIENDLY_STRIKE_LAUNCH":
+				var lid: String = str(raw_cue.get("launcher_id", ""))
+				_engine_focus_unit_id = lid
 				_trigger_director_scene(DirectorScene.STRIKE_LAUNCH, 4.2, 7)
 				var launch_ships: Array[Node3D] = []
-				var lid: String = str(raw_cue.get("launcher_id", ""))
-				if lid == "warspite" and is_instance_valid(_warspite_node):
+				var is_cap_l: bool = (lid == "warspite")
+				if _combat_engine != null and _engine_unit_nodes.has(lid):
+					var ln: Node3D = _engine_unit_nodes[lid]["root"]
+					if is_instance_valid(ln):
+						launch_ships.append(ln)
+						is_cap_l = bool(_engine_unit_nodes[lid]["is_capital"])
+				elif lid == "warspite" and is_instance_valid(_warspite_node):
 					launch_ships.append(_warspite_node)
 				elif lid == "gallant" and is_instance_valid(_gallant_node):
 					launch_ships.append(_gallant_node)
@@ -1695,18 +1905,34 @@ func consume_combat_cues(cues: Array) -> int:
 				elif is_instance_valid(_warspite_node):
 					launch_ships.append(_warspite_node)
 				if not launch_ships.is_empty():
-					_spawn_hull_bay_salvo(launch_ships, Vector3(1.0, 0.04, 0.0), "REPUBLIC", cnt, lid == "warspite")
+					_spawn_hull_bay_salvo(launch_ships, Vector3(1.0, 0.04, 0.0), "REPUBLIC", cnt, is_cap_l)
 				handled += 1
 			"HOSTILE_STRIKE_LAUNCH":
+				var hlid: String = str(raw_cue.get("launcher_id", ""))
+				_engine_focus_unit_id = hlid
 				_trigger_director_scene(DirectorScene.CRUISER_LAUNCH, 4.0, 6)
-				var enemy_ships: Array[Node3D] = _active_enemy_capital_nodes()
+				var enemy_ships: Array[Node3D] = []
+				var is_cap_h: bool = true
+				if _combat_engine != null and _engine_unit_nodes.has(hlid):
+					var hn: Node3D = _engine_unit_nodes[hlid]["root"]
+					if is_instance_valid(hn):
+						hn.visible = true
+						enemy_ships.append(hn)
+						is_cap_h = bool(_engine_unit_nodes[hlid]["is_capital"])
+				else:
+					enemy_ships = _active_enemy_capital_nodes()
 				if not enemy_ships.is_empty():
-					_spawn_hull_bay_salvo(enemy_ships, Vector3(-1.0, 0.02, 0.0), "RAIDER", cnt, true)
+					_spawn_hull_bay_salvo(enemy_ships, Vector3(-1.0, 0.02, 0.0), "RAIDER", cnt, is_cap_h)
 				handled += 1
 			"FRIENDLY_CM_LAUNCH":
+				var cmlid: String = str(raw_cue.get("launcher_id", ""))
 				_trigger_director_scene(DirectorScene.CM_LAUNCH, 3.6, 8)
 				var cm_ships: Array[Node3D] = []
-				if is_instance_valid(_spitfire_node):
+				if _combat_engine != null and _engine_unit_nodes.has(cmlid):
+					var cn: Node3D = _engine_unit_nodes[cmlid]["root"]
+					if is_instance_valid(cn):
+						cm_ships.append(cn)
+				elif is_instance_valid(_spitfire_node):
 					cm_ships.append(_spitfire_node)
 				elif is_instance_valid(_warspite_node):
 					cm_ships.append(_warspite_node)
@@ -1714,8 +1940,16 @@ func consume_combat_cues(cues: Array) -> int:
 					_spawn_hull_bay_salvo(cm_ships, Vector3(1.0, 0.08, 0.0), "CM", cnt, false)
 				handled += 1
 			"HOSTILE_CM_LAUNCH":
+				var ecmlid: String = str(raw_cue.get("launcher_id", ""))
+				_engine_focus_unit_id = ecmlid
 				_trigger_director_scene(DirectorScene.CM_LAUNCH, 3.4, 7)
-				var ecm_ships: Array[Node3D] = _active_enemy_capital_nodes()
+				var ecm_ships: Array[Node3D] = []
+				if _combat_engine != null and _engine_unit_nodes.has(ecmlid):
+					var ecn: Node3D = _engine_unit_nodes[ecmlid]["root"]
+					if is_instance_valid(ecn):
+						ecm_ships.append(ecn)
+				else:
+					ecm_ships = _active_enemy_capital_nodes()
 				if not ecm_ships.is_empty():
 					_spawn_hull_bay_salvo(ecm_ships, Vector3(-1.0, 0.08, 0.0), "ENEMY_CM", cnt, false)
 				handled += 1
@@ -1736,26 +1970,47 @@ func consume_combat_cues(cues: Array) -> int:
 			"STRIKE_IMPACT", "UNIT_DESTROYED":
 				var is_friendly_tgt: bool = bool(raw_cue.get("target_friendly", false))
 				var tid: String = str(raw_cue.get("target_id", raw_cue.get("unit_id", "")))
+				_engine_focus_unit_id = tid
+				if cue_name == "UNIT_DESTROYED" or bool(raw_cue.get("destroyed", false)):
+					_engine_disintegrating_ids[tid] = maxf(float(_engine_disintegrating_ids.get(tid, 0.0)), 2.2)
 				if is_friendly_tgt:
 					_pd_kills_queued = maxi(_pd_kills_queued, 2)
 					_pd_active_timer = maxf(_pd_active_timer, 5.8)
 					if _pd_target_missile == null or not is_instance_valid(_pd_target_missile):
 						_spawn_pd_incoming_target()
 					_trigger_director_scene(DirectorScene.PD_ENGAGEMENT, 4.8, 10)
-					var friendly_tgt: Node3D = _warspite_node
-					if tid == "spitfire" and is_instance_valid(_spitfire_node):
+					var friendly_tgt: Node3D = null
+					if _combat_engine != null and _engine_unit_nodes.has(tid):
+						friendly_tgt = _engine_unit_nodes[tid]["root"]
+					elif tid == "spitfire" and is_instance_valid(_spitfire_node):
 						friendly_tgt = _spitfire_node
 					elif tid == "gallant" and is_instance_valid(_gallant_node):
 						friendly_tgt = _gallant_node
 					elif tid == "spectre" and is_instance_valid(_spectre_node):
 						friendly_tgt = _spectre_node
+					else:
+						friendly_tgt = _warspite_node
 					if is_instance_valid(friendly_tgt):
 						_spawn_ship_hitting_missiles([friendly_tgt], Vector3(36.0, 2.5, 4.0), "RAIDER", 2, Vector3(3.2, 0.8, 1.2), "HULL_HIT")
 						if cue_name == "UNIT_DESTROYED":
-							_trigger_ship_disintegration(friendly_tgt.global_position, friendly_tgt, 0.85, false)
+							_pending_events.append({
+								"delay": 1.15,
+								"kind": "REACTOR_BREACH",
+								"pos": friendly_tgt.global_position,
+								"scale": 0.85,
+								"hide_node": friendly_tgt,
+								"is_raider": false
+							})
 				else:
-					var target_node: Node3D = _isolate_single_enemy_ship(tid)
+					var target_node: Node3D = null
 					var is_dd_tgt: bool = tid.contains("_dd") or tid.contains("picket")
+					if _combat_engine != null and _engine_unit_nodes.has(tid):
+						target_node = _engine_unit_nodes[tid]["root"]
+						is_dd_tgt = not bool(_engine_unit_nodes[tid]["is_capital"])
+						if is_instance_valid(target_node):
+							target_node.visible = true
+					else:
+						target_node = _isolate_single_enemy_ship(tid)
 					_strike_target_is_cruisers = not is_dd_tgt
 					_enemy_pd_active_timer = 4.6
 					_trigger_director_scene(DirectorScene.STRIKE_IMPACT, 4.8, 10)
@@ -1764,14 +2019,36 @@ func consume_combat_cues(cues: Array) -> int:
 						var det_style: String = "REACTOR_BREACH" if cue_name == "UNIT_DESTROYED" else "HULL_HIT"
 						_spawn_ship_hitting_missiles([target_node], Vector3(-34.0, 2.5, 4.5), "REPUBLIC", 3, extents, det_style)
 						if cue_name == "UNIT_DESTROYED":
-							_trigger_ship_disintegration(target_node.global_position, target_node, 0.85 if is_dd_tgt else 1.25, true)
+							_pending_events.append({
+								"delay": 1.15,
+								"kind": "REACTOR_BREACH",
+								"pos": target_node.global_position,
+								"scale": 0.85 if is_dd_tgt else 1.25,
+								"hide_node": target_node,
+								"is_raider": true
+							})
 					else:
-						_spawn_realistic_explosion(Vector3(110.0, 0.0, 0.0), "HULL_HIT", 1.1)
+						_spawn_realistic_explosion(Vector3(260.0, 0.0, 0.0), "HULL_HIT", 1.1)
 				handled += 1
 			"QSHIP_UNMASKED":
-				if not _qship_dict.is_empty():
+				var qid: String = str(raw_cue.get("target_id", "qship"))
+				_engine_focus_unit_id = qid
+				if _combat_engine != null and _engine_unit_nodes.has(qid):
+					ShipMeshBuilder.set_qship_containers_open(_engine_unit_nodes[qid]["raw_dict"], true)
+				elif not _qship_dict.is_empty():
 					ShipMeshBuilder.set_qship_containers_open(_qship_dict, true)
 				_trigger_director_scene(DirectorScene.CRUISER_LAUNCH, 4.2, 9)
+				handled += 1
+			"TASK_FORCE_CRUISE":
+				_engine_focus_unit_id = ""
+				_scene_priority = 0
+				_scene_hold_timer = 0.0
+				_current_scene = DirectorScene.TASK_FORCE_CRUISE
+				_pick_next_shot_variant(true)
+				handled += 1
+			"ORBITAL_APPROACH":
+				_engine_focus_unit_id = ""
+				_trigger_director_scene(DirectorScene.ORBITAL_APPROACH, 999.0, 12)
 				handled += 1
 	return handled
 
@@ -2171,25 +2448,38 @@ func _update_pd_railguns(delta: float) -> void:
 			)
 			_fire_turret_burst(_friendly_pd_turrets, aim_pt, Color(0.76, 0.98, 1.0), 0.55)
 		if enemy_firing:
-			var enemy_turrets: Array[Node3D] = (
-				_enemy_cl_pd_turrets if _strike_target_is_cruisers else _enemy_dd_pd_turrets
-			)
-			var origin_center: Vector3 = (
-				_enemy_cruiser_group.position if _strike_target_is_cruisers else _enemy_destroyer_group.position
-			)
-			var live_inbound: Vector3 = _find_nearest_active_missile_to(origin_center, origin_center - Vector3(22.0, 0.8, 0.0))
+			var enemy_turrets: Array[Node3D] = []
+			var origin_center: Vector3 = Vector3.ZERO
+			if _combat_engine != null and _engine_unit_nodes.has(_engine_focus_unit_id):
+				var f_rec: Dictionary = _engine_unit_nodes[_engine_focus_unit_id]
+				var f_root: Node3D = f_rec.get("root", null) as Node3D
+				if f_root != null and is_instance_valid(f_root):
+					origin_center = f_root.global_position
+				for pt in f_rec.get("pd_turrets", []):
+					if pt is Node3D and is_instance_valid(pt):
+						enemy_turrets.append(pt)
+			else:
+				enemy_turrets = _enemy_cl_pd_turrets if _strike_target_is_cruisers else _enemy_dd_pd_turrets
+				origin_center = _enemy_cruiser_group.position if _strike_target_is_cruisers else _enemy_destroyer_group.position
+			var live_inbound: Vector3 = _find_nearest_active_missile_to(origin_center, origin_center + Vector3(-28.0, 2.0, 3.0))
 			_fire_turret_burst(enemy_turrets, live_inbound, Color(1.0, 0.62, 0.34), 1.4)
 	elif not friendly_firing:
 		for t in _friendly_pd_turrets:
+			if not is_instance_valid(t):
+				continue
 			var f: Node = t.find_child("MuzzleFlash", true, false)
 			if f != null:
 				f.visible = false
 	if not enemy_firing:
 		for t in _enemy_dd_pd_turrets:
+			if not is_instance_valid(t):
+				continue
 			var f: Node = t.find_child("MuzzleFlash", true, false)
 			if f != null:
 				f.visible = false
 		for t in _enemy_cl_pd_turrets:
+			if not is_instance_valid(t):
+				continue
 			var f: Node = t.find_child("MuzzleFlash", true, false)
 			if f != null:
 				f.visible = false
@@ -3226,6 +3516,10 @@ func _update_camera(delta: float) -> void:
 					desired_fov = 50.0
 		DirectorScene.STRIKE_IMPACT:
 			var tgt_center: Vector3 = _enemy_cruiser_group.position if _strike_target_is_cruisers else _enemy_destroyer_group.position
+			if _combat_engine != null and _engine_unit_nodes.has(_engine_focus_unit_id):
+				var fn: Node3D = _engine_unit_nodes[_engine_focus_unit_id]["root"]
+				if is_instance_valid(fn):
+					tgt_center = fn.global_position
 			var dist_scale: float = 1.0 if _strike_target_is_cruisers else 0.72
 			match v:
 				0:
@@ -3257,6 +3551,10 @@ func _update_camera(delta: float) -> void:
 					desired_roll = 0.11
 		DirectorScene.CRUISER_LAUNCH:
 			var cl_pos: Vector3 = _enemy_cruiser_group.position
+			if _combat_engine != null and _engine_unit_nodes.has(_engine_focus_unit_id):
+				var cln: Node3D = _engine_unit_nodes[_engine_focus_unit_id]["root"]
+				if is_instance_valid(cln):
+					cl_pos = cln.global_position
 			match v:
 				0:
 					_shot_label = "RAIDER PROW LOW"

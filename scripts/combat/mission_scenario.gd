@@ -95,53 +95,95 @@ static func create_mission_01():
 		{
 			"unit_id": "raider_dd_1",
 			"ship_key": "vhn_raider_dd",
-			"pos_lm": Vector2(3.6, 0.9),
-			"vel_c": Vector2(-0.003, -0.001),
+			"pos_lm": Vector2(4.45, 0.8),
+			"vel_c": Vector2(-0.005, -0.001),
 			"config": {
 				"display_name": "Unflagged Raider DD-1",
+				"faction_id": "UNKNOWN",
+				"true_display_name": "VHN Jackal-1 (DD)",
+				"true_faction_id": "VHN",
 				"iff": CombatUnitRef.IFF.HOSTILE,
-				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER
+				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"wedge_spinup_seconds": 35.0,
+				"ai_wake_range_lm": 4.45
 			}
 		},
 		{
 			"unit_id": "raider_dd_2",
 			"ship_key": "vhn_raider_dd",
-			"pos_lm": Vector2(3.8, -0.8),
-			"vel_c": Vector2(-0.003, 0.001),
+			"pos_lm": Vector2(4.65, -0.75),
+			"vel_c": Vector2(-0.005, 0.001),
 			"config": {
 				"display_name": "Unflagged Raider DD-2",
+				"faction_id": "UNKNOWN",
+				"true_display_name": "VHN Jackal-2 (DD)",
+				"true_faction_id": "VHN",
 				"iff": CombatUnitRef.IFF.HOSTILE,
-				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER
+				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"wedge_spinup_seconds": 35.0,
+				"ai_wake_range_lm": 4.45
 			}
 		},
 		{
 			"unit_id": "iron_talon",
 			"ship_key": "vhn_raider_bc",
-			"pos_lm": Vector2(5.6, 0.45),
+			"pos_lm": Vector2(6.4, 0.45),
 			"vel_c": Vector2(-0.002, 0.0),
 			"config": {
-				"display_name": "VHN Iron Talon (BC)",
+				"display_name": "Unflagged Raider BC-1",
+				"faction_id": "UNKNOWN",
+				"true_display_name": "VHN Iron Talon (BC)",
+				"true_faction_id": "VHN",
 				"iff": CombatUnitRef.IFF.HOSTILE,
 				"ai_behavior": CombatUnitRef.AIBehavior.RAIDER_CRUISER,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"wedge_spinup_seconds": 65.0,
+				"ai_wake_range_lm": 5.5,
 				"surrender_hull_ratio": 0.28
 			}
 		},
 		{
 			"unit_id": "black_spire",
 			"ship_key": "vhn_raider_bc",
-			"pos_lm": Vector2(5.9, -0.55),
+			"pos_lm": Vector2(6.7, -0.55),
 			"vel_c": Vector2(-0.002, 0.0),
 			"config": {
-				"display_name": "VHN Black Spire (BC)",
+				"display_name": "Unflagged Raider BC-2",
+				"faction_id": "UNKNOWN",
+				"true_display_name": "VHN Black Spire (BC)",
+				"true_faction_id": "VHN",
 				"iff": CombatUnitRef.IFF.HOSTILE,
 				"ai_behavior": CombatUnitRef.AIBehavior.RAIDER_CRUISER,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"wedge_spinup_seconds": 65.0,
+				"ai_wake_range_lm": 5.5,
 				"surrender_hull_ratio": 0.25
 			}
 		}
 	]
-	s.triggers = []
+	s.triggers = [
+		{
+			"id": "m01_squadron_ambush_on_wedge",
+			"on_event": "WEDGE_SPINUP_BEGIN",
+			"action": "ALERT_FACTION",
+			"faction_id": "UNKNOWN",
+			"reason": "Unflagged raider squadron bringing all grav-drives online simultaneously!"
+		},
+		{
+			"id": "m01_squadron_ambush_on_active_radar",
+			"on_event": "ACTIVE_SENSORS_ON",
+			"action": "ALERT_FACTION",
+			"faction_id": "UNKNOWN",
+			"reason": "Active radar emission detected — unflagged raider squadron lighting drives!"
+		}
+	]
 	s.victory_rules = {
 		"type": "NEUTRALIZE_ALL_HOSTILES",
+		"require_orbit": true,
+		"orbit_body_id": "caledon_prime",
+		"orbit_body_name": "Caledon Prime",
 		"orbit_target_lm": Vector2(10.0, 0.0),
 		"orbit_radius_lm": 1.2
 	}

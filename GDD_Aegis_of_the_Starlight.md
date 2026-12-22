@@ -37,12 +37,17 @@
 * **Gravity Wedge, Sidewalls & Ship Roll:**
   * Top and bottom dorsal/ventral arcs are protected by an impenetrable *Gravity Wedge*.
   * Port and starboard **Broadsides** house primary offensive weapons and are protected by directional *Sidewalls* (invisible in vacuum until shimmering on impact). Players can order a **`180°` Ship Roll** (`30s`) to present their undamaged opposite sidewall.
+  * **Sidewall Stress vs. Generator Collapse (`CombatEngine` Rule):** An intact but stressed sidewall (`> 0 HP`) slowly bleeds thermal load and recharges capacitors passively (`~0.03–0.07 HP/s`, taking ~25–35 minutes of sim time to recover). Once a sidewall **collapses to `0 HP`**, its emitter nodes are blown and it **does not passively regenerate** — the ship must roll `180°` to its intact opposite sidewall and use **Engineering → Damage Control** (repairs collapsed emitters up to `50%`) or **Sidewall Capacitor Boost** to bring it back online.
   * Fore and aft **Throats** are unshielded weak points.
 
-### 3.2 Light-Speed Sensor Delay ("Ghost" Mechanics)
-* **Information Age:** Sensor data travels at the speed of light. Enemy contacts light-minutes away are rendered on the Holotank as translucent "Ghost" tracks showing their historical position, strictly preventing spoilers before delayed emissions arrive.
+### 3.2 Light-Speed Sensor Delay, Grav-Drive Stealth & Wedge Spin-Up
+* **Information Age ("Ghost" Mechanics):** Sensor data travels at the speed of light. Enemy contacts light-minutes away are rendered on the Holotank as translucent "Ghost" tracks showing their historical position, strictly preventing spoilers before delayed emissions arrive.
 * **Predictive Cones & Probable Courses:** The tactical computer projects probability envelopes and light-delayed probable enemy trajectories inside the 2.8× Zoom Inset.
-* **Sensor Modes:** Ships run **Passive Sensors** (stealthy, relies on enemy drive flares) or **Active Radar** (boosts track quality, improves friendly CM/broadside accuracy, and degrades hostile counter-missile intercept rates, at the cost of exposing task group emissions to enemy counter-EW after light delay).
+* **Sensor Modes:** Ships run **Passive Sensors** (stealthy, relies on enemy gravitic wedge flares) or **Active Radar** (boosts track quality, improves friendly CM/broadside accuracy, extends passive detection ranges, and degrades hostile counter-missile intercept rates, at the cost of broadcasting emissions across the system and alerting dark contacts).
+* **Grav-Drive Stealth & Wedge Spin-Up (`CombatEngine` Universal Rule):** Visibility is governed automatically by each hull's `DriveState` and `SensorMode` rather than per-mission reveal scripts:
+  * **`OFFLINE` (Running Dark / Ballistic Drift):** A ship with its Gravity Wedge down and sensors on `PASSIVE` drifts silently on existing inertia with **zero acceleration** and **sidewalls offline**. It is **invisible on passive gravitic sensors** outside close thermal/optical range (`0.45 lm` passive, or `~1.12 lm` if probed by an opposing ship's Active Sensors), unless it activates Active Radar or fires weapons.
+  * **`SPINNING_UP` (Wedge Spin-Up Window):** Bringing a Gravity Wedge online takes realistic warm-up time scaled by hull mass (`35 s` FF/CT/DD, `65 s` CL/CA, `90 s` BC/DN, `360 s` cold-docked capital ships). The moment spin-up begins, the gravitic spike **immediately lights up on sensors** (`WEDGE_DETECTED`), but acceleration, sidewalls, and offensive fire remain offline until spin-up completes—creating a decisive tactical window for ambushers or opportunistic first strikes.
+  * **`ONLINE`:** Full thrust, sidewalls active and regenerating, and passively detectable across the tactical envelope (`12.0 lm`, `×1.35` on Active Sensors). Mission scripts only define when an AI triggers its drive or active probing; `CombatEngine` handles all detection, spin-up timing, and Holotank visibility automatically.
 
 ### 3.3 The Missile Storm, Rule-Based Fire Control & Layered Defense
 Combat unfolds across two distinct range bands:
@@ -52,7 +57,7 @@ Combat unfolds across two distinct range bands:
    * Enemy anti-ship missiles use proportional-navigation guidance with finite drive fuel (allowing evasive maneuvers to bleed fuel endurance).
    * **Friendly Layered Defense ("Aegis" System):**
      * **Electronic Warfare (EW):** Jamming and decoy mitigation.
-     * **Counter-Missiles (*RANS Spitfire*):** High-G proportional-navigation interceptors launched to shred inbound waves mid-space.
+     * **Counter-Missiles (*RANS Spitfire*):** High-G proportional-navigation interceptors launched to shred inbound waves mid-space (`0.45 – 3.2 lm` envelope). Once an inbound salvo closes inside **`0.45 lm`** (minimum CM arming & PN lock threshold), counter-missiles can no longer be launched against it and defense falls back to terminal Point Defense and Sidewalls.
      * **Point Defense (PD) Railguns:** Articulated twin-barrel railgun turrets firing hypervelocity micro-filament tracer storms that shatter surviving missiles into tumbling casing fragments.
      * **Sidewall Shields:** Absorb residual warhead impacts before hull armor takes damage.
    * **Hostile Layered Defense (Vaelor Hegemony):** Enemy battlecruisers carry **2 counter-missile salvos** (*Talon Cluster* interceptors) that actively launch to intercept incoming Republic broadsides mid-space (`52%` base intercept chance, reduced to `38%` under Republic Active Sensors), backed by their own slewing PD railgun turrets.

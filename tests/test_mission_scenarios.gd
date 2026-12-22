@@ -34,6 +34,19 @@ func _test_mission_01() -> void:
 	_check(ctrl.engine.units.size() == 7, "M01 spawned all 7 ships declaratively (3 RANS + 4 VHN)")
 	_check(pic["star_system"]["system_name"] == "Caledon", "M01 loaded Caledon astronomical atlas")
 
+	var dd1 = ctrl.engine.get_unit("raider_dd_1")
+	var bc1 = ctrl.engine.get_unit("iron_talon")
+	_check(not dd1.visible_on_sensors and dd1.drive_state == CombatUnitRef.DriveState.OFFLINE, "M01 raiders start dark (grav-drive OFFLINE, invisible on sensors)")
+	_check(bc1.display_name == "Unflagged Raider BC-1", "M01 cruisers hide VHN identity before boarding")
+
+	# Advance while closing toward Caledon Prime: forward destroyer wakes up -> ALL 4 raiders light drives together!
+	ctrl.issue_orbit_body("caledon_prime")
+	ctrl.step(500.0, 1.0)
+	ctrl.step(2.0, 1.0)
+	var dd2 = ctrl.engine.get_unit("raider_dd_2")
+	var bc2 = ctrl.engine.get_unit("black_spire")
+	_check(dd1.visible_on_sensors and dd2.visible_on_sensors and bc1.visible_on_sensors and bc2.visible_on_sensors, "All 4 M01 raiders powered up grav-drives together as one ambush squadron")
+
 	ctrl.issue_aspect(CombatUnitRef.Aspect.PORT)
 	var s_res: Dictionary = ctrl.issue_strike("raider_dd_1")
 	var e_res: Dictionary = ctrl.issue_strike("raider_dd_2", "escort")
@@ -41,6 +54,14 @@ func _test_mission_01() -> void:
 
 	ctrl.step(120.0, 1.0)
 	_check(ctrl.outcome == "IN_PROGRESS", "M01 stays in progress during opening exchange")
+
+	# Verify clickable planet target & require_orbit rule (destroying all raiders does NOT end M01 until orbit!)
+	var body_info: Dictionary = ctrl.select_contact("body:caledon_prime")
+	_check(body_info.get("valid", false) and body_info.get("kind", "") == "BODY", "Caledon Prime is a clickable planetary target (body:caledon_prime)")
+	for rid in ["raider_dd_1", "raider_dd_2", "iron_talon", "black_spire"]:
+		ctrl.engine.get_unit(rid).status = CombatUnitRef.Status.DESTROYED
+	ctrl.step(2.0, 1.0)
+	_check(ctrl.outcome == "IN_PROGRESS", "M01 does NOT end on last raider kill — requires reaching Caledon Prime orbit")
 
 
 func _test_mission_02a() -> void:

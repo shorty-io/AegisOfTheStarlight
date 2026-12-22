@@ -35,6 +35,12 @@ enum SensorMode {
 	ACTIVE
 }
 
+enum DriveState {
+	OFFLINE,
+	SPINNING_UP,
+	ONLINE
+}
+
 enum AIBehavior {
 	PLAYER_CONTROLLED,
 	FORMATION_ESCORT,
@@ -59,6 +65,14 @@ var ai_behavior: int = AIBehavior.PLAYER_CONTROLLED
 var is_flagship: bool = false
 var can_hyper: bool = true
 var visible_on_sensors: bool = true
+var drive_state: int = DriveState.ONLINE
+var wedge_spinup_seconds: float = 45.0
+var wedge_ready_time: float = -1.0
+var wedge_detection_range_lm: float = 12.0
+var cold_detection_range_lm: float = 0.45
+var ai_wake_range_lm: float = 0.0
+var detection_range_lm: float = 0.0
+var has_transponder_scanner: bool = false
 
 # ShipData & weapon templates
 var ship_data: Resource = null
@@ -126,6 +140,7 @@ var transponder_spoofed: bool = false
 var true_display_name: String = ""
 var true_faction_id: String = ""
 var unmasked: bool = false
+var boarded: bool = false
 
 # Morale & AI timers
 var disengage_hull_ratio: float = 0.40
@@ -190,14 +205,43 @@ static func from_ship_data(
 	u.strike_salvos_remaining = int(config.get("strike_salvos_remaining", u.strike_salvos_max))
 	u.cm_salvos_remaining = int(config.get("cm_salvos_remaining", u.cm_salvos_max))
 	u.strike_range_lm = float(config.get("strike_range_lm", 7.5))
-	u.cm_reload_seconds = float(config.get("cm_reload_seconds", 20.0 if int(config.get("iff", IFF.FRIENDLY)) == IFF.FRIENDLY else 45.0))
+	u.cm_reload_seconds = float(config.get("cm_reload_seconds", 55.0 if int(config.get("iff", IFF.FRIENDLY)) == IFF.FRIENDLY else 45.0))
 	u.ai_auto_cm = bool(config.get("ai_auto_cm", false))
 	u.iff = int(config.get("iff", IFF.FRIENDLY))
 	u.ai_behavior = int(config.get("ai_behavior", AIBehavior.PLAYER_CONTROLLED))
 	u.model_id = str(config.get("model_id", ""))
 	u.is_flagship = bool(config.get("is_flagship", false))
 	u.can_hyper = bool(config.get("can_hyper", u.hull_class != "STATION"))
-	u.visible_on_sensors = bool(config.get("visible_on_sensors", true))
+	var default_drive: int = DriveState.ONLINE
+	if u.ai_behavior == AIBehavior.COLD_DOCKED or u.ai_behavior == AIBehavior.AMBUSH_LURK:
+		default_drive = DriveState.OFFLINE
+	u.drive_state = int(config.get("drive_state", default_drive))
+	var default_spinup: float = 45.0
+	if u.hull_class == "STATION":
+		default_spinup = 0.0
+	elif u.ai_behavior == AIBehavior.COLD_DOCKED:
+		default_spinup = 360.0
+	elif u.hull_class in ["FF", "CT", "DD"]:
+		default_spinup = 35.0
+	elif u.hull_class in ["CL", "CA"]:
+		default_spinup = 65.0
+	elif u.hull_class in ["BC", "DN"]:
+		default_spinup = 90.0
+	u.wedge_spinup_seconds = float(config.get("wedge_spinup_seconds", default_spinup))
+	u.wedge_detection_range_lm = float(config.get("wedge_detection_range_lm", 12.0))
+	u.cold_detection_range_lm = float(config.get("cold_detection_range_lm", 0.45))
+	u.ai_wake_range_lm = float(config.get("ai_wake_range_lm", 0.0))
+	var default_vis: bool = (
+		u.iff == IFF.FRIENDLY
+		or u.hull_class == "STATION"
+		or u.drive_state != DriveState.OFFLINE
+	)
+	u.visible_on_sensors = bool(config.get("visible_on_sensors", default_vis))
+	if u.drive_state == DriveState.OFFLINE:
+		u.port_sidewall_hp = 0.0
+		u.starboard_sidewall_hp = 0.0
+	u.detection_range_lm = float(config.get("detection_range_lm", 0.0))
+	u.has_transponder_scanner = bool(config.get("has_transponder_scanner", u.hull_class == "FF"))
 	u.follow_leader_id = str(config.get("follow_leader_id", ""))
 	if config.has("formation_offset_lm"):
 		var off: Vector2 = config["formation_offset_lm"]
@@ -226,6 +270,22 @@ func is_alive() -> bool:
 
 func is_neutralized() -> bool:
 	return status == Status.DESTROYED or status == Status.SURRENDERED or status == Status.HYPERED_OUT
+
+
+func is_drive_online() -> bool:
+	return drive_state == DriveState.ONLINE
+
+
+func is_drive_emitting() -> bool:
+	return drive_state != DriveState.OFFLINE
+
+
+func get_drive_state_name() -> String:
+	match drive_state:
+		DriveState.OFFLINE: return "OFFLINE"
+		DriveState.SPINNING_UP: return "SPINNING_UP"
+		DriveState.ONLINE: return "ONLINE"
+	return "UNKNOWN"
 
 
 func get_effective_sensor_strength() -> float:

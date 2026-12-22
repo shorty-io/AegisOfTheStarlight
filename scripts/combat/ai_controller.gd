@@ -85,20 +85,15 @@ func _update_stationary_defense(engine, unit) -> void:
 func _update_cold_docked(engine, unit) -> void:
 	engine.set_unit_acceleration(unit.unit_id, PackedFloat64Array([0.0, 0.0]))
 	if not unit.ai_alerted:
-		unit.port_sidewall_hp = 0.0
-		unit.starboard_sidewall_hp = 0.0
 		return
 
-	if unit.cold_start_ready_time < 0.0:
-		unit.cold_start_ready_time = engine.sim_time + 360.0
+	if unit.drive_state == CombatUnitRef.DriveState.OFFLINE:
+		engine.power_up_drive(unit.unit_id)
 		engine.log_event("COLD_START_BEGIN", {
 			"unit_id": unit.unit_id,
-			"ready_time": unit.cold_start_ready_time
+			"ready_time": unit.wedge_ready_time
 		})
-
-	if engine.sim_time >= unit.cold_start_ready_time:
-		unit.port_sidewall_hp = unit.max_sidewall_hp
-		unit.starboard_sidewall_hp = unit.max_sidewall_hp
+	elif unit.is_drive_online():
 		unit.ai_behavior = CombatUnitRef.AIBehavior.RAIDER_CRUISER
 		engine.log_event("COLD_START_COMPLETE", {"unit_id": unit.unit_id})
 
@@ -106,15 +101,16 @@ func _update_cold_docked(engine, unit) -> void:
 func _update_ambush_lurk(engine, unit) -> void:
 	engine.set_unit_acceleration(unit.unit_id, PackedFloat64Array([0.0, 0.0]))
 	if not unit.ai_alerted:
-		unit.visible_on_sensors = false
 		return
 
-	unit.visible_on_sensors = true
+	# Power up gravity wedge — CombatEngine automatically reveals the wedge spike on sensors!
+	if unit.drive_state == CombatUnitRef.DriveState.OFFLINE:
+		engine.power_up_drive(unit.unit_id)
+		engine.log_event("AMBUSH_REVEALED", {"unit_id": unit.unit_id})
 	if unit.hull_class in ["BC", "CA", "CL", "DN"]:
 		unit.ai_behavior = CombatUnitRef.AIBehavior.RAIDER_CRUISER
 	else:
 		unit.ai_behavior = CombatUnitRef.AIBehavior.PICKET_DESTROYER
-	engine.log_event("AMBUSH_REVEALED", {"unit_id": unit.unit_id})
 
 
 func _update_convoy_transit(engine, unit) -> void:
@@ -131,9 +127,7 @@ func _update_blockade_runner(engine, unit) -> void:
 	unit.iff = CombatUnitRef.IFF.HOSTILE
 	var hull_ratio: float = unit.hull_hp / maxf(1.0, unit.max_hull_hp)
 	if hull_ratio <= unit.surrender_hull_ratio:
-		unit.status = CombatUnitRef.Status.SURRENDERED
-		engine.set_unit_acceleration(unit.unit_id, PackedFloat64Array([0.0, 0.0]))
-		engine.log_event("UNIT_SURRENDERED", {"unit_id": unit.unit_id})
+		engine.surrender_unit(unit.unit_id)
 		return
 
 	# Escape burn along configured vector (or away from nearest hostile)
@@ -157,14 +151,34 @@ func _update_blockade_runner(engine, unit) -> void:
 
 
 func _update_combatant(engine, unit, preferred_range_lm: float) -> void:
+	# Running dark (gravity wedge OFFLINE): drift silently on inertia until alerted or target enters wake range
+	if unit.drive_state == CombatUnitRef.DriveState.OFFLINE:
+		engine.set_unit_acceleration(unit.unit_id, PackedFloat64Array([0.0, 0.0]))
+		var should_wake: bool = unit.ai_alerted
+		if not should_wake and unit.ai_wake_range_lm > 0.0:
+			var t_dark = _find_nearest_hostile(engine, unit)
+			if t_dark != null:
+				var d_dark: float = engine.distance_lm(unit.unit_id, t_dark.unit_id)
+				var eff_wake: float = unit.ai_wake_range_lm * (1.35 if t_dark.sensor_mode == CombatUnitRef.SensorMode.ACTIVE else 1.0)
+				if d_dark <= eff_wake:
+					should_wake = true
+		if should_wake:
+			engine.power_up_drive(unit.unit_id)
+			unit.sensor_mode = CombatUnitRef.SensorMode.ACTIVE
+		return
+
+	# Gravity wedge SPINNING_UP: emitting on sensors, but cannot accelerate, raise sidewalls, or open fire until online
+	if unit.drive_state == CombatUnitRef.DriveState.SPINNING_UP:
+		engine.set_unit_acceleration(unit.unit_id, PackedFloat64Array([0.0, 0.0]))
+		_try_defensive_cm(engine, unit, 0.6)
+		return
+
 	var hull_ratio: float = unit.hull_hp / maxf(1.0, unit.max_hull_hp)
 
 	# Morale evaluation (surrender / disengage)
 	if unit.status == CombatUnitRef.Status.ACTIVE:
 		if hull_ratio <= unit.surrender_hull_ratio:
-			unit.status = CombatUnitRef.Status.SURRENDERED
-			engine.set_unit_acceleration(unit.unit_id, PackedFloat64Array([0.0, 0.0]))
-			engine.log_event("UNIT_SURRENDERED", {"unit_id": unit.unit_id})
+			engine.surrender_unit(unit.unit_id)
 			return
 		elif unit.can_hyper and hull_ratio <= unit.disengage_hull_ratio:
 			unit.status = CombatUnitRef.Status.DISENGAGING
@@ -208,8 +222,8 @@ func _update_combatant(engine, unit, preferred_range_lm: float) -> void:
 		var ay_b: float = -mv[1] * 0.02
 		engine.set_unit_acceleration(unit.unit_id, _clamp_accel(ax_b, ay_b, unit.max_acceleration_mps2 * 0.5))
 
-	# Fire strike salvo when ready and within weapon envelope
-	if unit.can_fire_strike(engine.sim_time) and dist_lm <= unit.strike_range_lm:
+	# Fire strike salvo when ready, detected on sensors, and within weapon envelope
+	if unit.visible_on_sensors and unit.can_fire_strike(engine.sim_time) and dist_lm <= unit.strike_range_lm:
 		if unit.ai_next_fire_time < 0.0 or engine.sim_time >= unit.ai_next_fire_time:
 			var res: Dictionary = engine.order_strike(unit.unit_id, target.unit_id)
 			if res.get("ok", false):
@@ -241,7 +255,7 @@ func _try_defensive_cm(engine, unit, screen_radius_lm: float) -> void:
 		var cm_max_range: float = 3.2
 		if unit.cm_missile_data != null and unit.cm_missile_data.get("max_range_lm") != null:
 			cm_max_range = float(unit.cm_missile_data.max_range_lm)
-		if centroid_dist <= cm_max_range and centroid_dist < best_dist:
+		if centroid_dist >= 0.45 and centroid_dist <= cm_max_range and centroid_dist < best_dist:
 			best_dist = centroid_dist
 			best_salvo = salvo
 

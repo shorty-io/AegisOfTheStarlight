@@ -222,14 +222,19 @@ class HolotankView extends Control:
 					draw_arc(b_screen, p_rad + 5.5, 0.0, TAU, 36, Color(p_col, 0.52), 1.3)
 					draw_circle(b_screen, p_rad, Color(p_col, 0.82))
 					draw_string(font, b_screen + Vector2(-46.0, -p_rad - 10.0), str(b.get("name", "")).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, Color(p_col, 0.92))
+					var b_cid: String = "body:" + str(b["id"])
+					if _selected_contact_id == b_cid:
+						_draw_target_lock_reticle(b_screen, p_rad + 10.0, Color(1.0, 0.88, 0.22), "ORBIT")
 					_hover_targets.append({
 						"position": b_screen,
-						"hit_radius": maxf(18.0, p_rad + 8.0),
+						"hit_radius": maxf(20.0, p_rad + 10.0),
+						"contact_id": b_cid,
 						"title": str(b.get("name", "")),
 						"accent": p_col,
 						"lines": [
 							"Orbit: %.2f AU (%.1f lm from %s)" % [float(b.get("orbit_au", 0.0)), float(b.get("orbit_lm", 0.0)), sys["star_name"]],
-							str(b.get("notes", ""))
+							str(b.get("notes", "")),
+							"Click to select & plot orbital route in Astrogator."
 						]
 					})
 				# Draw orbital stations evenly spaced outside the planet halo with outward-facing labels
@@ -259,14 +264,19 @@ class HolotankView extends Control:
 				var rad: float = float(b["radius_px"])
 				draw_circle(b_screen, rad, Color(b["color"], 0.85))
 				draw_string(font, b_screen + Vector2(rad + 4.0, 3.0), b["short_name"], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, Color(b["color"], 0.80))
+				var ob_cid: String = "body:" + str(b["id"])
+				if _selected_contact_id == ob_cid:
+					_draw_target_lock_reticle(b_screen, rad + 9.0, Color(1.0, 0.88, 0.22), "ORBIT")
 				_hover_targets.append({
 					"position": b_screen,
-					"hit_radius": maxf(12.0, rad + 6.0),
+					"hit_radius": maxf(14.0, rad + 8.0),
+					"contact_id": ob_cid,
 					"title": b["name"],
 					"accent": b["color"],
 					"lines": [
 						"Orbit: %.2f AU (%.1f lm from %s)" % [float(b["orbit_au"]), float(b["orbit_lm"]), sys["star_name"]],
-						b["notes"]
+						b["notes"],
+						"Click to select & plot orbital route in Astrogator."
 					]
 				})
 
@@ -1308,6 +1318,8 @@ class HolotankView extends Control:
 			_show_intercept_preview
 			or hovered_contact == "cruisers"
 			or hovered_contact == "destroyers"
+			or _selected_contact_id.begins_with("body:")
+			or hovered_contact.begins_with("body:")
 		)
 
 		# Draw probable enemy courses (accounting for light-speed signal lag!) when hovering an enemy or in ASTROGATOR
@@ -1358,7 +1370,7 @@ class HolotankView extends Control:
 				base_color = COLOR_ALERT
 			elif opt_id == "BROADSIDE_CLOSURE":
 				base_color = COLOR_GHOST
-			elif opt_id == "HOLD_COURSE":
+			elif opt_id == "HOLD_COURSE" or opt_id == "ORBIT_CALEDON":
 				base_color = COLOR_FRIENDLY
 
 			var alpha: float = 0.92 if (is_selected or is_highlighted) else 0.48
@@ -2402,6 +2414,8 @@ func attach_combat_controller(controller) -> void:
 	_engine_cic_seen = 0
 	if _combat_controller == null:
 		return
+	if _action_window != null and _action_window.has_method("bind_combat_engine"):
+		_action_window.bind_combat_engine(_combat_controller.engine)
 	var pic: Dictionary = _combat_controller.get_bridge_tactical_picture()
 	if _holotank != null:
 		_holotank.set_tactical_picture(pic)
@@ -2415,7 +2429,10 @@ func attach_combat_controller(controller) -> void:
 	if _holotank_heading_label != null:
 		var sys_name: String = str(pic.get("star_system", {}).get("system_name", _combat_controller.mission_title)).to_upper()
 		_holotank_heading_label.text = "HOLOTANK  /  %s SYSTEM" % sys_name
-	# Auto-select first non-friendly contact so the inspector is populated immediately
+	# Auto-select first visible non-friendly contact (or clear stale selection if all enemies are dark)
+	_selected_contact = ""
+	if _holotank != null:
+		_holotank.set_selected_contact("")
 	for u in pic.get("units", []):
 		if str(u.get("iff_name", "")) != "FRIENDLY":
 			_select_contact(str(u.get("unit_id", "")))
@@ -2611,15 +2628,43 @@ func _refresh_combat_engine_ui() -> void:
 		else:
 			_counter_magazine_label.text = "CM TUBES: READY · TASK GROUP MAG: %d/%d SALVOS" % [cm_rem_total, cm_max_total]
 			_counter_magazine_label.add_theme_color_override("font_color", COLOR_FRIENDLY)
+	# Check if the selected inbound salvo (or all inbound salvos) are inside the 0.45 lm CM minimum arming range
+	var cm_too_close: bool = false
+	var cm_min_dist: float = INF
+	var selected_salvo_checked: bool = false
+	if _selected_contact.begins_with("salvo:"):
+		var sel_s = _combat_controller.engine.get_salvo(_selected_contact.substr(6))
+		if sel_s != null and sel_s.is_active() and not sel_s.is_friendly:
+			selected_salvo_checked = true
+			cm_min_dist = _combat_controller.engine.salvo_distance_to_unit_lm(sel_s, _combat_controller.flagship_id)
+			cm_too_close = (cm_min_dist < 0.45)
+	if not selected_salvo_checked and inbound_count > 0:
+		var any_in_envelope: bool = false
+		for s_chk in pic.get("salvos", []):
+			if not bool(s_chk.get("is_friendly", false)) and str(s_chk.get("kind_name", "")) == "STRIKE":
+				var d_s: float = Vector2(s_chk.get("position_lm", Vector2.ZERO)).length()
+				cm_min_dist = minf(cm_min_dist, d_s)
+				if d_s >= 0.45:
+					any_in_envelope = true
+		cm_too_close = not any_in_envelope
+
 	if _counter_missile_button != null:
-		_counter_missile_button.disabled = (inbound_count <= 0 or cm_rem_total <= 0 or (cm_min_cd < INF and cm_min_cd > 0.5))
-	if _counter_missile_status != null:
-		_counter_missile_status.text = (
-			"%d INBOUND WARHEADS TRACKED — CM INTERCEPT READY" % inbound_count
-			if inbound_count > 0
-			else "NO INBOUND HOSTILE SALVOS TRACKED"
+		_counter_missile_button.disabled = (inbound_count <= 0 or cm_too_close or cm_rem_total <= 0 or (cm_min_cd < INF and cm_min_cd > 0.5))
+		_counter_missile_button.text = (
+			"TOO CLOSE FOR CM (< 0.45 lm)"
+			if (inbound_count > 0 and cm_too_close)
+			else "FIRE COUNTER-MISSILE"
 		)
-		_counter_missile_status.add_theme_color_override("font_color", COLOR_ALERT if inbound_count > 0 else COLOR_MUTED)
+	if _counter_missile_status != null:
+		if inbound_count > 0 and cm_too_close:
+			_counter_missile_status.text = "TOO CLOSE FOR CM (%.2f lm < 0.45 lm) — TERMINAL PD ONLY!" % cm_min_dist
+			_counter_missile_status.add_theme_color_override("font_color", COLOR_ALERT)
+		elif inbound_count > 0:
+			_counter_missile_status.text = "%d INBOUND WARHEADS TRACKED — CM INTERCEPT READY" % inbound_count
+			_counter_missile_status.add_theme_color_override("font_color", COLOR_ALERT)
+		else:
+			_counter_missile_status.text = "NO INBOUND HOSTILE SALVOS TRACKED"
+			_counter_missile_status.add_theme_color_override("font_color", COLOR_MUTED)
 
 	# 4. Sidewall Aspect Buttons, Astrogator Intercept Buttons & EW Controls
 	var flag = _combat_controller.engine.get_unit(_combat_controller.flagship_id)
@@ -2709,16 +2754,54 @@ func _refresh_combat_engine_ui() -> void:
 		if _eng_sw_boost_status != null:
 			_eng_sw_boost_status.text = "Ready to surge +38 HP into presented sidewall." if sw_cd <= 0.5 else "Capacitor banks cycling."
 		if _eng_dc_btn != null:
-			var need_dc: bool = (flag.hull_hp < flag.max_hull_hp * 0.90) or (flag.subsys_reactor_hp < 99.0) or (flag.subsys_fire_control_hp < 99.0)
+			var sw_blown: bool = (flag.port_sidewall_hp <= 0.0) or (flag.starboard_sidewall_hp <= 0.0)
+			var need_dc: bool = (flag.hull_hp < flag.max_hull_hp * 0.90) or sw_blown or (flag.subsys_reactor_hp < 99.0) or (flag.subsys_fire_control_hp < 99.0)
 			_eng_dc_btn.disabled = (not need_dc and not _combat_controller.eng_dc_active)
 			_eng_dc_btn.text = "DAMAGE CONTROL: ACTIVE (PATCHING)" if _combat_controller.eng_dc_active else "DISPATCH DAMAGE CONTROL"
 		if _eng_dc_status != null:
-			_eng_dc_status.text = "Patching hull & subsystems (+0.55 HP/s)." if _combat_controller.eng_dc_active else ("Hull damaged — ready to dispatch." if flag.hull_hp < flag.max_hull_hp * 0.90 else "Available when hull drops below 90%.")
+			_eng_dc_status.text = "Patching hull & blown sidewall emitters." if _combat_controller.eng_dc_active else ("Sidewall collapsed or hull damaged — ready to dispatch." if (flag.hull_hp < flag.max_hull_hp * 0.90 or flag.port_sidewall_hp <= 0.0 or flag.starboard_sidewall_hp <= 0.0) else "Available on hull damage or sidewall collapse.")
 		if _eng_overdrive_btn != null:
 			_eng_overdrive_btn.disabled = false
 			_eng_overdrive_btn.text = "REACTOR OVERDRIVE: ON" if _combat_controller.eng_overdrive_active else "REACTOR OVERDRIVE: OFF"
 		if _eng_overdrive_status != null:
 			_eng_overdrive_status.text = "Overdrive active — monitor reactor heat." if _combat_controller.eng_overdrive_active else "Ready for emergency thrust boost."
+
+	# 5a. Update Astrogator Plot Orbit button for clickable planets / mission orbit target
+	if _caledon_orbit_button != null:
+		var orb_bid: String = ""
+		var orb_name: String = ""
+		if _selected_contact.begins_with("body:"):
+			orb_bid = _selected_contact.substr(5)
+			var bi: Dictionary = _combat_controller.get_body_world_pos_lm(orb_bid)
+			if bi.get("found", false):
+				orb_name = str(bi["name"])
+		elif _combat_controller.scenario != null and _combat_controller.scenario.victory_rules.has("orbit_body_id"):
+			orb_bid = str(_combat_controller.scenario.victory_rules.get("orbit_body_id", ""))
+			orb_name = str(_combat_controller.scenario.victory_rules.get("orbit_body_name", "CALEDON PRIME"))
+		_caledon_orbit_button.disabled = orb_bid.is_empty()
+		var short_orb: String = orb_name.split("(")[0].strip_edges().to_upper()
+		_caledon_orbit_button.clip_text = true
+		_caledon_orbit_button.text = ("PLOT ORBIT: %s" % short_orb) if not short_orb.is_empty() else "PLOT ORBIT (SELECT PLANET)"
+
+	# 5b. Live FLAG COMMS Marine Boarding button & status
+	if _marine_boarding_button != null:
+		var bs: Dictionary = _combat_controller.get_boarding_status()
+		var b_st: String = str(bs.get("state", "UNAVAILABLE"))
+		_marine_boarding_button.disabled = not _combat_controller.can_dispatch_marines()
+		if b_st == "COMPLETED":
+			_marine_boarding_button.text = "INTEL CAPTURED  ·  THE VAELOR HEGEMONY"
+			if _marine_boarding_label != null:
+				_marine_boarding_label.add_theme_color_override("font_color", COLOR_FRIENDLY)
+		elif b_st == "IN_PROGRESS":
+			_marine_boarding_button.text = "BOARDING IN PROGRESS  (%.0f%%)" % (float(bs.get("progress", 0.0)) * 100.0)
+			if _marine_boarding_label != null:
+				_marine_boarding_label.add_theme_color_override("font_color", COLOR_PREDICTION)
+		else:
+			_marine_boarding_button.text = "DISPATCH MARINE BOARDING SHUTTLE"
+			if _marine_boarding_label != null:
+				_marine_boarding_label.add_theme_color_override("font_color", COLOR_PREDICTION if _combat_controller.can_dispatch_marines() else COLOR_MUTED)
+		if _marine_boarding_label != null:
+			_marine_boarding_label.text = str(bs.get("text", ""))
 
 	# 6. Live CIC Log Callouts
 	var cic: Array[Dictionary] = _combat_controller.get_cic_log()
@@ -2732,17 +2815,153 @@ func _handle_combat_engine_alerts(fresh_events: Array[Dictionary]) -> void:
 	if _combat_controller == null:
 		return
 
-	# 1. Immediate alerts for newly revealed ambushers (no auto-pause)
+	# 1. Immediate alerts for newly revealed ambushers or newly detected gravitic wedges (no auto-pause)
 	var ambush_revealed: bool = false
+	var wedge_names: Array[String] = []
+	var detected_names: Array[String] = []
 	for ev in fresh_events:
-		if str(ev.get("type", "")) == "AMBUSH_REVEALED":
+		var et: String = str(ev.get("type", ""))
+		if et == "AMBUSH_REVEALED":
 			ambush_revealed = true
-			break
+		elif et == "WEDGE_DETECTED":
+			wedge_names.append(str(ev.get("data", {}).get("display_name", "UNKNOWN CONTACT")))
+		elif et == "CONTACT_DETECTED":
+			detected_names.append(str(ev.get("data", {}).get("display_name", "UNKNOWN CONTACT")))
 	if ambush_revealed:
 		if _audio != null:
 			_audio.play_klaxon()
-		_show_officer_callout("SENSORS", "NEW HOSTILE CONTACTS DETECTED — VHN AMBUSH WING IGNITING DRIVES!", COLOR_ALERT)
-		_set_status("ALERT · NEW HOSTILE AMBUSH CONTACTS DETECTED!", COLOR_ALERT)
+			_audio.play_voice("sensors_new_contact", true)
+		_show_officer_callout("SENSORS", "GRAVITIC WEDGE SPIKE — VHN AMBUSH WING BRINGING DRIVES ONLINE!", COLOR_ALERT)
+		_set_status("ALERT · AMBUSH WING BRINGING GRAV-DRIVES ONLINE!", COLOR_ALERT)
+	elif not wedge_names.is_empty():
+		if _audio != null:
+			_audio.play_klaxon()
+			_audio.play_voice("sensors_new_contact", true)
+		_show_officer_callout("SENSORS", "GRAVITIC WEDGE DETECTED — %s SPINNING UP DRIVE!" % ", ".join(wedge_names).to_upper(), COLOR_ALERT)
+		_set_status("GRAVITIC WEDGE DETECTED · %s" % ", ".join(wedge_names), COLOR_ALERT)
+	elif not detected_names.is_empty():
+		if _audio != null:
+			_audio.play_klaxon()
+			_audio.play_voice("sensors_new_contact", true)
+		_show_officer_callout("SENSORS", "NEW HOSTILE CONTACT DETECTED — %s!" % ", ".join(detected_names).to_upper(), COLOR_ALERT)
+		_set_status("NEW CONTACT DETECTED · %s" % ", ".join(detected_names), COLOR_ALERT)
+
+	# 1b. Counter-missile intercept reports, surrenders, and Marine boarding alerts (with bridge voice!)
+	for ev in fresh_events:
+		var et2: String = str(ev.get("type", ""))
+		var d2: Dictionary = ev.get("data", {})
+		if et2 == "CM_SALVO_RESOLVED":
+			var n_int: int = int(d2.get("intercepted", 0))
+			var n_tot: int = maxi(1, int(d2.get("total_targets", n_int)))
+			var n_surv: int = int(d2.get("surviving_targets", 0))
+			if bool(d2.get("is_friendly", false)):
+				if _audio != null:
+					var v_id: String = "tac_int_partial_gen"
+					if n_surv <= 0 and n_int > 0:
+						v_id = "tac_int_all"
+					elif n_int <= 0:
+						v_id = "tac_int_none"
+					elif n_tot == 2 and n_int == 1:
+						v_id = "tac_int_1_2"
+					elif n_tot == 4 and n_int == 1:
+						v_id = "tac_int_1_4"
+					elif n_tot == 4 and n_int == 2:
+						v_id = "tac_int_2_4"
+					elif n_tot == 4 and n_int == 3:
+						v_id = "tac_int_3_4"
+					_audio.play_voice(v_id, true)
+				var cm_msg: String = (
+					"COUNTER-MISSILE INTERCEPT COMPLETE — ALL %d WARHEADS DESTROYED!" % n_int
+					if n_surv <= 0
+					else "COUNTER-MISSILE INTERCEPT: %d DOWNED — %d LEAKERS INBOUND TO PD!" % [n_int, n_surv]
+				)
+				_show_officer_callout("TACTICAL", cm_msg, COLOR_FRIENDLY if n_surv <= 0 else COLOR_PREDICTION)
+				_set_status(cm_msg, COLOR_FRIENDLY if n_surv <= 0 else COLOR_PREDICTION)
+			else:
+				if _audio != null:
+					var ev_id: String = "tac_ecm_partial"
+					if n_surv <= 0 and n_int > 0:
+						ev_id = "tac_ecm_all"
+					elif n_int <= 0:
+						ev_id = "tac_ecm_none"
+					elif n_int == 1:
+						ev_id = "tac_ecm_lost_1"
+					elif n_int == 2:
+						ev_id = "tac_ecm_lost_2"
+					elif n_int == 3:
+						ev_id = "tac_ecm_lost_3"
+					_audio.play_voice(ev_id, false)
+				var ecm_msg: String = "ENEMY COUNTER-FIRE DOWNED %d — %d WARHEADS STILL TRACKING!" % [n_int, n_surv]
+				_show_officer_callout("TACTICAL", ecm_msg, COLOR_PREDICTION)
+				_set_status(ecm_msg, COLOR_PREDICTION)
+		elif et2 == "UNIT_SURRENDERED":
+			if _audio != null:
+				_audio.play_voice("comms_boarding_ready", true)
+			var s_name: String = str(d2.get("display_name", d2.get("unit_id", "HOSTILE")))
+			_show_officer_callout("FLAG COMMS", "%s HAS STRUCK COLORS — READY FOR MARINE BOARDING IN FLAG COMMS!" % s_name.to_upper(), COLOR_PREDICTION)
+			_set_status("VESSEL SURRENDERED · Open FLAG COMMS to dispatch Marine Boarding Shuttle!", COLOR_PREDICTION)
+		elif et2 == "BOARDING_COMPLETE":
+			var t_name: String = str(d2.get("true_name", "HOSTILE"))
+			var f_id: String = str(d2.get("faction_id", "VHN"))
+			_show_officer_callout("FLAG COMMS", "INTEL CAPTURED — %s UNMASKED AS %s!" % [t_name.to_upper(), f_id], COLOR_FRIENDLY)
+			_set_status("NAV-CORES CAPTURED · %s identified (%s)!" % [t_name, f_id], COLOR_FRIENDLY)
+		elif et2 == "ORBIT_OBJECTIVE_READY":
+			if _audio != null:
+				_audio.play_voice("astro_orbit_ready", true)
+			var ob_n: String = str(d2.get("body_name", "CALEDON PRIME")).to_upper()
+			var b_hint: String = " (or board surrendered vessel in FLAG COMMS first!)" if bool(d2.get("has_surrendered", false)) else ""
+			_show_officer_callout("ASTROGATOR", "SPACE CLEAR — CLICK %s ON HOLOTANK OR PLOT ORBIT TO COMPLETE MISSION!%s" % [ob_n, b_hint.to_upper()], COLOR_FRIENDLY)
+			_set_status("SPACE CLEAR · Click %s or Plot Orbit in Astrogator%s" % [ob_n, b_hint], COLOR_FRIENDLY)
+		elif et2 == "STRIKE_SALVO_RESOLVED":
+			var imp_c: int = int(d2.get("impacted", 0))
+			var pd_c: int = int(d2.get("pd_killed", 0))
+			var sw_d: float = float(d2.get("total_sw_dmg", 0.0))
+			var hull_d: float = float(d2.get("total_hull_dmg", 0.0))
+			var tgt_nm: String = str(d2.get("target_name", d2.get("target_id", "TARGET"))).to_upper()
+			var tgt_hc: String = str(d2.get("target_hull_class", "")).to_upper()
+			var tgt_dead: bool = bool(d2.get("target_destroyed", false))
+			var sw_down: bool = bool(d2.get("target_sw_collapsed", false))
+			if bool(d2.get("is_friendly", false)):
+				if _audio != null:
+					if tgt_dead:
+						_audio.play_voice("tac_bda_dd_killed" if tgt_hc in ["DD", "FF", "CT"] else "tac_bda_cl_killed", true)
+					elif imp_c > 0:
+						_audio.play_voice("tac_bda_cl_hit", false)
+					else:
+						_audio.play_voice("tac_bda_missed", false)
+				var bda_msg: String = (
+					"TARGET DESTROYED — %s BREAKING UP (%d HIT%s)!" % [tgt_nm, imp_c, "S" if imp_c != 1 else ""]
+					if tgt_dead
+					else (
+						"BDA: %d HIT%s ON %s (SW -%.0f, HULL -%.0f)!" % [imp_c, "S" if imp_c != 1 else "", tgt_nm, sw_d, hull_d]
+						if imp_c > 0
+						else "BDA: SALVO ON %s NEGATED (%d PD KILLS) — NO DAMAGE!" % [tgt_nm, pd_c]
+					)
+				)
+				_show_officer_callout("TACTICAL", bda_msg, COLOR_FRIENDLY if imp_c > 0 else COLOR_MUTED)
+				_set_status(bda_msg, COLOR_FRIENDLY if imp_c > 0 else COLOR_MUTED)
+			else:
+				if imp_c > 0:
+					if _audio != null:
+						if hull_d > 0.0:
+							_audio.play_voice("eng_hit_hull", true)
+						elif sw_down:
+							_audio.play_voice("eng_hit_sidewall_down", true)
+						else:
+							_audio.play_voice("eng_hit_sidewall_ok", false)
+					var dmg_msg: String = (
+						"%s IMPACT: %d HIT%s — HULL BREACH (-%.0f HULL, -%.0f SW)!" % [tgt_nm, imp_c, "S" if imp_c != 1 else "", hull_d, sw_d]
+						if hull_d > 0.0
+						else "%s IMPACT: %d HIT%s ABSORBED BY SIDEWALL (-%.0f SW)!" % [tgt_nm, imp_c, "S" if imp_c != 1 else "", sw_d]
+					)
+					_show_officer_callout("ENGINEERING", dmg_msg, COLOR_ALERT if hull_d > 0.0 else COLOR_PREDICTION)
+					_set_status(dmg_msg, COLOR_ALERT if hull_d > 0.0 else COLOR_PREDICTION)
+				elif pd_c > 0:
+					if _audio != null:
+						_audio.play_voice("tac_pd_clear", false)
+					var pd_msg: String = "POINT DEFENSE CLEARED ALL %d INBOUND LEAKERS ON %s!" % [pd_c, tgt_nm]
+					_show_officer_callout("TACTICAL", pd_msg, COLOR_FRIENDLY)
+					_set_status(pd_msg, COLOR_FRIENDLY)
 
 	# 2. Light-delayed alerts & synced 3D launch cues when hostile strike salvos appear on sensors
 	var pic: Dictionary = _combat_controller.get_bridge_tactical_picture()
@@ -2776,20 +2995,27 @@ func _process(delta: float) -> void:
 				_action_window.consume_combat_cues(immediate_cues)
 		if not _paused:
 			var eff_mul: float = _time_multiplier
-			var flagship_in_energy_duel: bool = false
-			for bm_chk in _combat_controller.engine.active_energy_beams:
-				if str(bm_chk.get("from_id", "")) == _combat_controller.flagship_id or str(bm_chk.get("to_id", "")) == _combat_controller.flagship_id:
-					flagship_in_energy_duel = true
+			var any_energy_battle: bool = not _combat_controller.engine.active_energy_beams.is_empty()
+			var imminent_impact: bool = false
+			for s_imp in _combat_controller.engine.salvos:
+				if s_imp.kind == 0 and s_imp.is_active(): # STRIKE salvo
+					for m_imp in s_imp.missiles:
+						if int(m_imp["status"]) == 0: # IN_FLIGHT
+							if float(m_imp["eta_time"]) - _combat_controller.engine.sim_time <= 8.0:
+								imminent_impact = true
+								break
+				if imminent_impact:
 					break
-			var in_3d_seq: bool = _action_window != null and _action_window.visible and _action_window.is_in_battle_sequence() and eff_mul <= 50.0
-			if (flagship_in_energy_duel or in_3d_seq) and eff_mul > 1.0:
+			var in_3d_seq: bool = _action_window != null and _action_window.visible and _action_window.is_in_battle_sequence()
+			if (any_energy_battle or imminent_impact or in_3d_seq) and eff_mul > 1.0:
 				eff_mul = 1.0
 				if not _battle_slowdown_active:
 					_battle_slowdown_active = true
 					_set_status(
-						"CLOSE-RANGE ENERGY DUEL · AUTO 1x (RESUMES %s)" % _selected_speed if flagship_in_energy_duel
-						else "3D BATTLE SEQUENCE · AUTO 1x (RESUMES %s)" % _selected_speed,
-						COLOR_ALERT if flagship_in_energy_duel else COLOR_PREDICTION
+						"CLOSE-RANGE ENERGY DUEL · AUTO 1x (RESUMES %s)" % _selected_speed if any_energy_battle
+						else ("MISSILE IMPACT IMMINENT · AUTO 1x (RESUMES %s)" % _selected_speed if imminent_impact
+						else "3D BATTLE SEQUENCE · AUTO 1x (RESUMES %s)" % _selected_speed),
+						COLOR_ALERT if any_energy_battle else COLOR_PREDICTION
 					)
 			elif _battle_slowdown_active:
 				_battle_slowdown_active = false
@@ -3445,12 +3671,6 @@ func _build_header(parent: VBoxContainer) -> void:
 	_pause_button.pressed.connect(_toggle_pause)
 	row.add_child(_pause_button)
 
-	_auto_pause_button = _make_button("AUTO-PAUSE: ON", COLOR_PREDICTION)
-	_auto_pause_button.custom_minimum_size = Vector2(118.0, 34.0)
-	_auto_pause_button.tooltip_text = "Automatically pause when critical incoming threats are detected."
-	_auto_pause_button.pressed.connect(_toggle_auto_pause)
-	row.add_child(_auto_pause_button)
-
 	_action_cam_button = _make_button("3D CAM: ON", COLOR_GHOST)
 	_action_cam_button.custom_minimum_size = Vector2(96.0, 34.0)
 	_action_cam_button.tooltip_text = "Open or close the separate 3D Optical / Drone Action Window (draggable to a second monitor)."
@@ -3471,9 +3691,9 @@ func _build_header(parent: VBoxContainer) -> void:
 
 	var time_controls: HBoxContainer = HBoxContainer.new()
 	time_controls.add_theme_constant_override("separation", 4)
-	for speed in ["1x", "4x", "10x", "20x", "50x"]:
+	for speed in ["1x", "4x", "10x", "20x", "50x", "100x"]:
 		var speed_button: Button = _make_button(speed, COLOR_FRIENDLY)
-		speed_button.custom_minimum_size = Vector2(44.0, 34.0)
+		speed_button.custom_minimum_size = Vector2(46.0, 34.0) if speed == "100x" else Vector2(42.0, 34.0)
 		speed_button.pressed.connect(_set_speed.bind(speed))
 		time_controls.add_child(speed_button)
 		_speed_buttons[speed] = speed_button
@@ -3535,12 +3755,16 @@ func _build_contact_panel(parent: HBoxContainer) -> void:
 	column.add_child(detail_divider)
 	column.add_child(_make_label("CONTACT INSPECTOR", 11, COLOR_TEXT))
 	_detail_title = _make_label("", 13, COLOR_GHOST)
+	_detail_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(_detail_title)
 	_detail_range = _make_label("", 10, COLOR_TEXT)
+	_detail_range.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(_detail_range)
 	_detail_age = _make_label("", 10, COLOR_MUTED)
+	_detail_age.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(_detail_age)
 	_detail_quality = _make_label("", 10, COLOR_PREDICTION)
+	_detail_quality.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(_detail_quality)
 	_detail_note = _make_label("", 10, COLOR_MUTED)
 	_detail_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -4195,7 +4419,7 @@ func _show_debriefing() -> void:
 				var qs = _combat_controller.engine.get_unit("qship")
 				camp_c.record_mission_02b_result(rec_out, qs != null and qs.get_status_name() == "SURRENDERED", _combat_controller.engine.neutral_roe_violations > 0, float(sim_s))
 			else:
-				camp_c.record_mission_01_result(rec_out, out_str == "VICTORY", float(sim_s))
+				camp_c.record_mission_01_result(rec_out, _combat_controller.engine.intel_captured, float(sim_s))
 
 		if out_str == "VICTORY":
 			_debrief_title_label.text = "%s — DECISIVE VICTORY" % _combat_controller.mission_title
@@ -4230,7 +4454,9 @@ func _show_debriefing() -> void:
 				_victory_comm_overlay.start_starfall_debrief_call(out_str == "VICTORY", summary_txt, is_muted)
 				return
 			elif _combat_controller.mission_id == "M01" and _victory_comm_overlay.has_method("start_victory_call"):
-				_victory_comm_overlay.start_victory_call(out_str == "VICTORY", summary_txt, is_muted)
+				if _action_window != null and _action_window.has_method("consume_combat_cues"):
+					_action_window.consume_combat_cues([{"cue": "ORBITAL_APPROACH"}])
+				_victory_comm_overlay.start_victory_call(_combat_controller.engine.intel_captured, summary_txt, is_muted)
 				return
 		_debriefing_overlay.visible = true
 		return
@@ -4603,11 +4829,22 @@ func _select_contact(contact_id: String) -> void:
 		if _holotank != null:
 			_holotank.set_selected_contact(contact_id)
 		if info.get("valid", false) and _detail_title != null:
-			if info.get("kind", "") == "SALVO":
+			if info.get("kind", "") == "BODY":
+				_detail_title.text = "%s (PLANETARY BODY)" % str(info["display_name"]).to_upper()
+				_detail_title.add_theme_color_override("font_color", COLOR_FRIENDLY)
+				_detail_range.text = "Range: %.1f lm · Orbital Destination" % float(info["distance_lm"])
+				_detail_age.text = str(info.get("notes", "Planetary orbit"))
+				_detail_quality.text = "Astrogator ready to plot orbital approach."
+				_detail_note.text = "Open ASTROGATOR and click PLOT ORBIT (or Direct Intercept) to fly to this planet."
+			elif info.get("kind", "") == "SALVO":
 				_detail_title.text = "%s SALVO [%s] (×%d)" % [str(info["salvo_kind"]), str(info["salvo_id"]), int(info["active_count"])]
 				_detail_title.add_theme_color_override("font_color", COLOR_FRIENDLY if bool(info["is_friendly"]) else COLOR_ALERT)
-				_detail_range.text = "Target: %s · %.1f lm" % [str(info["target_unit_id"]), float(info["distance_lm"])]
-				_detail_age.text = "CM Intercept Ready" if bool(info["can_cm"]) else "Tracking Active Salvo"
+				_detail_range.text = "Target: %s · %.2f lm" % [str(info["target_unit_id"]), float(info["distance_lm"])]
+				_detail_age.text = (
+					"TOO CLOSE FOR CM (< 0.45 lm) — TERMINAL PD ONLY"
+					if bool(info.get("too_close_for_cm", false))
+					else ("CM Intercept Ready" if bool(info["can_cm"]) else "Tracking Active Salvo")
+				)
 				_detail_quality.text = "Launcher: %s" % str(info["launcher_id"])
 				_detail_note.text = "Issue Counter-Missile order to intercept this salvo independently."
 			else:
@@ -4615,7 +4852,14 @@ func _select_contact(contact_id: String) -> void:
 				_detail_title.add_theme_color_override("font_color", COLOR_ALERT if str(info["iff_name"]) == "HOSTILE" else COLOR_FRIENDLY)
 				_detail_range.text = "Range: %.1f lm · IFF: %s" % [float(info["distance_lm"]), str(info["iff_name"])]
 				_detail_age.text = "Status: %s · Hull %.0f%%" % [str(info["status_name"]), float(info["hull_pct"])]
-				_detail_quality.text = "Sidewalls: Port %.0f%% / Stbd %.0f%%" % [float(info["port_sw_pct"]), float(info["stbd_sw_pct"])]
+				var d_state: String = str(info.get("drive_state", "ONLINE"))
+				if d_state == "SPINNING_UP":
+					var rem_s: float = float(info.get("wedge_spinup_remaining", 0.0))
+					_detail_quality.text = "WEDGE SPINNING UP (%s) · Sidewalls OFFLINE" % _format_duration(rem_s)
+				elif d_state == "OFFLINE":
+					_detail_quality.text = "GRAV-DRIVE OFFLINE · Sidewalls OFFLINE"
+				else:
+					_detail_quality.text = "Sidewalls: Port %.0f%% / Stbd %.0f%%" % [float(info["port_sw_pct"]), float(info["stbd_sw_pct"])]
 				_detail_note.text = "ROE Protected — scan transponder before engaging." if bool(info["roe_protected"]) else "Weapons free within missile envelope."
 		_refresh_combat_engine_ui()
 		return
@@ -4735,6 +4979,8 @@ func _set_speed(speed: String) -> void:
 			_time_multiplier = 20.0
 		"50x":
 			_time_multiplier = 50.0
+		"100x":
+			_time_multiplier = 100.0
 	_refresh_speed_buttons()
 	_set_status("TIME COMPRESSION  ·  %s" % speed, COLOR_MUTED)
 
@@ -4915,6 +5161,8 @@ func _toggle_auto_pause() -> void:
 
 
 func _refresh_auto_pause_button() -> void:
+	if _auto_pause_button == null:
+		return
 	var enabled: bool = _mission_state.auto_pause_on_salvo_warning
 	_auto_pause_button.text = "AUTO-PAUSE: ON" if enabled else "AUTO-PAUSE: OFF"
 	var accent: Color = COLOR_PREDICTION if enabled else COLOR_PANEL_EDGE
@@ -5229,14 +5477,37 @@ func _order_intercept_course(target_course: int) -> void:
 		var flag_pos: Vector2 = _combat_controller.engine.get_unit_position_lm(flag_id)
 		var tgt_pos: Vector2 = flag_pos + Vector2(3.0, 0.0)
 		var tgt_name: String = "COURSE"
-		if not _selected_contact.is_empty() and not _selected_contact.begins_with("salvo:") and _combat_controller.engine.units.has(_selected_contact):
+		var is_body_tgt: bool = false
+		if target_course == Mission01BridgeState.InterceptCourse.ORBIT_CALEDON:
+			var bid_o: String = _selected_contact.substr(5) if _selected_contact.begins_with("body:") else ""
+			var o_res: Dictionary = _combat_controller.issue_orbit_body(bid_o)
+			if o_res.get("ok", false):
+				var b_nm: String = str(o_res.get("body_name", "ORBIT"))
+				_engine_active_course_label = "ORBITAL APPROACH -> %s" % b_nm
+				if _audio != null:
+					_audio.play_click()
+				_show_officer_callout("HELM", "ORBITAL APPROACH PLOTTED -> %s!" % b_nm.to_upper(), COLOR_FRIENDLY)
+				_set_status("ASTROGATOR PLOTTED ORBITAL APPROACH -> %s" % b_nm, COLOR_FRIENDLY)
+				if _action_window != null and _action_window.has_method("consume_combat_cues"):
+					_action_window.consume_combat_cues([{"cue": "TASK_FORCE_CRUISE"}])
+				_refresh_combat_engine_ui()
+			else:
+				_set_status(str(o_res.get("reason", "SELECT A PLANET TO PLOT ORBIT")), COLOR_MUTED)
+			return
+		if _selected_contact.begins_with("body:"):
+			var bi_sel: Dictionary = _combat_controller.get_body_world_pos_lm(_selected_contact.substr(5))
+			if bi_sel.get("found", false):
+				tgt_pos = bi_sel["world_lm"]
+				tgt_name = str(bi_sel["name"])
+				is_body_tgt = true
+		elif not _selected_contact.is_empty() and not _selected_contact.begins_with("salvo:") and _combat_controller.engine.units.has(_selected_contact):
 			tgt_pos = _combat_controller.engine.get_unit_position_lm(_selected_contact)
 			tgt_name = _combat_controller.engine.get_unit(_selected_contact).display_name
 		var rel: Vector2 = tgt_pos - flag_pos
 		var dir_v: Vector2 = rel.normalized() if rel.length() > 0.05 else Vector2.RIGHT
 		var perp_v: Vector2 = Vector2(-dir_v.y, dir_v.x)
 
-		var has_tgt: bool = not _selected_contact.is_empty() and not _selected_contact.begins_with("salvo:") and _combat_controller.engine.units.has(_selected_contact)
+		var has_tgt: bool = (not is_body_tgt) and not _selected_contact.is_empty() and not _selected_contact.begins_with("salvo:") and _combat_controller.engine.units.has(_selected_contact)
 		var label_txt: String = "DIRECT INTERCEPT"
 		match target_course:
 			Mission01BridgeState.InterceptCourse.BROADSIDE_CLOSURE:
@@ -5396,21 +5667,36 @@ func _refresh_order_status() -> void:
 			_hail_response_label.text = ""
 
 	if _marine_boarding_button != null:
-		var b_state: String = _mission_state.get_boarding_status_name()
-		_marine_boarding_button.disabled = not _mission_state.can_dispatch_marines()
-		if b_state == "COMPLETED":
-			_marine_boarding_button.text = "INTEL CAPTURED  ·  THE VAELOR HEGEMONY"
-			_marine_boarding_label.add_theme_color_override("font_color", COLOR_FRIENDLY)
-		elif b_state in ["SHUTTLE_LAUNCHED", "DOCKING", "SECURING_SHIP"]:
-			_marine_boarding_button.text = "BOARDING IN PROGRESS  (%.0f%%)" % (_mission_state.get_boarding_progress() * 100.0)
-			_marine_boarding_label.add_theme_color_override("font_color", COLOR_PREDICTION)
+		if _combat_controller != null:
+			var bs: Dictionary = _combat_controller.get_boarding_status()
+			var b_st: String = str(bs.get("state", "UNAVAILABLE"))
+			_marine_boarding_button.disabled = not _combat_controller.can_dispatch_marines()
+			if b_st == "COMPLETED":
+				_marine_boarding_button.text = "INTEL CAPTURED  ·  THE VAELOR HEGEMONY"
+				_marine_boarding_label.add_theme_color_override("font_color", COLOR_FRIENDLY)
+			elif b_st == "IN_PROGRESS":
+				_marine_boarding_button.text = "BOARDING IN PROGRESS  (%.0f%%)" % (float(bs.get("progress", 0.0)) * 100.0)
+				_marine_boarding_label.add_theme_color_override("font_color", COLOR_PREDICTION)
+			else:
+				_marine_boarding_button.text = "DISPATCH MARINE BOARDING SHUTTLE"
+				_marine_boarding_label.add_theme_color_override("font_color", COLOR_PREDICTION if _combat_controller.can_dispatch_marines() else COLOR_MUTED)
+			_marine_boarding_label.text = str(bs.get("text", ""))
 		else:
-			_marine_boarding_button.text = "DISPATCH MARINE BOARDING SHUTTLE"
-			_marine_boarding_label.add_theme_color_override(
-				"font_color",
-				COLOR_PREDICTION if _mission_state.can_dispatch_marines() else COLOR_MUTED
-			)
-		_marine_boarding_label.text = _mission_state.get_boarding_status_text()
+			var b_state: String = _mission_state.get_boarding_status_name()
+			_marine_boarding_button.disabled = not _mission_state.can_dispatch_marines()
+			if b_state == "COMPLETED":
+				_marine_boarding_button.text = "INTEL CAPTURED  ·  THE VAELOR HEGEMONY"
+				_marine_boarding_label.add_theme_color_override("font_color", COLOR_FRIENDLY)
+			elif b_state in ["SHUTTLE_LAUNCHED", "DOCKING", "SECURING_SHIP"]:
+				_marine_boarding_button.text = "BOARDING IN PROGRESS  (%.0f%%)" % (_mission_state.get_boarding_progress() * 100.0)
+				_marine_boarding_label.add_theme_color_override("font_color", COLOR_PREDICTION)
+			else:
+				_marine_boarding_button.text = "DISPATCH MARINE BOARDING SHUTTLE"
+				_marine_boarding_label.add_theme_color_override(
+					"font_color",
+					COLOR_PREDICTION if _mission_state.can_dispatch_marines() else COLOR_MUTED
+				)
+			_marine_boarding_label.text = _mission_state.get_boarding_status_text()
 
 
 func _refresh_offensive_salvo_status() -> void:
@@ -5778,6 +6064,15 @@ func _issue_escort_screen_order() -> void:
 
 
 func _dispatch_marine_boarding() -> void:
+	if _combat_controller != null:
+		var res: Dictionary = _combat_controller.issue_marine_boarding()
+		if not res.get("ok", false):
+			_set_status(str(res.get("reason", "BOARDING UNAVAILABLE")), COLOR_MUTED)
+			return
+		_show_officer_callout("FLAG COMMS", "RANS TALON-1 LAUNCHED — BOARDING SURRENDERED VESSEL FOR INTEL!", COLOR_PREDICTION)
+		_set_status("RANS TALON-1 DISPATCHED — BOARDING SURRENDERED VESSEL FOR INTEL", COLOR_PREDICTION)
+		_refresh_combat_engine_ui()
+		return
 	if not _mission_state.dispatch_marine_boarding():
 		_set_status(_mission_state.get_boarding_status_text(), COLOR_MUTED)
 		return
@@ -5996,7 +6291,8 @@ func _refresh_station_buttons() -> void:
 				var screen_status: String = _mission_state.get_screen_order_status()
 				var hail_info: Dictionary = _mission_state.get_hail_summary()
 				var b_state: String = _mission_state.get_boarding_status_name()
-				if hail_info["unread"] or _mission_state.can_dispatch_marines():
+				var eng_can_board: bool = _combat_controller != null and _combat_controller.can_dispatch_marines()
+				if hail_info["unread"] or _mission_state.can_dispatch_marines() or eng_can_board:
 					badge = " !"
 					badge_color = COLOR_ALERT
 				elif (

@@ -54,6 +54,9 @@ func _run_all_tests() -> void:
 	print("--- 8. Automatic Escort Formation Keeping ---")
 	_test_escort_formation_keeping(ships)
 
+	print("--- 9. Grav-Drive Stealth & Wedge Spin-Up ---")
+	_test_grav_drive_stealth_and_spinup(ships)
+
 
 func _test_multi_unit_battle(ships: Dictionary) -> void:
 	var engine = CombatEngineScript.new(101)
@@ -318,3 +321,52 @@ func _test_escort_formation_keeping(ships: Dictionary) -> void:
 	var form_err: float = sp_pos.distance_to(expected_sp)
 	_check(wp_pos.length() > 0.12, "Flagship flew toward waypoint under realistic 430G thrust (moved %.2f lm)" % wp_pos.length())
 	_check(form_err < 0.05, "Escort automatically held formation with flagship (err %.4f lm)" % form_err)
+
+
+func _test_grav_drive_stealth_and_spinup(ships: Dictionary) -> void:
+	var engine = CombatEngineScript.new(909)
+	var warspite = CombatUnitScript.from_ship_data("warspite", ships["rans_warspite_cl"], {
+		"is_flagship": true, "iff": CombatUnitScript.IFF.FRIENDLY, "ai_behavior": CombatUnitScript.AIBehavior.PLAYER_CONTROLLED
+	})
+	var lurker = CombatUnitScript.from_ship_data("lurker", ships["vhn_raider_bc"], {
+		"display_name": "Unflagged Raider BC-1", "iff": CombatUnitScript.IFF.HOSTILE,
+		"ai_behavior": CombatUnitScript.AIBehavior.RAIDER_CRUISER,
+		"drive_state": CombatUnitScript.DriveState.OFFLINE,
+		"wedge_spinup_seconds": 60.0,
+		"ai_wake_range_lm": 0.0
+	})
+	engine.add_unit(warspite, Vector2(0.0, 0.0))
+	engine.add_unit(lurker, Vector2(4.0, 0.0))
+
+	# 1. With grav-drive OFFLINE and passive sensors, ship is invisible and sidewalls are down
+	engine.step(5.0, 1.0)
+	_check(not lurker.visible_on_sensors, "Dark ship (drive OFFLINE, passive sensors) stays invisible at 4.0 lm")
+	_check(is_equal_approx(lurker.port_sidewall_hp, 0.0) and is_equal_approx(lurker.starboard_sidewall_hp, 0.0), "Sidewalls remain offline while grav-drive is down")
+
+	# 2. Powering up drive immediately spikes on gravitic sensors, but takes wedge_spinup_seconds before thrust/sidewalls come online
+	engine.power_up_drive("lurker")
+	_check(lurker.drive_state == CombatUnitScript.DriveState.SPINNING_UP, "power_up_drive transitions unit to SPINNING_UP")
+	_check(lurker.visible_on_sensors, "Gravitic wedge spin-up immediately reveals ship on passive sensors")
+	engine.step(30.0, 1.0)
+	var st_mid: Dictionary = engine.get_unit_state("lurker")
+	var acc_mid: PackedFloat64Array = st_mid["acceleration"]
+	_check(lurker.drive_state == CombatUnitScript.DriveState.SPINNING_UP and is_equal_approx(lurker.port_sidewall_hp, 0.0), "Mid spin-up: sidewalls still offline during vulnerability window")
+	_check(is_equal_approx(acc_mid[0], 0.0) and is_equal_approx(acc_mid[1], 0.0), "Mid spin-up: ship cannot accelerate until wedge is online")
+
+	# 3. Once wedge_spinup_seconds elapses, drive & sidewalls come fully online
+	engine.step(35.0, 1.0)
+	_check(lurker.drive_state == CombatUnitScript.DriveState.ONLINE and lurker.port_sidewall_hp > 0.0, "After spin-up timer, grav-drive & sidewalls come ONLINE automatically")
+
+	# 4. Minimum CM intercept range (0.45 lm deadzone)
+	var eng_cm = CombatEngineScript.new(910)
+	var wp_cm = CombatUnitScript.from_ship_data("warspite", ships["rans_warspite_cl"], {
+		"is_flagship": true, "iff": CombatUnitScript.IFF.FRIENDLY, "cm_tubes": 4, "cm_salvos_max": 4
+	})
+	var close_raider = CombatUnitScript.from_ship_data("close_raider", ships["vhn_raider_dd"], {
+		"iff": CombatUnitScript.IFF.HOSTILE, "ai_behavior": CombatUnitScript.AIBehavior.CONVOY_TRANSIT
+	})
+	eng_cm.add_unit(wp_cm, Vector2(0.0, 0.0))
+	eng_cm.add_unit(close_raider, Vector2(0.30, 0.0))
+	var close_strike: Dictionary = eng_cm.order_strike("close_raider", "warspite")
+	var cm_blocked: Dictionary = eng_cm.order_counter_missile("warspite", close_strike["salvo"].salvo_id)
+	_check(not cm_blocked["ok"] and str(cm_blocked.get("reason", "")).contains("0.45"), "CM launch rejected inside 0.45 lm minimum arming/lock range")

@@ -13,7 +13,7 @@ extends Resource
 # Survivability (Sidewalls + Armor + Internal Structure)
 @export var max_hull_hp: float = 100.0
 @export var max_sidewall_hp: float = 100.0
-@export var sidewall_regen_per_s: float = 0.25
+@export var sidewall_regen_per_s: float = 0.05
 @export var armor_rating: float = 0.20
 
 # Propulsion & Newtonian Maneuverability
@@ -58,7 +58,7 @@ static func create(config: Dictionary) -> Resource:
 	data.transponder_status = config.get("transponder_status", "Verified")
 	data.max_hull_hp = config.get("max_hull_hp", 100.0)
 	data.max_sidewall_hp = config.get("max_sidewall_hp", 100.0)
-	data.sidewall_regen_per_s = config.get("sidewall_regen_per_s", 0.25)
+	data.sidewall_regen_per_s = config.get("sidewall_regen_per_s", 0.05)
 	data.armor_rating = config.get("armor_rating", 0.20)
 	data.max_acceleration_g = config.get("max_acceleration_g", 430.0)
 	data.max_acceleration_mps2 = config.get("max_acceleration_mps2", data.max_acceleration_g * 65.0)
@@ -93,7 +93,7 @@ static func create_catalog() -> Dictionary:
 			"role": "Recon, EW Jammer & Ghost-Decoy Picket",
 			"max_hull_hp": 60.0,
 			"max_sidewall_hp": 65.0,
-			"sidewall_regen_per_s": 0.32,
+			"sidewall_regen_per_s": 0.055,
 			"armor_rating": 0.15,
 			"max_acceleration_g": 560.0,
 			"max_acceleration_mps2": 34000.0,
@@ -120,7 +120,7 @@ static func create_catalog() -> Dictionary:
 			"role": "Counter-Missile Screen & Strike Escort",
 			"max_hull_hp": 80.0,
 			"max_sidewall_hp": 85.0,
-			"sidewall_regen_per_s": 0.30,
+			"sidewall_regen_per_s": 0.05,
 			"armor_rating": 0.20,
 			"max_acceleration_g": 490.0,
 			"max_acceleration_mps2": 30000.0,
@@ -130,7 +130,7 @@ static func create_catalog() -> Dictionary:
 			"missile_magazine_capacity": 16,
 			"tube_reload_seconds": 16.0,
 			"cm_tubes": 4,
-			"cm_magazine_capacity": 24,
+			"cm_magazine_capacity": 16,
 			"primary_missile_id": "rans_starlance",
 			"counter_missile_id": "rans_sparrow_cm",
 			"energy_weapon_dps": 2.0,
@@ -147,7 +147,7 @@ static func create_catalog() -> Dictionary:
 			"role": "Task Group Flagship & Standoff Striker",
 			"max_hull_hp": 100.0,
 			"max_sidewall_hp": 110.0,
-			"sidewall_regen_per_s": 0.35,
+			"sidewall_regen_per_s": 0.06,
 			"armor_rating": 0.25,
 			"max_acceleration_g": 430.0,
 			"max_acceleration_mps2": 28000.0,
@@ -158,7 +158,7 @@ static func create_catalog() -> Dictionary:
 			"external_pod_racks": 1,
 			"tube_reload_seconds": 18.0,
 			"cm_tubes": 4,
-			"cm_magazine_capacity": 20,
+			"cm_magazine_capacity": 12,
 			"primary_missile_id": "rans_starlance",
 			"counter_missile_id": "rans_sparrow_cm",
 			"energy_weapon_dps": 3.5,
@@ -177,7 +177,7 @@ static func create_catalog() -> Dictionary:
 			"transponder_status": "Dark / Unflagged",
 			"max_hull_hp": 70.0,
 			"max_sidewall_hp": 55.0,
-			"sidewall_regen_per_s": 0.10,
+			"sidewall_regen_per_s": 0.025,
 			"armor_rating": 0.24,
 			"max_acceleration_g": 440.0,
 			"max_acceleration_mps2": 27000.0,
@@ -206,7 +206,7 @@ static func create_catalog() -> Dictionary:
 			"transponder_status": "Dark / Unflagged",
 			"max_hull_hp": 140.0,
 			"max_sidewall_hp": 95.0,
-			"sidewall_regen_per_s": 0.18,
+			"sidewall_regen_per_s": 0.035,
 			"armor_rating": 0.45,
 			"max_acceleration_g": 340.0,
 			"max_acceleration_mps2": 21000.0,
@@ -235,7 +235,7 @@ static func create_catalog() -> Dictionary:
 			"transponder_status": "Military",
 			"max_hull_hp": 200.0,
 			"max_sidewall_hp": 130.0,
-			"sidewall_regen_per_s": 0.20,
+			"sidewall_regen_per_s": 0.04,
 			"armor_rating": 0.55,
 			"max_acceleration_g": 260.0,
 			"max_acceleration_mps2": 15000.0,
@@ -264,7 +264,7 @@ static func create_catalog() -> Dictionary:
 			"transponder_status": "Neutral Treaty Verified",
 			"max_hull_hp": 65.0,
 			"max_sidewall_hp": 90.0,
-			"sidewall_regen_per_s": 0.42,
+			"sidewall_regen_per_s": 0.07,
 			"armor_rating": 0.18,
 			"max_acceleration_g": 600.0,
 			"max_acceleration_mps2": 36000.0,
@@ -293,7 +293,7 @@ static func create_catalog() -> Dictionary:
 			"transponder_status": "Forged",
 			"max_hull_hp": 95.0,
 			"max_sidewall_hp": 65.0,
-			"sidewall_regen_per_s": 0.10,
+			"sidewall_regen_per_s": 0.025,
 			"armor_rating": 0.25,
 			"max_acceleration_g": 240.0,
 			"max_acceleration_mps2": 7500.0,

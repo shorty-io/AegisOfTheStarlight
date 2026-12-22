@@ -26,6 +26,7 @@ var eng_overdrive_active: bool = false
 
 var _consumed_event_idx: int = 0
 var _fired_trigger_ids: Dictionary = {}
+var _orbit_ready_announced: bool = false
 var _pending_cues: Array[Dictionary] = []
 var _cic_log: Array[Dictionary] = []
 
@@ -86,7 +87,20 @@ func _tick_engineering(sim_dt: float) -> void:
 			flag.hull_hp = minf(max_patch, flag.hull_hp + 0.55 * sim_dt)
 		flag.subsys_reactor_hp = minf(100.0, flag.subsys_reactor_hp + 0.5 * sim_dt)
 		flag.subsys_fire_control_hp = minf(100.0, flag.subsys_fire_control_hp + 0.5 * sim_dt)
-		if flag.hull_hp >= max_patch - 0.1 and flag.subsys_reactor_hp >= 99.5 and flag.subsys_fire_control_hp >= 99.5:
+		# Damage Control repairs blown sidewall emitter nodes up to 50% capacity (jump-starting collapsed 0 HP sidewalls)
+		var sw_repair_cap: float = flag.max_sidewall_hp * 0.50
+		if flag.is_drive_online():
+			if flag.port_sidewall_hp < sw_repair_cap:
+				flag.port_sidewall_hp = minf(sw_repair_cap, flag.port_sidewall_hp + 0.18 * sim_dt)
+			if flag.starboard_sidewall_hp < sw_repair_cap:
+				flag.starboard_sidewall_hp = minf(sw_repair_cap, flag.starboard_sidewall_hp + 0.18 * sim_dt)
+		if (
+			flag.hull_hp >= max_patch - 0.1
+			and flag.subsys_reactor_hp >= 99.5
+			and flag.subsys_fire_control_hp >= 99.5
+			and flag.port_sidewall_hp >= sw_repair_cap - 0.1
+			and flag.starboard_sidewall_hp >= sw_repair_cap - 0.1
+		):
 			eng_dc_active = false
 	if eng_overdrive_active:
 		heat_delta += 0.65 * sim_dt
@@ -206,14 +220,51 @@ func _evaluate_outcome() -> void:
 					outcome = "PARTIAL_VICTORY"
 					outcome_reason = "%s destroyed; partial wreckage intel recovered." % tgt_c.display_name
 		"NEUTRALIZE_ALL_HOSTILES":
-			if _all_hostiles_neutralized():
-				outcome = "VICTORY"
-				outcome_reason = "All hostile forces neutralized!"
-			elif rules.has("orbit_target_lm") and flagship != null:
-				var d_orb: float = engine.get_unit_position_lm(flagship_id).distance_to(rules["orbit_target_lm"])
-				if d_orb <= float(rules.get("orbit_radius_lm", 1.2)):
-					outcome = "VICTORY"
-					outcome_reason = "Flagship reached target orbital sanctuary!"
+			var require_orbit: bool = bool(rules.get("require_orbit", false))
+			var reached_orbit: bool = false
+			var orbit_pos: Vector2 = rules.get("orbit_target_lm", Vector2(10.0, 0.0))
+			var orbit_bid: String = str(rules.get("orbit_body_id", ""))
+			if not orbit_bid.is_empty():
+				var b_info: Dictionary = get_body_world_pos_lm(orbit_bid)
+				if b_info.get("found", false):
+					orbit_pos = b_info["world_lm"]
+			if flagship != null and (rules.has("orbit_target_lm") or not orbit_bid.is_empty()):
+				var d_orb: float = engine.get_unit_position_lm(flagship_id).distance_to(orbit_pos)
+				reached_orbit = (d_orb <= float(rules.get("orbit_radius_lm", 1.2)))
+			var hostiles_clear: bool = _all_hostiles_neutralized()
+			if require_orbit:
+				if hostiles_clear and not reached_orbit and not _orbit_ready_announced:
+					_orbit_ready_announced = true
+					var b_name: String = str(rules.get("orbit_body_name", "target planet"))
+					engine.log_event("ORBIT_OBJECTIVE_READY", {
+						"body_id": orbit_bid,
+						"body_name": b_name,
+						"has_surrendered": has_unboarded_surrendered_hostile()
+					})
+				if reached_orbit and (hostiles_clear or not bool(rules.get("require_clear_before_orbit", false))):
+					if engine.intel_captured:
+						outcome = "VICTORY"
+						outcome_reason = "Task Group reached %s orbit with captured Vaelor Hegemony nav-cores!" % str(rules.get("orbit_body_name", "target"))
+					else:
+						outcome = "PARTIAL_VICTORY"
+						outcome_reason = "Task Group reached %s orbit — raiders neutralized, attackers remain UNIDENTIFIED." % str(rules.get("orbit_body_name", "target"))
+			else:
+				if hostiles_clear:
+					if not engine.intel_captured and has_unboarded_surrendered_hostile() and not reached_orbit:
+						return
+					if engine.intel_captured:
+						outcome = "VICTORY"
+						outcome_reason = "Hostile raiders neutralized and Vaelor Hegemony nav-cores captured!"
+					else:
+						outcome = "PARTIAL_VICTORY"
+						outcome_reason = "All raiders neutralized — attackers remain UNIDENTIFIED (no vessel boarded)."
+				elif reached_orbit:
+					outcome = "VICTORY" if engine.intel_captured else "PARTIAL_VICTORY"
+					outcome_reason = (
+						"Task Group reached target orbit with captured nav-cores!"
+						if engine.intel_captured
+						else "Task Group reached target orbit — raiders remain unidentified."
+					)
 
 
 func _all_hostiles_neutralized() -> bool:
@@ -225,6 +276,75 @@ func _all_hostiles_neutralized() -> bool:
 			if u.is_alive():
 				return false
 	return saw_hostile
+
+
+func has_unboarded_surrendered_hostile() -> bool:
+	for uid in engine.units:
+		var u = engine.units[uid]
+		if u.iff == CombatUnitRef.IFF.HOSTILE and u.status == CombatUnitRef.Status.SURRENDERED and not u.boarded:
+			return true
+	return false
+
+
+func can_dispatch_marines() -> bool:
+	return engine.active_boarding_target_id.is_empty() and has_unboarded_surrendered_hostile()
+
+
+func get_boarding_status() -> Dictionary:
+	if engine.intel_captured:
+		return {"state": "COMPLETED", "progress": 1.0, "text": "Nav-cores captured — attackers unmasked as The Vaelor Hegemony."}
+	if not engine.active_boarding_target_id.is_empty():
+		var dur: float = maxf(1.0, engine.active_boarding_end_time - engine.active_boarding_start_time)
+		var prog: float = clampf((engine.sim_time - engine.active_boarding_start_time) / dur, 0.0, 1.0)
+		return {"state": "IN_PROGRESS", "progress": prog, "text": "RANS Talon-1 boarding %s (%.0f%%)..." % [engine.active_boarding_target_id, prog * 100.0]}
+	if has_unboarded_surrendered_hostile():
+		return {"state": "READY", "progress": 0.0, "text": "Surrendered raider holding station — ready for Marine boarding shuttle."}
+	return {"state": "UNAVAILABLE", "progress": 0.0, "text": "Requires a surrendered hostile vessel to dispatch Marine boarding shuttle."}
+
+
+func issue_marine_boarding(target_unit_id: String = "") -> Dictionary:
+	return engine.order_marine_boarding(target_unit_id)
+
+
+func get_body_world_pos_lm(body_id: String) -> Dictionary:
+	if star_system_data == null or body_id.is_empty():
+		return {"found": false}
+	var bodies_prop = star_system_data.get("bodies")
+	if bodies_prop == null:
+		return {"found": false}
+	for b in bodies_prop:
+		if b is Dictionary and str(b.get("id", "")) == body_id:
+			var world_b: Vector2 = star_system_data.get_body_world_lm(b) if star_system_data.has_method("get_body_world_lm") else b.get("position_lm", Vector2.ZERO)
+			return {
+				"found": true,
+				"id": body_id,
+				"name": str(b.get("name", body_id)),
+				"world_lm": world_b,
+				"notes": str(b.get("notes", ""))
+			}
+	return {"found": false}
+
+
+func issue_orbit_body(body_id: String = "") -> Dictionary:
+	var bid: String = body_id
+	if bid.is_empty() and scenario != null:
+		bid = str(scenario.victory_rules.get("orbit_body_id", ""))
+	var b_info: Dictionary = get_body_world_pos_lm(bid)
+	var target_lm: Vector2 = Vector2.ZERO
+	var target_name: String = "ORBIT"
+	if b_info.get("found", false):
+		target_lm = b_info["world_lm"]
+		target_name = str(b_info["name"])
+	elif scenario != null and scenario.victory_rules.has("orbit_target_lm"):
+		target_lm = scenario.victory_rules["orbit_target_lm"]
+		target_name = str(scenario.victory_rules.get("orbit_body_name", "TARGET ORBIT"))
+	else:
+		return {"ok": false, "reason": "No orbital body selected."}
+	var ok: bool = engine.order_waypoint(flagship_id, target_lm)
+	if ok:
+		active_intercept_course = "ORBIT_" + bid.to_upper()
+		_cic_log.append({"time": engine.sim_time, "text": "[ASTROGATOR] Orbital approach plotted to %s." % target_name, "type": "NAV"})
+	return {"ok": ok, "body_name": target_name, "world_lm": target_lm}
 
 
 func drain_cinematic_cues() -> Array[Dictionary]:
@@ -246,6 +366,24 @@ func get_contact_inspector(contact_id: String) -> Dictionary:
 	if contact_id.is_empty():
 		return {"valid": false, "kind": "NONE"}
 
+	if contact_id.begins_with("body:"):
+		var bid: String = contact_id.substr(5)
+		var b_info: Dictionary = get_body_world_pos_lm(bid)
+		if not b_info.get("found", false):
+			return {"valid": false, "kind": "BODY", "body_id": bid}
+		var fp_b: Vector2 = engine.get_unit_position_lm(flagship_id) if not flagship_id.is_empty() and engine.units.has(flagship_id) else Vector2.ZERO
+		return {
+			"valid": true,
+			"kind": "BODY",
+			"contact_id": contact_id,
+			"body_id": bid,
+			"display_name": str(b_info["name"]),
+			"world_lm": b_info["world_lm"],
+			"distance_lm": fp_b.distance_to(b_info["world_lm"]),
+			"notes": str(b_info["notes"]),
+			"can_plot_orbit": true
+		}
+
 	if contact_id.begins_with("salvo:"):
 		var sid: String = contact_id.substr(6)
 		var salvo = engine.get_salvo(sid)
@@ -253,9 +391,11 @@ func get_contact_inspector(contact_id: String) -> Dictionary:
 			return {"valid": false, "kind": "SALVO", "salvo_id": sid}
 		var counts: Dictionary = salvo.get_counts()
 		var dist_lm: float = engine.salvo_distance_to_unit_lm(salvo, flagship_id) if not flagship_id.is_empty() else 0.0
+		var too_close_cm: bool = (not salvo.is_friendly and salvo.kind == CombatSalvoRef.Kind.STRIKE and dist_lm < CombatEngineRef.CM_MIN_RANGE_LM)
 		var can_cm: bool = (
 			not salvo.is_friendly
 			and salvo.kind == CombatSalvoRef.Kind.STRIKE
+			and not too_close_cm
 			and not _pick_best_cm_launcher().is_empty()
 		)
 		return {
@@ -270,6 +410,7 @@ func get_contact_inspector(contact_id: String) -> Dictionary:
 			"active_count": counts["active"],
 			"total_count": counts["total"],
 			"distance_lm": dist_lm,
+			"too_close_for_cm": too_close_cm,
 			"can_cm": can_cm
 		}
 
@@ -292,7 +433,7 @@ func get_contact_inspector(contact_id: String) -> Dictionary:
 	var scanner_id: String = _pick_best_scanner(contact_id)
 	var can_scan: bool = (
 		unit.is_alive()
-		and unit.iff != CombatUnitRef.IFF.FRIENDLY
+		and (unit.iff == CombatUnitRef.IFF.CIVILIAN or unit.iff == CombatUnitRef.IFF.NEUTRAL)
 		and not unit.transponder_scanned
 		and not scanner_id.is_empty()
 	)
@@ -307,6 +448,8 @@ func get_contact_inspector(contact_id: String) -> Dictionary:
 		"iff": unit.iff,
 		"iff_name": unit.get_iff_name(),
 		"status_name": unit.get_status_name(),
+		"drive_state": unit.get_drive_state_name(),
+		"wedge_spinup_remaining": maxf(0.0, unit.wedge_ready_time - engine.sim_time) if unit.drive_state == CombatUnitRef.DriveState.SPINNING_UP else 0.0,
 		"hull_pct": (unit.hull_hp / maxf(1.0, unit.max_hull_hp)) * 100.0,
 		"port_sw_pct": (unit.port_sidewall_hp / maxf(1.0, unit.max_sidewall_hp)) * 100.0,
 		"stbd_sw_pct": (unit.starboard_sidewall_hp / maxf(1.0, unit.max_sidewall_hp)) * 100.0,
@@ -471,11 +614,47 @@ func _build_intercept_options() -> Array[Dictionary]:
 	if flagship_id.is_empty() or not engine.units.has(flagship_id):
 		return out
 	var target_id: String = selected_contact_id
+	var flag = engine.get_unit(flagship_id)
+	if flag == null:
+		return out
+
+	# Clickable planetary orbital approach route directly on the Holotank!
+	if target_id.begins_with("body:"):
+		var bid: String = target_id.substr(5)
+		var b_info: Dictionary = get_body_world_pos_lm(bid)
+		if not b_info.get("found", false):
+			return out
+		var flag_pos_b: Vector2 = engine.get_unit_position_lm(flagship_id)
+		var rel_b: Vector2 = b_info["world_lm"] - flag_pos_b
+		var dist_b: float = rel_b.length()
+		if dist_b < 0.2:
+			return out
+		var dir_b: Vector2 = rel_b / dist_b
+		var perp_b: Vector2 = Vector2(-dir_b.y, dir_b.x)
+		var fv_b: PackedFloat64Array = engine.get_unit_state(flagship_id)["velocity"]
+		var v_close_b: float = maxf(0.0, fv_b[0] * dir_b.x + fv_b[1] * dir_b.y)
+		var a_eff_b: float = maxf(1000.0, flag.max_acceleration_mps2 * 0.8)
+		var orb_ctrl: Vector2 = rel_b * 0.5 + perp_b * minf(0.65, dist_b * 0.08)
+		var orb_pts: Array[Vector2] = _sample_curve_lm(orb_ctrl, rel_b, 12)
+		var orb_dist_m: float = dist_b * CombatUnitRef.LIGHT_MINUTE_M
+		var orb_eta: float = (-v_close_b + sqrt(v_close_b * v_close_b + 2.0 * a_eff_b * orb_dist_m)) / a_eff_b
+		var short_b: String = str(b_info["name"]).split("(")[0].strip_edges().to_upper()
+		out.append({
+			"id": "ORBIT_CALEDON",
+			"course": 5,
+			"title": "PLOT ORBIT: %s" % short_b,
+			"short_label": "ORBIT: %s" % short_b,
+			"tradeoff": "Click to fly directly into %s parking orbit." % short_b,
+			"eta_seconds": orb_eta,
+			"selected": active_intercept_course == ("ORBIT_" + bid.to_upper()),
+			"waypoints_lm": orb_pts
+		})
+		return out
+
 	if target_id.is_empty() or target_id.begins_with("salvo:") or not engine.units.has(target_id) or target_id == flagship_id:
 		return out
-	var flag = engine.get_unit(flagship_id)
 	var tgt = engine.get_unit(target_id)
-	if flag == null or tgt == null or not tgt.is_alive():
+	if tgt == null or not tgt.is_alive():
 		return out
 
 	var flag_pos: Vector2 = engine.get_unit_position_lm(flagship_id)
@@ -615,7 +794,7 @@ func _pick_best_scanner(target_unit_id: String) -> String:
 	var best_dist: float = INF
 	for uid in engine.units:
 		var u = engine.units[uid]
-		if u.iff == CombatUnitRef.IFF.FRIENDLY and u.is_alive():
+		if u.iff == CombatUnitRef.IFF.FRIENDLY and u.is_alive() and u.has_transponder_scanner:
 			var d: float = engine.distance_lm(uid, target_unit_id)
 			if d <= u.transponder_scanner_range_lm and d < best_dist:
 				best_dist = d
@@ -677,6 +856,11 @@ func _event_to_cinematic_cue(ev: Dictionary) -> Dictionary:
 				"cue": "UNIT_SURRENDERED",
 				"unit_id": str(data.get("unit_id", ""))
 			}
+		"BOARDING_LAUNCHED":
+			return {
+				"cue": "MARINE_BOARDING",
+				"target_id": str(data.get("target_id", ""))
+			}
 		"UNIT_DESTROYED":
 			var d_unit = engine.get_unit(str(data.get("unit_id", "")))
 			return {
@@ -697,16 +881,43 @@ func _event_to_cic_line(ev: Dictionary) -> String:
 			return "[DEFENSE] Counter-missile salvo %s (%d CM) engaging %s" % [d.get("salvo_id", ""), int(d.get("count", 0)), d.get("target_salvo_id", "")]
 		"MISSILE_INTERCEPTED":
 			return "[DEFENSE] Counter-missile intercept confirmed on %s" % d.get("target_salvo_id", "")
+		"CM_SALVO_RESOLVED":
+			var n_int: int = int(d.get("intercepted", 0))
+			var n_surv: int = int(d.get("surviving_targets", 0))
+			if bool(d.get("is_friendly", false)):
+				return "[DEFENSE] Counter-missile intercept complete: %d downed, %d surviving inbound!" % [n_int, n_surv]
+			return "[TACTICAL] Enemy counter-fire downed %d — %d warheads still tracking!" % [n_int, n_surv]
+		"BOARDING_LAUNCHED":
+			return "[FLAG COMMS] RANS Talon-1 Marine boarding shuttle launched toward %s!" % d.get("display_name", d.get("target_id", ""))
+		"BOARDING_COMPLETE":
+			return "[INTEL] BOARDING COMPLETE: %s unmasked as %s — nav-cores secured!" % [d.get("true_name", ""), d.get("faction_id", "")]
+		"ORBIT_OBJECTIVE_READY":
+			return "[ASTROGATOR] Space clear — click %s on the Holotank or Plot Orbit in Astrogator to complete mission!" % d.get("body_name", "target planet")
 		"MISSILE_PD_KILLED":
 			return "[PD] Point-defense kill protecting %s" % d.get("target_id", "")
 		"MISSILE_IMPACTED":
 			return "[IMPACT] Warhead impact on %s (SW -%.0f, Hull -%.0f)" % [d.get("target_id", ""), float(d.get("sidewall_absorbed", 0.0)), float(d.get("hull_damage", 0.0))]
+		"STRIKE_SALVO_RESOLVED":
+			var imp_n: int = int(d.get("impacted", 0))
+			var pd_n: int = int(d.get("pd_killed", 0))
+			var t_nm: String = str(d.get("target_name", d.get("target_id", "")))
+			if bool(d.get("is_friendly", false)):
+				return "[BDA] %s: %d hit(s) (SW -%.0f, Hull -%.0f, %d PD)" % [t_nm, imp_n, float(d.get("total_sw_dmg", 0.0)), float(d.get("total_hull_dmg", 0.0)), pd_n]
+			return "[DAMAGE] %s took %d hit(s) (SW -%.0f, Hull -%.0f, %d PD kills)" % [t_nm, imp_n, float(d.get("total_sw_dmg", 0.0)), float(d.get("total_hull_dmg", 0.0)), pd_n]
 		"TRANSPONDER_UNMASKED":
 			return "[EW] SPOOFED TRANSPONDER UNMASKED: %s is %s (%s)!" % [d.get("target_id", ""), d.get("true_name", ""), d.get("faction_id", "")]
 		"UNIT_SURRENDERED":
 			return "[COMMS] %s has struck colors and surrendered!" % d.get("unit_id", "")
 		"UNIT_DESTROYED":
 			return "[TACTICAL] %s DESTROYED!" % d.get("unit_id", "")
+		"CONTACT_DETECTED":
+			return "[SENSORS] NEW CONTACT DETECTED: %s!" % d.get("display_name", d.get("unit_id", ""))
+		"WEDGE_DETECTED":
+			return "[SENSORS] GRAVITIC WEDGE SPIKE: %s bringing drive online!" % d.get("display_name", d.get("unit_id", ""))
+		"WEDGE_ONLINE":
+			return "[SENSORS] %s gravity wedge & sidewalls ONLINE!" % d.get("display_name", d.get("unit_id", ""))
+		"CONTACT_LOST":
+			return "[SENSORS] Contact %s shut down wedge and dropped off gravitic sensors." % d.get("display_name", d.get("unit_id", ""))
 		"ROE_VIOLATION":
 			return "[FLAG] ROE VIOLATION logged: fired on %s!" % d.get("target_id", "")
 	return ""
