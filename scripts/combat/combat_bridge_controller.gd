@@ -15,10 +15,25 @@ var mission_id: String = "GENERIC"
 var mission_title: String = "FLEET ENGAGEMENT"
 var flagship_id: String = ""
 var selected_contact_id: String = ""
+var scenario = null
+var outcome: String = "IN_PROGRESS"
+var outcome_reason: String = ""
 
 var _consumed_event_idx: int = 0
+var _fired_trigger_ids: Dictionary = {}
 var _pending_cues: Array[Dictionary] = []
 var _cic_log: Array[Dictionary] = []
+
+
+static func from_scenario(p_scenario, seed_value: int = 20260301):
+	var eng = p_scenario.build_engine(seed_value)
+	var ctrl = new(eng, p_scenario.star_system_data, {
+		"mission_id": p_scenario.mission_id,
+		"mission_title": p_scenario.mission_title,
+		"flagship_id": p_scenario.flagship_id
+	})
+	ctrl.scenario = p_scenario
+	return ctrl
 
 
 func _init(p_engine = null, p_star_system: Resource = null, config: Dictionary = {}) -> void:
@@ -44,7 +59,9 @@ func _detect_flagship_id() -> String:
 
 func step(real_delta: float, time_multiplier: float = 1.0) -> Array[Dictionary]:
 	engine.step(real_delta, time_multiplier)
-	return _collect_new_events()
+	var fresh: Array[Dictionary] = _collect_new_events()
+	_evaluate_outcome()
+	return fresh
 
 
 func _collect_new_events() -> Array[Dictionary]:
@@ -53,6 +70,7 @@ func _collect_new_events() -> Array[Dictionary]:
 		var ev: Dictionary = engine.event_log[_consumed_event_idx]
 		_consumed_event_idx += 1
 		fresh.append(ev)
+		_evaluate_triggers(ev)
 		var cue: Dictionary = _event_to_cinematic_cue(ev)
 		if not cue.is_empty():
 			_pending_cues.append(cue)
@@ -64,6 +82,73 @@ func _collect_new_events() -> Array[Dictionary]:
 				"type": ev.get("type", "")
 			})
 	return fresh
+
+
+func _evaluate_triggers(ev: Dictionary) -> void:
+	if scenario == null:
+		return
+	var etype: String = str(ev.get("type", ""))
+	for trig in scenario.triggers:
+		var tid: String = str(trig.get("id", ""))
+		if _fired_trigger_ids.has(tid):
+			continue
+		if str(trig.get("on_event", "")) == etype:
+			_fired_trigger_ids[tid] = true
+			if str(trig.get("action", "")) == "ALERT_FACTION":
+				var fid: String = str(trig.get("faction_id", ""))
+				var reason: String = str(trig.get("reason", ""))
+				engine.trigger_alert(fid, reason)
+				if not reason.is_empty():
+					_cic_log.append({"time": engine.sim_time, "text": "[MISSION] " + reason, "type": "TRIGGER"})
+
+
+func _evaluate_outcome() -> void:
+	if outcome != "IN_PROGRESS" or scenario == null:
+		return
+	var flagship = engine.get_unit(flagship_id)
+	if flagship != null and flagship.status == CombatUnitRef.Status.DESTROYED:
+		outcome = "DEFEAT"
+		outcome_reason = "Flagship %s destroyed in action." % flagship.display_name
+		return
+
+	var rules: Dictionary = scenario.victory_rules
+	var rtype: String = str(rules.get("type", ""))
+	match rtype:
+		"DESTROY_TARGET":
+			var tgt = engine.get_unit(str(rules.get("target_unit_id", "")))
+			if tgt != null and tgt.status == CombatUnitRef.Status.DESTROYED:
+				outcome = "VICTORY"
+				outcome_reason = "Primary objective %s destroyed!" % tgt.display_name
+		"CAPTURE_OR_NEUTRALIZE_TARGET":
+			var tgt_c = engine.get_unit(str(rules.get("target_unit_id", "")))
+			var need_clear: bool = bool(rules.get("require_all_hostiles_neutralized", false))
+			if tgt_c != null and tgt_c.is_neutralized() and (not need_clear or _all_hostiles_neutralized()):
+				if tgt_c.status == CombatUnitRef.Status.SURRENDERED:
+					outcome = "VICTORY"
+					outcome_reason = "%s forced to surrender and secured with intact nav-core!" % tgt_c.display_name
+				else:
+					outcome = "PARTIAL_VICTORY"
+					outcome_reason = "%s destroyed; partial wreckage intel recovered." % tgt_c.display_name
+		"NEUTRALIZE_ALL_HOSTILES":
+			if _all_hostiles_neutralized():
+				outcome = "VICTORY"
+				outcome_reason = "All hostile forces neutralized!"
+			elif rules.has("orbit_target_lm") and flagship != null:
+				var d_orb: float = engine.get_unit_position_lm(flagship_id).distance_to(rules["orbit_target_lm"])
+				if d_orb <= float(rules.get("orbit_radius_lm", 1.2)):
+					outcome = "VICTORY"
+					outcome_reason = "Flagship reached target orbital sanctuary!"
+
+
+func _all_hostiles_neutralized() -> bool:
+	var saw_hostile: bool = false
+	for uid in engine.units:
+		var u = engine.units[uid]
+		if u.iff == CombatUnitRef.IFF.HOSTILE:
+			saw_hostile = true
+			if u.is_alive():
+				return false
+	return saw_hostile
 
 
 func drain_cinematic_cues() -> Array[Dictionary]:
@@ -237,6 +322,8 @@ func get_bridge_tactical_picture() -> Dictionary:
 	pic["mission_id"] = mission_id
 	pic["mission_title"] = mission_title
 	pic["selected_contact_id"] = selected_contact_id
+	pic["outcome"] = outcome
+	pic["outcome_reason"] = outcome_reason
 
 	var flagship = engine.get_unit(flagship_id)
 	if flagship != null:

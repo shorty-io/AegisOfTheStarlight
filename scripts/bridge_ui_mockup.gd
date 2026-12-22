@@ -2163,6 +2163,11 @@ func _sync_all_ui() -> void:
 	_refresh_sfx_button()
 
 
+func load_scenario(scenario, seed_value: int = 20260301) -> void:
+	var CombatBridgeControllerRef = preload("res://scripts/combat/combat_bridge_controller.gd")
+	attach_combat_controller(CombatBridgeControllerRef.from_scenario(scenario, seed_value))
+
+
 func attach_combat_controller(controller) -> void:
 	_combat_controller = controller
 	if _combat_controller == null:
@@ -4784,6 +4789,10 @@ func _execute_tactical_weapon(weapon_id: String) -> void:
 
 
 func _fire_warspite_broadside() -> void:
+	if _combat_controller != null:
+		var res: Dictionary = _combat_controller.issue_strike(_selected_contact, "", false)
+		_set_status("WARSPITE BROADSIDE LAUNCHED" if res.get("ok", false) else str(res.get("reason", "STRIKE UNAVAILABLE")), COLOR_FRIENDLY if res.get("ok", false) else COLOR_ALERT)
+		return
 	if not _mission_state.fire_warspite_broadside():
 		_set_status(_mission_state.get_warspite_broadside_status_text(), COLOR_ALERT)
 		return
@@ -4791,6 +4800,15 @@ func _fire_warspite_broadside() -> void:
 
 
 func _fire_offensive_salvo() -> void:
+	if _combat_controller != null:
+		var res: Dictionary = _combat_controller.issue_strike(_selected_contact, "escort", false)
+		if res.get("ok", false):
+			if _audio != null:
+				_audio.play_voice("gallant_strike_ack")
+			_show_officer_callout("ESCORT STRIKE", "LOCK CONFIRMED — BIRDS AWAY ON YOUR MARK!", COLOR_GHOST)
+		else:
+			_set_status(str(res.get("reason", "ESCORT STRIKE UNAVAILABLE")), COLOR_ALERT)
+		return
 	if not _mission_state.fire_offensive_salvo():
 		_set_status(_mission_state.get_offensive_salvo_status_text(), COLOR_ALERT)
 		return
@@ -4801,6 +4819,10 @@ func _fire_offensive_salvo() -> void:
 
 
 func _fire_tot_salvo() -> void:
+	if _combat_controller != null:
+		var res: Dictionary = _combat_controller.issue_strike(_selected_contact, "", true)
+		_set_status("TIME-ON-TARGET SALVO LAUNCHED" if res.get("ok", false) else str(res.get("reason", "TOT UNAVAILABLE")), COLOR_PREDICTION if res.get("ok", false) else COLOR_ALERT)
+		return
 	if not _mission_state.fire_tot_salvo():
 		_set_status("TIME-ON-TARGET SALVO NOT READY", COLOR_ALERT)
 		return
@@ -4812,6 +4834,10 @@ func _fire_tot_salvo() -> void:
 
 
 func _deploy_ew_decoy() -> void:
+	if _combat_controller != null:
+		var res: Dictionary = _combat_controller.issue_ew_decoy()
+		_set_status("EW DECOY DEPLOYED" if res.get("ok", false) else str(res.get("reason", "NO DECOYS")), COLOR_GHOST if res.get("ok", false) else COLOR_ALERT)
+		return
 	if not _mission_state.deploy_ew_decoy():
 		return
 	if _audio != null:
@@ -4964,6 +4990,15 @@ func _dispatch_marine_boarding() -> void:
 
 
 func _scan_selected_transponder() -> void:
+	if _combat_controller != null:
+		var res: Dictionary = _combat_controller.issue_transponder_scan(_selected_contact)
+		if res.get("ok", false):
+			var msg: String = "SPOOFED TRANSPONDER UNMASKED — HOSTILE Q-SHIP!" if bool(res.get("unmasked", false)) else "TRANSPONDER VERIFIED AUTHENTIC."
+			_show_officer_callout("EW / SPECTRE", msg, COLOR_ALERT if bool(res.get("unmasked", false)) else COLOR_GHOST)
+			_set_status(msg, COLOR_ALERT if bool(res.get("unmasked", false)) else COLOR_GHOST)
+		else:
+			_set_status(str(res.get("reason", "TRANSPONDER SCAN UNAVAILABLE")), COLOR_MUTED)
+		return
 	var result: String = _mission_state.scan_transponder(_selected_contact)
 	if result.is_empty():
 		_set_status("TRANSPONDER SCAN UNAVAILABLE (MOVE WITHIN 4.0 LM)", COLOR_MUTED)
@@ -4977,6 +5012,10 @@ func _scan_selected_transponder() -> void:
 
 
 func _plot_custom_waypoint(target_lm: Vector2) -> void:
+	if _combat_controller != null:
+		if _combat_controller.issue_waypoint(target_lm):
+			_set_status("HELM PLOTTED WAYPOINT (%.1f, %.1f lm)" % [target_lm.x, target_lm.y], COLOR_PREDICTION)
+		return
 	if not _mission_state.plot_custom_waypoint_lm(target_lm):
 		return
 	_set_status(
@@ -5008,6 +5047,10 @@ func _order_turnover_brake() -> void:
 
 
 func _fire_counter_missile() -> void:
+	if _combat_controller != null:
+		var res: Dictionary = _combat_controller.issue_counter_missile(_selected_contact)
+		_set_status("COUNTER-MISSILE INTERCEPT LAUNCHED" if res.get("ok", false) else str(res.get("reason", "CM UNAVAILABLE")), COLOR_PREDICTION if res.get("ok", false) else COLOR_ALERT)
+		return
 	var target_wave: String = (
 		_selected_contact.substr(14)
 		if _selected_contact.begins_with("inbound_salvo:")
