@@ -1674,6 +1674,39 @@ func _trigger_director_scene(scene: int, hold_seconds: float, priority: int = 5)
 	_pick_next_shot_variant(false)
 
 
+func consume_combat_cues(cues: Array) -> int:
+	var handled: int = 0
+	for raw_cue in cues:
+		if not (raw_cue is Dictionary):
+			continue
+		var cue_name: String = str(raw_cue.get("cue", ""))
+		match cue_name:
+			"FRIENDLY_STRIKE_LAUNCH":
+				_trigger_director_scene(DirectorScene.STRIKE_LAUNCH, 3.8, 7)
+				handled += 1
+			"HOSTILE_STRIKE_LAUNCH":
+				_trigger_director_scene(DirectorScene.CRUISER_LAUNCH, 3.6, 6)
+				handled += 1
+			"FRIENDLY_CM_LAUNCH", "HOSTILE_CM_LAUNCH":
+				_trigger_director_scene(DirectorScene.CM_LAUNCH, 3.4, 8)
+				handled += 1
+			"CM_INTERCEPT":
+				_trigger_director_scene(DirectorScene.CM_INTERCEPT, 3.2, 8)
+				handled += 1
+			"PD_KILL":
+				_trigger_director_scene(DirectorScene.PD_ENGAGEMENT, 3.0, 9)
+				handled += 1
+			"STRIKE_IMPACT", "UNIT_DESTROYED":
+				_trigger_director_scene(DirectorScene.STRIKE_IMPACT, 4.2, 10)
+				handled += 1
+			"QSHIP_UNMASKED":
+				if not _qship_dict.is_empty():
+					ShipMeshBuilder.set_qship_containers_open(_qship_dict, true)
+				_trigger_director_scene(DirectorScene.CRUISER_LAUNCH, 4.0, 9)
+				handled += 1
+	return handled
+
+
 func _update_3d_ships(delta: float) -> void:
 	var pic: Dictionary = _mission_state.get_tactical_picture()
 	var screen_active: bool = _mission_state.get_screen_order_status() == "ACTIVE"

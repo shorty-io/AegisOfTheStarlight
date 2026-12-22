@@ -434,9 +434,26 @@ class HolotankView extends Control:
 
 
 	func _draw_warspite_mini_status() -> void:
-		if _mission_state_ref == null:
+		var def: Dictionary = {}
+		if _picture.get("engine_mode", false) and _picture.has("flagship"):
+			var f: Dictionary = _picture["flagship"]
+			var asp_idx: int = int(f.get("presented_aspect", 0))
+			var asp_names: Array[String] = ["FORE", "PORT", "STARBOARD", "AFT"]
+			var asp_str: String = asp_names[clampi(asp_idx, 0, 3)]
+			def = {
+				"presented_aspect": asp_str,
+				"aspect_shielded": asp_str == "PORT" or asp_str == "STARBOARD",
+				"hull_hp": float(f.get("hull_pct", 100.0)),
+				"max_hull_hp": 100.0,
+				"port_sidewall_hp": float(f.get("port_sw_pct", 100.0)),
+				"max_sidewall_hp": 100.0,
+				"starboard_sidewall_hp": float(f.get("stbd_sw_pct", 100.0)),
+				"pd_probability": float(f.get("pd_pct", 25.0)) / 100.0
+			}
+		elif _mission_state_ref != null:
+			def = _mission_state_ref.get_defense_summary()
+		else:
 			return
-		var def: Dictionary = _mission_state_ref.get_defense_summary()
 		var box: Rect2 = Rect2(Vector2(10.0, 10.0), Vector2(168.0, 76.0))
 		var bg: Color = Color(0.016, 0.032, 0.056, 0.86).lerp(Color(0.028, 0.020, 0.022, 0.90), _red_alert_blend)
 		var border: Color = COLOR_PANEL_EDGE.lerp(Color(0.42, 0.16, 0.16), _red_alert_blend)
@@ -497,6 +514,9 @@ class HolotankView extends Control:
 
 
 	func _draw_tactical_contacts() -> void:
+		if _picture.get("engine_mode", false):
+			_draw_generic_combat_picture()
+			return
 		var center: Vector2 = Vector2(size.x * 0.30, size.y * 0.54)
 		var light_minute_scale: float = minf(size.x * 0.052, size.y * 0.13) * _zoom_factor
 		var tracks: Dictionary = _picture.get("tracks", {})
@@ -1535,6 +1555,157 @@ class HolotankView extends Control:
 		return total
 
 
+	func _draw_generic_combat_picture() -> void:
+		var center: Vector2 = Vector2(size.x * 0.30, size.y * 0.54)
+		var lm_scale: float = minf(size.x * 0.052, size.y * 0.13) * _zoom_factor
+		var font: Font = ThemeDB.fallback_font
+
+		# 1. Draw all units from CombatEngine (unlimited count, IFF-aware, light-delay ghosts)
+		for u in _picture.get("units", []):
+			var uid: String = str(u.get("unit_id", ""))
+			var iff_name: String = str(u.get("iff_name", "UNKNOWN"))
+			var status_name: String = str(u.get("status_name", "ACTIVE"))
+			if status_name == "DESTROYED" or status_name == "HYPERED_OUT":
+				continue
+			var is_selected: bool = (_selected_contact_id == uid)
+			var true_screen: Vector2 = _to_screen(u.get("true_pos_lm", Vector2.ZERO), center, lm_scale)
+			var ghost_screen: Vector2 = _to_screen(u.get("ghost_pos_lm", Vector2.ZERO), center, lm_scale)
+			var pred_screen: Vector2 = _to_screen(u.get("predicted_pos_lm", Vector2.ZERO), center, lm_scale)
+			var unc_px: float = clampf(float(u.get("uncertainty_lm", 0.0)) * lm_scale, 4.0, 90.0)
+			var display_name: String = str(u.get("display_name", uid))
+			var hull_pct: float = float(u.get("hull_pct", 100.0))
+
+			if iff_name == "FRIENDLY":
+				var col: Color = COLOR_FRIENDLY
+				if bool(u.get("is_flagship", false)):
+					var chevron: PackedVector2Array = PackedVector2Array([
+						true_screen + Vector2(9.0, 0.0),
+						true_screen + Vector2(-6.0, -5.5),
+						true_screen + Vector2(-3.0, 0.0),
+						true_screen + Vector2(-6.0, 5.5)
+					])
+					draw_colored_polygon(chevron, col)
+					draw_string(font, true_screen + Vector2(-24.0, 18.0), display_name.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, col)
+				else:
+					var d_pts: PackedVector2Array = PackedVector2Array([
+						true_screen + Vector2(0.0, -4.5),
+						true_screen + Vector2(4.5, 0.0),
+						true_screen + Vector2(0.0, 4.5),
+						true_screen + Vector2(-4.5, 0.0)
+					])
+					draw_colored_polygon(d_pts, Color(col, 0.85))
+					draw_string(font, true_screen + Vector2(7.0, 4.0), display_name.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color(col, 0.82))
+			elif iff_name == "CIVILIAN" or iff_name == "NEUTRAL":
+				var c_col: Color = Color(0.95, 0.80, 0.32) if iff_name == "CIVILIAN" else Color(0.32, 0.86, 0.78)
+				if is_selected:
+					draw_arc(ghost_screen, 13.0, 0.0, TAU, 24, c_col, 1.5)
+				if iff_name == "CIVILIAN":
+					draw_rect(Rect2(ghost_screen - Vector2(4.5, 4.5), Vector2(9.0, 9.0)), c_col, false, 1.6)
+				else:
+					var n_pts: PackedVector2Array = PackedVector2Array([
+						ghost_screen + Vector2(0.0, -6.0),
+						ghost_screen + Vector2(6.0, 0.0),
+						ghost_screen + Vector2(0.0, 6.0),
+						ghost_screen + Vector2(-6.0, 0.0)
+					])
+					draw_polyline(n_pts + PackedVector2Array([n_pts[0]]), c_col, 1.6)
+				draw_string(font, ghost_screen + Vector2(9.0, 4.0), display_name.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, c_col)
+				_hover_targets.append({
+					"pos": ghost_screen,
+					"radius": 16.0,
+					"contact_id": uid,
+					"title": display_name,
+					"lines": [
+						"IFF: %s · %.1f lm" % [iff_name, float(u.get("distance_lm", 0.0))],
+						"Status: %s" % ("SCANNED" if bool(u.get("transponder_scanned", false)) else "UNVERIFIED (ROE)")
+					]
+				})
+			else:
+				# HOSTILE unit: Ghost marker + light-delay vector + predictive uncertainty circle
+				var h_col: Color = COLOR_ALERT if status_name != "SURRENDERED" else Color(0.95, 0.78, 0.32)
+				if ghost_screen.distance_to(pred_screen) > 4.0:
+					draw_dashed_line(ghost_screen, pred_screen, Color(COLOR_PREDICTION, 0.45), 1.0, 5.0)
+					_draw_dashed_circle(pred_screen, unc_px, Color(COLOR_PREDICTION, 0.28), 1.0, 28)
+				if is_selected:
+					draw_arc(ghost_screen, 14.0, 0.0, TAU, 24, h_col, 1.6)
+				if str(u.get("hull_class", "")) == "STATION":
+					draw_rect(Rect2(ghost_screen - Vector2(6.0, 6.0), Vector2(12.0, 12.0)), Color(h_col, 0.32), true)
+					draw_rect(Rect2(ghost_screen - Vector2(6.0, 6.0), Vector2(12.0, 12.0)), h_col, false, 1.8)
+				else:
+					draw_circle(ghost_screen, 5.2, h_col)
+				var tag: String = "%s (%.0f%%)" % [display_name.to_upper(), hull_pct]
+				if status_name == "SURRENDERED":
+					tag = "%s [SURRENDERED]" % display_name.to_upper()
+				draw_string(font, ghost_screen + Vector2(9.0, 4.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, h_col)
+				_hover_targets.append({
+					"pos": ghost_screen,
+					"radius": 18.0,
+					"contact_id": uid,
+					"title": display_name,
+					"lines": [
+						"HOSTILE (%s) · %.1f lm · Delay %.0fs" % [str(u.get("hull_class", "")), float(u.get("distance_lm", 0.0)), float(u.get("light_delay_s", 0.0))],
+						"Hull %.0f%% · P-SW %.0f%% · S-SW %.0f%%" % [hull_pct, float(u.get("port_sw_pct", 0.0)), float(u.get("stbd_sw_pct", 0.0))]
+					]
+				})
+
+		# 2. Draw all active salvos with live relative coordinates & independent CM LOCK brackets
+		for s in _picture.get("salvos", []):
+			var sid: String = str(s.get("salvo_id", ""))
+			var is_friendly: bool = bool(s.get("is_friendly", false))
+			var kind_name: String = str(s.get("kind_name", "STRIKE"))
+			var origin_s: Vector2 = _to_screen(s.get("origin_lm", Vector2.ZERO), center, lm_scale)
+			var pos_s: Vector2 = _to_screen(s.get("position_lm", Vector2.ZERO), center, lm_scale)
+			var tgt_s: Vector2 = _to_screen(s.get("target_lm", Vector2.ZERO), center, lm_scale)
+			var active_n: int = int(s.get("active_count", 0))
+			var eta_s: float = float(s.get("eta_seconds", 0.0))
+
+			var s_col: Color
+			if kind_name == "COUNTER_MISSILE":
+				s_col = Color(0.95, 0.88, 0.36) if is_friendly else Color(1.0, 0.62, 0.25)
+			else:
+				s_col = COLOR_FRIENDLY if is_friendly else COLOR_ALERT
+
+			draw_line(origin_s, pos_s, Color(s_col, 0.55), 1.5)
+			draw_dashed_line(pos_s, tgt_s, Color(s_col, 0.35), 1.0, 5.0)
+			var dir_v: Vector2 = (tgt_s - pos_s).normalized()
+			if dir_v.length_squared() < 0.01:
+				dir_v = Vector2.RIGHT
+			_draw_missile_chevron(pos_s, dir_v, s_col)
+
+			var salvo_cid: String = "salvo:" + sid
+			var label_txt: String = (
+				("CM x%d" % active_n) if kind_name == "COUNTER_MISSILE"
+				else (("STRIKE x%d" if is_friendly else "INBOUND x%d") % active_n)
+			)
+			draw_string(font, pos_s + Vector2(8.0, -6.0), label_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, s_col)
+
+			# Crisp CM LOCK bracket centered strictly on live salvo centroid (never drifts!)
+			if _selected_contact_id == salvo_cid and not is_friendly and kind_name == "STRIKE":
+				var br: float = 11.0
+				var bk: float = 4.5
+				var bc: Color = Color(0.98, 0.84, 0.34)
+				draw_line(pos_s + Vector2(-br, -br), pos_s + Vector2(-br + bk, -br), bc, 1.6)
+				draw_line(pos_s + Vector2(-br, -br), pos_s + Vector2(-br, -br + bk), bc, 1.6)
+				draw_line(pos_s + Vector2(br, -br), pos_s + Vector2(br - bk, -br), bc, 1.6)
+				draw_line(pos_s + Vector2(br, -br), pos_s + Vector2(br, -br + bk), bc, 1.6)
+				draw_line(pos_s + Vector2(-br, br), pos_s + Vector2(-br + bk, br), bc, 1.6)
+				draw_line(pos_s + Vector2(-br, br), pos_s + Vector2(-br, br - bk), bc, 1.6)
+				draw_line(pos_s + Vector2(br, br), pos_s + Vector2(br - bk, br), bc, 1.6)
+				draw_line(pos_s + Vector2(br, br), pos_s + Vector2(br, br - bk), bc, 1.6)
+				draw_string(font, pos_s + Vector2(14.0, 4.0), "CM LOCK · ETA %02d:%02d" % [int(eta_s) / 60, int(eta_s) % 60], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, bc)
+
+			_hover_targets.append({
+				"pos": pos_s,
+				"radius": 15.0,
+				"contact_id": salvo_cid,
+				"title": "%s (%s)" % [label_txt, sid],
+				"lines": [
+					"Target: %s · ETA %02d:%02d" % [str(s.get("target_unit_id", "")), int(eta_s) / 60, int(eta_s) % 60],
+					"Click to lock Counter-Missile fire control" if (not is_friendly and kind_name == "STRIKE") else "Active ordnance track"
+				]
+			})
+
+
 	func _draw_missile_chevron(
 		pos: Vector2,
 		direction: Vector2,
@@ -1815,6 +1986,7 @@ var _marine_boarding_label: Label
 var _offensive_salvo_button: Button
 var _warspite_broadside_button: Button
 var _counter_missile_button: Button
+var _combat_controller = null
 var _holotank: HolotankView
 var _holotank_heading_label: Label
 var _mission_title_label: Label
@@ -1991,7 +2163,30 @@ func _sync_all_ui() -> void:
 	_refresh_sfx_button()
 
 
+func attach_combat_controller(controller) -> void:
+	_combat_controller = controller
+	if _combat_controller == null:
+		return
+	var pic: Dictionary = _combat_controller.get_bridge_tactical_picture()
+	if _holotank != null:
+		_holotank.set_tactical_picture(pic)
+	if _holotank_heading_label != null:
+		var sys_name: String = str(pic.get("star_system", {}).get("system_name", _combat_controller.mission_title)).to_upper()
+		_holotank_heading_label.text = "HOLOTANK  /  %s" % sys_name
+
+
 func _process(delta: float) -> void:
+	if _combat_controller != null:
+		if not _paused:
+			_combat_controller.step(delta, _time_multiplier)
+			if _action_window != null and _action_window.has_method("consume_combat_cues"):
+				var cues: Array[Dictionary] = _combat_controller.drain_cinematic_cues()
+				if not cues.is_empty():
+					_action_window.consume_combat_cues(cues)
+		if _holotank != null:
+			_holotank.set_tactical_picture(_combat_controller.get_bridge_tactical_picture())
+		_update_bridge_immersion(delta)
+		return
 	if not _paused:
 		var effective_multiplier: float = _mission_state.get_effective_time_multiplier(_time_multiplier)
 		var cm_eta: float = _mission_state.get_counter_missile_intercept_remaining_seconds()
@@ -3702,6 +3897,27 @@ func _on_target_clicked(contact_id: String) -> void:
 
 
 func _select_contact(contact_id: String) -> void:
+	if _combat_controller != null:
+		_selected_contact = contact_id
+		var info: Dictionary = _combat_controller.select_contact(contact_id)
+		if _holotank != null:
+			_holotank.set_selected_contact(contact_id)
+		if info.get("valid", false) and _detail_title != null:
+			if info.get("kind", "") == "SALVO":
+				_detail_title.text = "%s SALVO [%s] (×%d)" % [str(info["salvo_kind"]), str(info["salvo_id"]), int(info["active_count"])]
+				_detail_title.add_theme_color_override("font_color", COLOR_FRIENDLY if bool(info["is_friendly"]) else COLOR_ALERT)
+				_detail_range.text = "Target: %s · %.1f lm" % [str(info["target_unit_id"]), float(info["distance_lm"])]
+				_detail_age.text = "CM Intercept Ready" if bool(info["can_cm"]) else "Tracking Active Salvo"
+				_detail_quality.text = "Launcher: %s" % str(info["launcher_id"])
+				_detail_note.text = "Issue Counter-Missile order to intercept this salvo independently."
+			else:
+				_detail_title.text = "%s (%s)" % [str(info["display_name"]), str(info["hull_class"])]
+				_detail_title.add_theme_color_override("font_color", COLOR_ALERT if str(info["iff_name"]) == "HOSTILE" else COLOR_FRIENDLY)
+				_detail_range.text = "Range: %.1f lm · IFF: %s" % [float(info["distance_lm"]), str(info["iff_name"])]
+				_detail_age.text = "Status: %s · Hull %.0f%%" % [str(info["status_name"]), float(info["hull_pct"])]
+				_detail_quality.text = "Sidewalls: Port %.0f%% / Stbd %.0f%%" % [float(info["port_sw_pct"]), float(info["stbd_sw_pct"])]
+				_detail_note.text = "ROE Protected — scan transponder before engaging." if bool(info["roe_protected"]) else "Weapons free within missile envelope."
+		return
 	if contact_id == "inbound_salvo" or contact_id.begins_with("inbound_salvo:"):
 		_selected_contact = contact_id
 		if _holotank != null:
