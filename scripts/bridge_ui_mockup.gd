@@ -181,7 +181,7 @@ class HolotankView extends Control:
 			if orb_r < 2800.0:
 				draw_arc(star_screen, orb_r, 0.0, TAU, 96, Color(b["color"], 0.16), 1.0)
 			var b_screen: Vector2 = _to_screen(b["position_lm"], center, lm_scale)
-			if b["id"] == "caledon_prime" or b["id"] == "tarsis_iv":
+			if b["id"] == "caledon_prime" or b["id"] == "tarsis_iv" or b["id"] == "new_geneva_ii":
 				# Draw orbital stations around the primary planet without duplicating its body disk!
 				var st_list: Array = b.get("stations", [])
 				for si in range(st_list.size()):
@@ -753,27 +753,33 @@ class HolotankView extends Control:
 				travel_dir = travel_dir.normalized()
 			_draw_missile_chevron(missile_position, travel_dir, missile_color)
 
-			if not salvo_groups.has(kind):
-				salvo_groups[kind] = {
+			var wave_name: String = str(missile_track.get("wave", ""))
+			var group_key: String = (kind + ":" + wave_name) if (kind == "INBOUND" and not wave_name.is_empty()) else kind
+			if not salvo_groups.has(group_key):
+				salvo_groups[group_key] = {
+					"kind": kind,
+					"wave": wave_name,
 					"count": 0,
 					"pos_sum": Vector2.ZERO,
 					"eta_seconds": missile_track.get("eta_seconds", 0.0),
 					"hit_probability": missile_track.get("hit_probability", -1.0),
 					"color": missile_color
 				}
-			var grp: Dictionary = salvo_groups[kind]
+			var grp: Dictionary = salvo_groups[group_key]
 			grp["count"] += 1
 			grp["pos_sum"] += missile_position
 			grp["eta_seconds"] = minf(grp["eta_seconds"], missile_track.get("eta_seconds", 0.0))
 
-		for kind in salvo_groups:
-			var grp: Dictionary = salvo_groups[kind]
+		for group_key in salvo_groups:
+			var grp: Dictionary = salvo_groups[group_key]
+			var kind: String = str(grp.get("kind", group_key))
+			var wave_tag: String = str(grp.get("wave", ""))
 			var count: int = grp["count"]
 			var centroid: Vector2 = grp["pos_sum"] / float(count)
 			var missile_color: Color = grp["color"]
 			var base_name: String = "COUNTER MSL"
 			if kind == "INBOUND":
-				base_name = "INBOUND MSL"
+				base_name = ("%s MSL" % wave_tag) if not wave_tag.is_empty() else "INBOUND MSL"
 			elif kind == "OFFENSIVE":
 				base_name = "STRIKE MSL"
 			elif kind == "ENEMY_CM":
@@ -846,7 +852,8 @@ class HolotankView extends Control:
 				"lines": msl_lines
 			}
 			if kind == "INBOUND":
-				target_entry["contact_id"] = "inbound_salvo"
+				var w_id: String = str(grp.get("wave", ""))
+				target_entry["contact_id"] = ("inbound_salvo:" + w_id) if not w_id.is_empty() else "inbound_salvo"
 			_hover_targets.append(target_entry)
 
 		if _picture.has("intercept_position_lm"):
@@ -979,16 +986,28 @@ class HolotankView extends Control:
 				center,
 				light_minute_scale
 			)
-			var cruiser_color: Color = COLOR_MUTED if cruisers_neutral else COLOR_ENEMY
-			if not cruisers_gone:
+			var is_sf_cruiser: bool = bool(_picture.get("is_operation_starfall", false))
+			var is_gt_cruiser: bool = bool(_picture.get("is_ghost_trail", false))
+			var gt_unmasked: bool = bool(_picture.get("gamma_unmasked", false))
+			var disguised_civilian: bool = is_gt_cruiser and not gt_unmasked
+			var cruiser_color: Color = (
+				Color(0.95, 0.78, 0.34) if disguised_civilian
+				else (COLOR_MUTED if cruisers_neutral else COLOR_ENEMY)
+			)
+			if disguised_civilian:
+				draw_rect(Rect2(cruiser_position - Vector2(5.5, 5.5), Vector2(11.0, 11.0)), cruiser_color, false, 1.8)
+				draw_circle(cruiser_position, 3.2, cruiser_color)
+			elif not cruisers_gone:
 				draw_circle(cruiser_position, 6.0, cruiser_color)
 			else:
 				draw_arc(cruiser_position, 6.0, 0.0, TAU, 20, COLOR_MUTED, 1.5)
 			if _picture.get("energy_weapons_firing", false) and not cruisers_neutral:
 				draw_line(task_group, cruiser_position, Color(0.45, 0.95, 1.0, 0.9), 2.2)
 			obstacle_rects.append(Rect2(cruiser_position - Vector2(8.0, 8.0), Vector2(16.0, 16.0)))
-			var is_sf_cruiser: bool = bool(_picture.get("is_operation_starfall", false))
-			var base_c_name: String = "ANVIL STATION" if is_sf_cruiser else "CRUISERS"
+			var base_c_name: String = (
+				"ANVIL STATION" if is_sf_cruiser
+				else (("VHN Q-SHIP" if gt_unmasked else "CONVOY GAMMA") if is_gt_cruiser else "CRUISERS")
+			)
 			var cruiser_label: String = (
 				"%s [%s]" % [base_c_name, cruiser_state_name]
 				if cruiser_state_name != "ACTIVE"
@@ -1033,10 +1052,14 @@ class HolotankView extends Control:
 				]
 			})
 
-		# Target Lock Reticle around the currently designated contact (including INBOUND missile salvos!)
+		# Target Lock Reticle around the currently designated contact (including per-wave INBOUND missile salvos!)
 		if not _selected_contact_id.is_empty():
 			for ht in _hover_targets:
-				if ht.get("contact_id", "") == _selected_contact_id:
+				var h_cid: String = str(ht.get("contact_id", ""))
+				var is_match: bool = (h_cid == _selected_contact_id) or (
+					_selected_contact_id == "inbound_salvo" and h_cid.begins_with("inbound_salvo")
+				)
+				if is_match:
 					var lock_pos: Vector2 = ht["position"]
 					var lock_col: Color = COLOR_GHOST if _selected_contact_id == "ghost" else COLOR_PREDICTION
 					_draw_dashed_line(task_group, lock_pos, Color(lock_col, 0.25))
@@ -1044,7 +1067,7 @@ class HolotankView extends Control:
 						lock_pos,
 						15.0,
 						lock_col,
-						"CM LOCK" if _selected_contact_id == "inbound_salvo" else "LOCK"
+						"CM LOCK" if _selected_contact_id.begins_with("inbound_salvo") else "LOCK"
 					)
 					break
 
@@ -1062,10 +1085,46 @@ class HolotankView extends Control:
 				"preferred_dir": Vector2(0.0, -1.0)
 			})
 
+		# Ghost Trail (Mission 02B) civilian & neutral KSDF convoy markers on the Holotank
+		if bool(_picture.get("is_ghost_trail", false)):
+			for cid in ["convoy_alpha", "convoy_beta"]:
+				if tracks.has(cid):
+					var c_trk: Dictionary = tracks[cid]
+					var c_pos: Vector2 = _to_screen(c_trk["predicted_position_lm"], center, light_minute_scale)
+					var is_ksdf: bool = (cid == "convoy_beta")
+					var c_col: Color = Color(0.32, 0.94, 0.84) if is_ksdf else Color(0.95, 0.78, 0.34)
+					var scanned: bool = bool(_picture.get("convoy_beta_scanned" if is_ksdf else "convoy_alpha_scanned", false))
+					draw_rect(Rect2(c_pos - Vector2(5.5, 5.5), Vector2(11.0, 11.0)), c_col, false, 1.8)
+					draw_circle(c_pos, 3.2, c_col)
+					obstacle_rects.append(Rect2(c_pos - Vector2(8.0, 8.0), Vector2(16.0, 16.0)))
+					var lbl_c: String = (
+						("CONVOY BETA [KSDF]" if scanned else "CONVOY BETA")
+						if is_ksdf
+						else ("CONVOY ALPHA [CIV]" if scanned else "CONVOY ALPHA")
+					)
+					label_requests.append({
+						"anchor": c_pos,
+						"text": lbl_c,
+						"font_size": 9,
+						"color": c_col,
+						"priority": 74,
+						"radius": 9.0,
+						"preferred_dir": Vector2(0.0, -1.0)
+					})
+					_hover_targets.append({
+						"position": c_pos,
+						"hit_radius": 14.0,
+						"contact_id": cid,
+						"title": c_trk["title"],
+						"accent": c_col,
+						"lines": [c_trk["note"]]
+					})
+
 		var is_starfall_pic: bool = bool(_picture.get("is_operation_starfall", false))
-		var planet_fill: Color = Color(0.46, 0.24, 0.20) if is_starfall_pic else Color(0.15, 0.34, 0.54)
-		var planet_ring: Color = Color(0.92, 0.45, 0.32) if is_starfall_pic else Color(0.35, 0.65, 0.9)
-		var planet_label_text: String = "TARSIS IV (BASTION)" if is_starfall_pic else "CALEDON PRIME"
+		var is_gt_pic: bool = bool(_picture.get("is_ghost_trail", false))
+		var planet_fill: Color = Color(0.46, 0.24, 0.20) if is_starfall_pic else (Color(0.24, 0.44, 0.38) if is_gt_pic else Color(0.15, 0.34, 0.54))
+		var planet_ring: Color = Color(0.92, 0.45, 0.32) if is_starfall_pic else (Color(0.46, 0.84, 0.72) if is_gt_pic else Color(0.35, 0.65, 0.9))
+		var planet_label_text: String = "TARSIS IV (BASTION)" if is_starfall_pic else ("NEW GENEVA II (CONCORD)" if is_gt_pic else "CALEDON PRIME")
 		draw_circle(planet_position, 13.0, planet_fill)
 		draw_arc(planet_position, 18.0, 0.0, TAU, 40, planet_ring, 1.0)
 		obstacle_rects.append(Rect2(planet_position - Vector2(18.0, 18.0), Vector2(36.0, 36.0)))
@@ -1683,6 +1742,8 @@ var _tot_salvo_button: Button
 var _tot_salvo_status: Label
 var _ew_decoy_button: Button
 var _ew_decoy_status: Label
+var _ew_scan_button: Button
+var _ew_scan_status: Label
 var _stress_bar: ProgressBar
 var _stress_label: Label
 var _composure_button: Button
@@ -1808,12 +1869,17 @@ func _create_active_mission_state():
 	var camp: Node = get_node_or_null("/root/CampaignState")
 	if camp != null and camp.active_mission_id == "mission_02a":
 		return Mission01BridgeState.new(20261221, MissionDataScript.create_mission_02a_starfall())
+	if camp != null and camp.active_mission_id == "mission_02b":
+		return Mission01BridgeState.new(20261222, MissionDataScript.create_mission_02b_ghost_trail())
 	return Mission01BridgeState.new()
 
 
 func _ready() -> void:
 	_mission_state = _create_active_mission_state()
-	_selected_contact = "cruisers" if _mission_state.is_operation_starfall() else "ghost"
+	_selected_contact = (
+		"convoy_alpha" if _mission_state.is_ghost_trail()
+		else ("cruisers" if _mission_state.is_operation_starfall() else "ghost")
+	)
 	_audio = BridgeAudio.new()
 	add_child(_audio)
 	get_viewport().gui_embed_subwindows = false
@@ -2386,6 +2452,20 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _dev_trigger_victory(with_intel: bool) -> void:
+	if _mission_state.is_ghost_trail():
+		_mission_state.gamma_unmasked = true
+		_mission_state.gamma_boarded = with_intel
+		_mission_state.intel_captured = with_intel
+		_mission_state.mission_outcome = (
+			Mission01BridgeState.MissionOutcome.VICTORY
+			if with_intel
+			else Mission01BridgeState.MissionOutcome.ESCAPED
+		)
+		_debrief_shown = true
+		_paused = true
+		_pause_button.text = "RESUME"
+		_show_debriefing()
+		return
 	if _mission_state.is_operation_starfall():
 		_mission_state.anvil_station_destroyed = with_intel
 		_mission_state.hyper_limit_reached = true
@@ -2442,7 +2522,7 @@ func _on_sector_mission_launch(mission_id: String) -> void:
 	if camp != null:
 		camp.active_mission_id = mission_id
 	_close_sector_map()
-	if mission_id == "mission_01" or mission_id == "mission_02a":
+	if mission_id == "mission_01" or mission_id == "mission_02a" or mission_id == "mission_02b":
 		_restart_mission()
 
 
@@ -2601,7 +2681,7 @@ func _build_contact_panel(parent: HBoxContainer) -> void:
 	_contact_count_label = _make_label("", 10, COLOR_MUTED)
 	column.add_child(_contact_count_label)
 
-	for contact_id in ["ghost", "destroyers", "cruisers"]:
+	for contact_id in ["ghost", "convoy_alpha", "convoy_beta", "destroyers", "cruisers"]:
 		var contact: Dictionary = _mission_state.get_contact_definition(contact_id)
 		var button: Button = _make_button(
 			"%s\n%.1f lm  ·  %s" % [
@@ -2830,6 +2910,16 @@ func _build_detail_panel(parent: HBoxContainer) -> void:
 	_ew_decoy_status = _make_label("2/2 decoy drones ready in launch racks.", 10, COLOR_MUTED)
 	_ew_decoy_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ew_view.add_child(_ew_decoy_status)
+
+	var scan_div: HSeparator = HSeparator.new()
+	ew_view.add_child(scan_div)
+	_ew_scan_button = _make_button("SPECTRE: SCAN TRANSPONDER", COLOR_PREDICTION)
+	_ew_scan_button.tooltip_text = "RANS Spectre directional transponder scan (<=4.0 lm) to verify civilian convoys and unmask cloned IDs."
+	_ew_scan_button.pressed.connect(_scan_selected_transponder)
+	ew_view.add_child(_ew_scan_button)
+	_ew_scan_status = _make_label("", 10, COLOR_MUTED)
+	_ew_scan_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ew_view.add_child(_ew_scan_status)
 
 	column.add_child(ew_view)
 	_station_views["EW"] = ew_view
@@ -3258,12 +3348,20 @@ func _show_debriefing() -> void:
 	_debrief_header_button.visible = true
 	var camp: Node = get_node_or_null("/root/CampaignState")
 	var is_starfall: bool = _mission_state.is_operation_starfall()
+	var is_ghost_trail: bool = _mission_state.is_ghost_trail()
 	if camp != null:
 		if is_starfall:
 			camp.record_mission_02a_result(
 				info["mission_outcome"],
 				_mission_state.anvil_station_destroyed,
 				_mission_state.hammerfall_undocked,
+				info["sim_time_seconds"]
+			)
+		elif is_ghost_trail:
+			camp.record_mission_02b_result(
+				info["mission_outcome"],
+				_mission_state.gamma_boarded,
+				_mission_state.neutral_roe_violation,
 				info["sim_time_seconds"]
 			)
 		else:
@@ -3274,6 +3372,42 @@ func _show_debriefing() -> void:
 			)
 	var is_victory: bool = info["mission_outcome"] == "VICTORY"
 	var is_escaped: bool = info["mission_outcome"] == "ESCAPED"
+	if is_ghost_trail:
+		if is_victory and _mission_state.gamma_boarded:
+			_debrief_title_label.text = "GHOST TRAIL — DECISIVE VICTORY (NAV-CORE CAPTURED)"
+			_debrief_title_label.add_theme_color_override("font_color", COLOR_FRIENDLY)
+		elif is_victory:
+			_debrief_title_label.text = "GHOST TRAIL — TACTICAL VICTORY (PARTIAL INTEL)"
+			_debrief_title_label.add_theme_color_override("font_color", COLOR_PREDICTION)
+		elif is_escaped:
+			_debrief_title_label.text = "GHOST TRAIL — FAILED INTERDICTION"
+			_debrief_title_label.add_theme_color_override("font_color", COLOR_ALERT)
+		else:
+			_debrief_title_label.text = "GHOST TRAIL FAILED — RANS WARSPITE DESTROYED"
+			_debrief_title_label.add_theme_color_override("font_color", COLOR_ALERT)
+		_debrief_body_label.text = (
+			"ENGAGEMENT TIME:  T+%s\n"
+			+ "CONVOY GAMMA (Q-SHIP):  %s\n"
+			+ "NEUTRAL ROE COMPLIANCE:  %s\n"
+			+ "FLAGSHIP INTEGRITY:  Hull %.0f%%  ·  Port SW %.0f%%  ·  Starboard SW %.0f%%\n\n"
+			+ "CAMPAIGN OUTCOME:\n%s"
+		) % [
+			_format_duration(info["sim_time_seconds"]),
+			"BOARDED — LIVE NAV-CORE EXTRACTED" if _mission_state.gamma_boarded else ("DESTROYED — WRECKAGE SALVAGED" if is_victory else "ESCAPED TO OAKHAVEN"),
+			"ZERO NEUTRAL CASUALTIES" if not _mission_state.neutral_roe_violation else "ROE VIOLATION (-1 RANS POLITICAL WILL)",
+			info["hull_hp"],
+			info["port_sidewall_hp"],
+			info["starboard_sidewall_hp"],
+			(
+				"• Vaelor Hegemony unmasked! Unlocked reinforced Operation Starfall in Tarsis Reach (+1 VHN Political Will)."
+				if is_victory
+				else "• Raider supply trail lost — Vaelor prepares a surprise offensive into Vespera."
+			)
+		]
+		if is_instance_valid(_victory_comm_overlay) and _victory_comm_overlay.has_method("stop_call"):
+			_victory_comm_overlay.stop_call()
+		_debriefing_overlay.visible = true
+		return
 	if is_starfall:
 		if is_victory:
 			_debrief_title_label.text = "OPERATION STARFALL — DECISIVE VICTORY"
@@ -3426,13 +3560,19 @@ func _restart_mission() -> void:
 		_briefing_overlay.queue_free()
 	_build_briefing_overlay()
 	_debrief_header_button.visible = false
-	_selected_contact = "cruisers" if _mission_state.is_operation_starfall() else "ghost"
+	_selected_contact = (
+		"convoy_alpha" if _mission_state.is_ghost_trail()
+		else ("cruisers" if _mission_state.is_operation_starfall() else "ghost")
+	)
 	_selected_station = "TACTICAL"
 	_selected_speed = "1x"
 	_time_multiplier = 1.0
 	_paused = true
 	_pause_button.text = "RESUME"
-	var m_short: String = "MISSION 02A" if _mission_state.is_operation_starfall() else "MISSION 01"
+	var m_short: String = (
+		"MISSION 02A" if _mission_state.is_operation_starfall()
+		else ("MISSION 02B" if _mission_state.is_ghost_trail() else "MISSION 01")
+	)
 	_prototype_tag_label.text = "PROTOTYPE  ·  LAYERED DEFENSE  ·  " + m_short
 	_prototype_tag_label.add_theme_color_override("font_color", COLOR_MUTED)
 	_reset_immersion_trackers()
@@ -3562,17 +3702,26 @@ func _on_target_clicked(contact_id: String) -> void:
 
 
 func _select_contact(contact_id: String) -> void:
-	if contact_id == "inbound_salvo":
-		_selected_contact = "inbound_salvo"
+	if contact_id == "inbound_salvo" or contact_id.begins_with("inbound_salvo:"):
+		_selected_contact = contact_id
 		if _holotank != null:
-			_holotank.set_selected_contact("inbound_salvo")
-		var inbound_n: int = _mission_state.get_reported_inbound_enemy_missiles().size()
-		_detail_title.text = "INBOUND HOSTILE SALVO (×%d)" % inbound_n
+			_holotank.set_selected_contact(contact_id)
+		var wave_tag: String = contact_id.substr(14) if contact_id.begins_with("inbound_salvo:") else ""
+		var reported_list: Array[Dictionary] = _mission_state.get_reported_inbound_enemy_missiles()
+		var inbound_n: int = 0
+		for m in reported_list:
+			if wave_tag.is_empty() or str(m.get("wave", "")) == wave_tag:
+				inbound_n += 1
+		_detail_title.text = (
+			"INBOUND SALVO [%s] (×%d)" % [wave_tag, inbound_n]
+			if not wave_tag.is_empty()
+			else "INBOUND HOSTILE SALVO (×%d)" % inbound_n
+		)
 		_detail_title.add_theme_color_override("font_color", COLOR_ALERT)
 		_detail_range.text = "Target: Task Group 14.2"
-		_detail_age.text = "Counter-Missile Fire Control Locked"
+		_detail_age.text = "Counter-Missile Fire Control Locked" + (" · Wave: " + wave_tag if not wave_tag.is_empty() else "")
 		_detail_quality.text = "Use Missile Defense (RANS Spitfire) to intercept."
-		_detail_note.text = "Click FIRE COUNTER-MISSILE in Tactical to launch proportional-navigation interceptors."
+		_detail_note.text = "Click FIRE COUNTER-MISSILE in Tactical to launch proportional-navigation interceptors at this wave."
 		_refresh_tactical_target_options()
 		return
 	if not _mission_state.get_available_contact_ids().has(contact_id):
@@ -3587,14 +3736,32 @@ func _select_contact(contact_id: String) -> void:
 	_detail_age.text = "Signal age: " + _format_duration(report["delay_seconds"])
 	_detail_quality.text = "Track quality: " + report["quality"]
 	_detail_note.text = report["note"]
+	var is_neutral_contact: bool = (
+		contact_id == "ghost"
+		or contact_id == "convoy_alpha"
+		or contact_id == "convoy_beta"
+		or (_mission_state.is_ghost_trail() and contact_id == "cruisers" and not _mission_state.gamma_unmasked)
+	)
 	_detail_title.add_theme_color_override(
 		"font_color",
-		COLOR_GHOST if contact_id == "ghost" else COLOR_ENEMY
+		(COLOR_GHOST if contact_id == "ghost" or contact_id == "convoy_beta" else COLOR_PREDICTION)
+		if is_neutral_contact
+		else COLOR_ENEMY
 	)
 
 	for id in _contact_buttons:
 		var button: Button = _contact_buttons[id]
-		var accent: Color = COLOR_GHOST if id == "ghost" else COLOR_ENEMY
+		var id_neutral: bool = (
+			id == "ghost"
+			or id == "convoy_alpha"
+			or id == "convoy_beta"
+			or (_mission_state.is_ghost_trail() and id == "cruisers" and not _mission_state.gamma_unmasked)
+		)
+		var accent: Color = (
+			(COLOR_GHOST if id == "ghost" or id == "convoy_beta" else COLOR_PREDICTION)
+			if id_neutral
+			else COLOR_ENEMY
+		)
 		var fill: Color = Color(0.10, 0.16, 0.21) if id == contact_id else Color(0.045, 0.085, 0.13)
 		button.add_theme_stylebox_override(
 			"normal",
@@ -3671,11 +3838,18 @@ func _refresh_contact_visibility() -> void:
 	var available_ids: Array[String] = _mission_state.get_available_contact_ids()
 	for contact_id in _contact_buttons:
 		var button: Button = _contact_buttons[contact_id]
-		button.visible = available_ids.has(contact_id)
-	_contact_count_label.text = "%d reported  ·  %d unreported" % [
-		available_ids.size(),
-		_contact_buttons.size() - available_ids.size()
-	]
+		var is_vis: bool = available_ids.has(contact_id)
+		button.visible = is_vis
+		if is_vis:
+			var c_def: Dictionary = _mission_state.get_contact_definition(contact_id)
+			var live_r: float = _mission_state.get_target_live_range_lm(contact_id)
+			var disp_r: float = live_r if live_r < 900.0 else float(c_def.get("range_light_minutes", 0.0))
+			button.text = "%s\n%.1f lm  ·  %s" % [
+				c_def.get("title", contact_id),
+				disp_r,
+				c_def.get("quality", "LOW")
+			]
+	_contact_count_label.text = "%d reported" % available_ids.size()
 
 
 func _refresh_mission_clock() -> void:
@@ -3767,6 +3941,24 @@ func _refresh_ew_status() -> void:
 			else:
 				_ew_decoy_status.text = "Ready — adds +25% PD evasion for 45s." if _mission_state.ew_decoy_charges > 0 else "Decoy drone racks depleted."
 			_ew_decoy_status.add_theme_color_override("font_color", COLOR_GHOST if _mission_state.ew_decoy_charges > 0 else COLOR_MUTED)
+	if _ew_scan_button != null:
+		var is_gt_ew: bool = _mission_state.is_ghost_trail()
+		_ew_scan_button.visible = is_gt_ew
+		_ew_scan_status.visible = is_gt_ew
+		if is_gt_ew:
+			var can_scan: bool = _mission_state.can_scan_transponder(_selected_contact)
+			_ew_scan_button.disabled = not can_scan
+			var c_def: Dictionary = _mission_state.get_contact_definition(_selected_contact)
+			_ew_scan_button.text = "SPECTRE: SCAN %s" % str(c_def.get("title", "CONTACT")).substr(0, 18)
+			if _mission_state.gamma_unmasked:
+				_ew_scan_status.text = "Convoy Gamma UNMASKED as Vaelor Q-Ship! Cripple drives (<=35% hull, avoid overkill) & board in FLAG COMMS."
+				_ew_scan_status.add_theme_color_override("font_color", COLOR_ALERT)
+			elif can_scan:
+				_ew_scan_status.text = "RANS Spectre directional scanner ready (within 4.0 lm) — click to interrogate transponder."
+				_ew_scan_status.add_theme_color_override("font_color", COLOR_PREDICTION)
+			else:
+				_ew_scan_status.text = "Close within 4.0 lm of an unverified convoy (Alpha, Beta, or Gamma) to scan its transponder."
+				_ew_scan_status.add_theme_color_override("font_color", COLOR_MUTED)
 	if is_active:
 		_sensor_picture_label.text = "ACTIVE RADAR  ·  %s" % emission_tag
 		_sensor_picture_label.add_theme_color_override("font_color", status_color)
@@ -4227,14 +4419,25 @@ func _refresh_tactical_target_options() -> void:
 	var contact_title: String = contact_def.get("title", "NONE")
 	if opts.is_empty():
 		var live_r: float = _mission_state.get_target_live_range_lm(_selected_contact)
-		if _selected_contact == "inbound_salvo":
-			var in_n: int = _mission_state.get_reported_inbound_enemy_missiles().size()
+		if _selected_contact == "inbound_salvo" or _selected_contact.begins_with("inbound_salvo:"):
+			var w_tag_t: String = _selected_contact.substr(14) if _selected_contact.begins_with("inbound_salvo:") else ""
+			var in_n: int = 0
+			for m in _mission_state.get_reported_inbound_enemy_missiles():
+				if w_tag_t.is_empty() or str(m.get("wave", "")) == w_tag_t:
+					in_n += 1
 			_tactical_target_label.text = (
-				"DESIGNATED TARGET: INBOUND SALVO (×%d) — Use Missile Defense below." % in_n
+				("DESIGNATED TARGET: INBOUND SALVO [%s] (×%d) — Use Missile Defense below." % [w_tag_t, in_n] if not w_tag_t.is_empty() else "DESIGNATED TARGET: INBOUND SALVO (×%d) — Use Missile Defense below." % in_n)
 				if in_n > 0
 				else "INBOUND SALVO NEUTRALIZED — Select a hostile ship contact."
 			)
 			_tactical_target_label.add_theme_color_override("font_color", COLOR_ALERT if in_n > 0 else COLOR_MUTED)
+		elif _mission_state.is_ghost_trail() and (
+			_selected_contact == "convoy_alpha"
+			or _selected_contact == "convoy_beta"
+			or (_selected_contact == "cruisers" and not _mission_state.gamma_unmasked)
+		):
+			_tactical_target_label.text = "ROE HOLD: %s — Scan transponder in EW or Hail in FLAG COMMS before engaging." % contact_title
+			_tactical_target_label.add_theme_color_override("font_color", COLOR_PREDICTION)
 		elif _selected_contact == "ghost" or live_r == INF:
 			_tactical_target_label.text = "TARGET: %s — Mark a hostile contact (Destroyers or Cruisers) to evaluate weapon solutions." % contact_title
 			_tactical_target_label.add_theme_color_override("font_color", COLOR_MUTED)
@@ -4544,6 +4747,19 @@ func _dispatch_marine_boarding() -> void:
 	_refresh_station_buttons()
 
 
+func _scan_selected_transponder() -> void:
+	var result: String = _mission_state.scan_transponder(_selected_contact)
+	if result.is_empty():
+		_set_status("TRANSPONDER SCAN UNAVAILABLE (MOVE WITHIN 4.0 LM)", COLOR_MUTED)
+		return
+	if _audio != null:
+		_audio.play_click()
+	var col: Color = COLOR_ALERT if _mission_state.gamma_unmasked and _selected_contact == "cruisers" else COLOR_GHOST
+	_show_officer_callout("EW / SPECTRE", result, col)
+	_set_status(result, col)
+	_sync_all_ui()
+
+
 func _plot_custom_waypoint(target_lm: Vector2) -> void:
 	if not _mission_state.plot_custom_waypoint_lm(target_lm):
 		return
@@ -4576,10 +4792,16 @@ func _order_turnover_brake() -> void:
 
 
 func _fire_counter_missile() -> void:
-	if not _mission_state.fire_counter_missile():
+	var target_wave: String = (
+		_selected_contact.substr(14)
+		if _selected_contact.begins_with("inbound_salvo:")
+		else ""
+	)
+	if not _mission_state.fire_counter_missile(target_wave):
 		_set_status(_mission_state.get_counter_missile_status_text(), COLOR_ALERT)
 		return
-	_select_contact("inbound_salvo")
+	if not _selected_contact.begins_with("inbound_salvo"):
+		_select_contact("inbound_salvo")
 	_refresh_counter_missile_status()
 
 

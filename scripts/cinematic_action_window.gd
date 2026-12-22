@@ -361,7 +361,14 @@ var _gallant_node: Node3D
 var _spectre_node: Node3D
 var _spectre_plumes: Array = []
 var _anvil_station_node: Node3D
+var _qship_dict: Dictionary = {}
+var _qship_node: Node3D
+var _escorted_qship_dict: Dictionary = {}
+var _escorted_qship_node: Node3D
+var _freighter_node: Node3D
+var _ksdf_corvette_node: Node3D
 var _is_operation_starfall: bool = false
+var _is_ghost_trail: bool = false
 var _warspite_plumes: Array[Node3D] = []
 var _spitfire_plumes: Array[Node3D] = []
 var _gallant_plumes: Array[Node3D] = []
@@ -480,14 +487,31 @@ func set_mission_state(state) -> void:
 		and state.has_method("is_operation_starfall")
 		and state.is_operation_starfall()
 	)
+	_is_ghost_trail = (
+		state != null
+		and state.has_method("is_ghost_trail")
+		and state.is_ghost_trail()
+	)
 	_sync_mission_3d_assets()
 	_reset_event_trackers()
+
+
+func _active_enemy_capital_nodes() -> Array[Node3D]:
+	if _is_ghost_trail and is_instance_valid(_qship_node):
+		return [_qship_node]
+	if _is_operation_starfall and is_instance_valid(_anvil_station_node):
+		var out: Array[Node3D] = [_anvil_station_node]
+		if _enemy_cl_nodes.size() >= 1 and is_instance_valid(_enemy_cl_nodes[0]):
+			out.append(_enemy_cl_nodes[0])
+		return out
+	return _enemy_cl_nodes
 
 
 func _sync_mission_3d_assets() -> void:
 	if _scene_root == null:
 		return
-	if _is_operation_starfall:
+	var need_spectre: bool = _is_operation_starfall or _is_ghost_trail
+	if need_spectre:
 		if _spectre_node == null:
 			var spectre: Dictionary = ShipMeshBuilder.build_republic_frigate("FF-19")
 			_spectre_node = spectre["root"]
@@ -496,6 +520,10 @@ func _sync_mission_3d_assets() -> void:
 			_spectre_node.position = Vector3(5.8, 2.2, -8.2)
 			_scene_root.add_child(_spectre_node)
 		_spectre_node.visible = true
+	elif _spectre_node != null:
+		_spectre_node.visible = false
+
+	if _is_operation_starfall:
 		if _anvil_station_node == null and _enemy_cruiser_group != null:
 			var anvil: Dictionary = ShipMeshBuilder.build_anvil_station()
 			_anvil_station_node = anvil["root"]
@@ -504,15 +532,61 @@ func _sync_mission_3d_assets() -> void:
 			_enemy_cruiser_group.add_child(_anvil_station_node)
 		if _anvil_station_node != null:
 			_anvil_station_node.visible = true
-		# In Operation Starfall, VHN Hammerfall is a single heavy cruiser guarding Anvil Station
+		if _qship_node != null:
+			_qship_node.visible = false
+		if _escorted_qship_node != null:
+			_escorted_qship_node.visible = false
+		if _freighter_node != null:
+			_freighter_node.visible = false
+		if _ksdf_corvette_node != null:
+			_ksdf_corvette_node.visible = false
 		if _enemy_cl_nodes.size() >= 2:
+			_enemy_cl_nodes[0].visible = true
 			_enemy_cl_nodes[1].visible = false
-	else:
-		if _spectre_node != null:
-			_spectre_node.visible = false
+	elif _is_ghost_trail:
 		if _anvil_station_node != null:
 			_anvil_station_node.visible = false
+		if _qship_node == null and _enemy_cruiser_group != null:
+			_qship_dict = ShipMeshBuilder.build_blockade_runner_qship()
+			_qship_node = _qship_dict["root"] as Node3D
+			_qship_node.position = Vector3(2.0, 0.0, 0.0)
+			_qship_node.rotation_degrees = Vector3(0.0, 180.0, 0.0)
+			_enemy_cl_pd_turrets.append_array(_qship_dict["pd_turrets"])
+			_enemy_cruiser_group.add_child(_qship_node)
+		if _qship_node != null:
+			_qship_node.visible = true
+			var unmasked: bool = _mission_state != null and bool(_mission_state.get("gamma_unmasked"))
+			ShipMeshBuilder.set_qship_containers_open(_qship_dict, unmasked)
+		if _escorted_qship_node == null and _scene_root != null:
+			_escorted_qship_dict = ShipMeshBuilder.build_blockade_runner_qship()
+			_escorted_qship_node = _escorted_qship_dict["root"] as Node3D
+			_escorted_qship_node.position = Vector3(-13.5, -0.4, 0.0)
+			ShipMeshBuilder.set_qship_containers_open(_escorted_qship_dict, true)
+			_scene_root.add_child(_escorted_qship_node)
+		if _escorted_qship_node != null:
+			_escorted_qship_node.visible = false
+		# Keep civilian Convoy Alpha (freighter) & neutral Convoy Beta (KSDF corvette) out of the Q-Ship combat/boarding frame
+		if _freighter_node != null:
+			_freighter_node.visible = false
+		if _ksdf_corvette_node != null:
+			_ksdf_corvette_node.visible = false
+		# Hide Raider Battlecruiser #1 & #2 in Q-Ship sector
 		if _enemy_cl_nodes.size() >= 2:
+			_enemy_cl_nodes[0].visible = false
+			_enemy_cl_nodes[1].visible = false
+	else:
+		if _anvil_station_node != null:
+			_anvil_station_node.visible = false
+		if _qship_node != null:
+			_qship_node.visible = false
+		if _escorted_qship_node != null:
+			_escorted_qship_node.visible = false
+		if _freighter_node != null:
+			_freighter_node.visible = false
+		if _ksdf_corvette_node != null:
+			_ksdf_corvette_node.visible = false
+		if _enemy_cl_nodes.size() >= 2:
+			_enemy_cl_nodes[0].visible = true
 			_enemy_cl_nodes[1].visible = true
 
 
@@ -608,6 +682,7 @@ func _reset_event_trackers() -> void:
 		_enemy_cruiser_group.visible = false
 	if is_instance_valid(_caledon_planet_node):
 		_caledon_planet_node.visible = false
+	_sync_mission_3d_assets()
 
 
 func _position_on_secondary_screen() -> void:
@@ -1121,12 +1196,13 @@ func trigger_showcase_scene(
 					_showcase_energy_timer = 8.0
 				else:
 					_enemy_pd_active_timer = 5.2
+					var cap_tgts: Array[Node3D] = _active_enemy_capital_nodes()
 					_spawn_ship_hitting_missiles(
-						_enemy_cl_nodes, Vector3(-42.0, 2.2, -3.0), "REPUBLIC_STRIKE", 4,
+						cap_tgts, Vector3(-42.0, 2.2, -3.0), "REPUBLIC_STRIKE", 4,
 						Vector3(4.0, 1.2, 2.0), "PD_KILL", 13.5
 					)
 					_spawn_ship_hitting_missiles(
-						_enemy_cl_nodes, Vector3(-42.0, 1.0, 3.0), "REPUBLIC_STRIKE", 5,
+						cap_tgts, Vector3(-42.0, 1.0, 3.0), "REPUBLIC_STRIKE", 5,
 						Vector3(5.6, 1.0, 2.0), "HULL_HIT"
 					)
 			else:
@@ -1142,7 +1218,7 @@ func trigger_showcase_scene(
 				)
 		DirectorScene.CRUISER_LAUNCH:
 			_enemy_cruiser_group.visible = true
-			_spawn_hull_bay_salvo(_enemy_cl_nodes, Vector3.LEFT, "RAIDER", 8, true)
+			_spawn_hull_bay_salvo(_active_enemy_capital_nodes(), Vector3.LEFT, "RAIDER", 8, true)
 			_add_camera_shake(0.26)
 		DirectorScene.CM_LAUNCH:
 			var sp_list: Array[Node3D] = [_spitfire_node]
@@ -1536,13 +1612,13 @@ func _detect_action_events() -> void:
 		var ecm_launched: int = clampi(int(salvo.get("enemy_cm_total", 0)) - _prev_enemy_cm_total, 1, 12)
 		_prev_enemy_cm_total = int(salvo.get("enemy_cm_total", 0))
 		_enemy_cruiser_group.visible = true
-		_spawn_hull_bay_salvo(_enemy_cl_nodes, Vector3.LEFT, "RAIDER_CM", ecm_launched, true)
+		_spawn_hull_bay_salvo(_active_enemy_capital_nodes(), Vector3.LEFT, "RAIDER_CM", ecm_launched, true)
 		_add_camera_shake(0.24)
 		_trigger_director_scene(DirectorScene.CRUISER_LAUNCH, 4.2, 6)
 	elif reported_enemy_count > _prev_enemy_total:
 		# Only show enemy cruiser launch in 3D AFTER the light-delayed signal actually reaches our Holotank (no spoilers!)
 		var enemy_launched: int = clampi(reported_enemy_count - _prev_enemy_total, 1, 24)
-		_spawn_hull_bay_salvo(_enemy_cl_nodes, Vector3.LEFT, "RAIDER", enemy_launched, true)
+		_spawn_hull_bay_salvo(_active_enemy_capital_nodes(), Vector3.LEFT, "RAIDER", enemy_launched, true)
 		_add_camera_shake(0.26)
 		_trigger_director_scene(DirectorScene.CRUISER_LAUNCH, 4.5)
 	elif intercept_course == "ORBIT_CALEDON" and _prev_intercept_course != "ORBIT_CALEDON":
@@ -1649,6 +1725,11 @@ func _update_3d_ships(delta: float) -> void:
 	for p in _spectre_plumes:
 		p.visible = not in_parking_orbit
 		p.scale = Vector3(e_len, 1.0, 1.0)
+	# Live Q-Ship front container door state (CLOSED while disguised -> OPEN once unmasked!)
+	if _is_ghost_trail and not _qship_dict.is_empty() and _mission_state != null:
+		var want_open: bool = bool(_mission_state.get("gamma_unmasked"))
+		if bool(_qship_dict.get("qship_doors_open", false)) != want_open:
+			ShipMeshBuilder.set_qship_containers_open(_qship_dict, want_open)
 
 	# Gravity sidewalls are invisible in vacuum and only shimmer briefly when absorbing an impact!
 	var aspect: String = _mission_state.get_presented_aspect_name()
@@ -1688,11 +1769,11 @@ func _update_3d_ships(delta: float) -> void:
 			_marine_dock_light.visible = show_shuttle
 		if show_shuttle:
 			_marine_cam_timer += delta
-			# 3-stage curved side-airlock docking onto the surrendered battlecruiser's port flank (z = -14.6)
-			var start_pt: Vector3 = Vector3(-28.0, 9.0, -34.0)
-			var stage_pt: Vector3 = Vector3(-3.5, 2.6, -21.5)
-			var dock_pt: Vector3 = Vector3(-0.8, 2.1, -14.6)
-			var airlock_hull: Vector3 = Vector3(-0.8, 2.1, -12.6)
+			# 3-stage curved side-airlock docking onto the surrendered target's port flank
+			var start_pt: Vector3 = Vector3(-22.0, 7.0, -24.0) if _is_ghost_trail else Vector3(-28.0, 9.0, -34.0)
+			var stage_pt: Vector3 = Vector3(-1.5, 1.4, -10.5) if _is_ghost_trail else Vector3(-3.5, 2.6, -21.5)
+			var dock_pt: Vector3 = Vector3(1.4, 0.2, -3.2) if _is_ghost_trail else Vector3(-0.8, 2.1, -14.6)
+			var airlock_hull: Vector3 = Vector3(1.4, 0.2, -1.8) if _is_ghost_trail else Vector3(-0.8, 2.1, -12.6)
 			var prog: float = _mission_state.get_boarding_progress()
 			var approach_t: float = clampf(prog / 0.62, 0.0, 1.0)
 			if _current_scene == DirectorScene.MARINE_BOARDING and prog <= 0.0:
@@ -1721,7 +1802,7 @@ func _update_3d_ships(delta: float) -> void:
 			var docked: bool = approach_t >= 0.96
 			if docked and not _marine_dock_sparks_fired:
 				_marine_dock_sparks_fired = true
-				_spawn_pd_hit_sparks(_enemy_cruiser_group.position + Vector3(-0.8, 2.1, -13.4))
+				_spawn_pd_hit_sparks(_enemy_cruiser_group.position + (Vector3(1.4, 0.2, -2.3) if _is_ghost_trail else Vector3(-0.8, 2.1, -13.4)))
 				_add_camera_shake(0.24, _enemy_cruiser_group.position, true)
 			elif not docked:
 				_marine_dock_sparks_fired = false
@@ -1739,13 +1820,25 @@ func _update_3d_ships(delta: float) -> void:
 
 	if is_instance_valid(_caledon_planet_node):
 		var show_planet: bool = (
-			_current_scene == DirectorScene.ORBITAL_APPROACH
-			or _mission_state.get_intercept_course_name() == "ORBIT_CALEDON"
+			not _is_ghost_trail
+			and not _is_operation_starfall
+			and (
+				_current_scene == DirectorScene.ORBITAL_APPROACH
+				or _mission_state.get_intercept_course_name() == "ORBIT_CALEDON"
+			)
 		)
 		_caledon_planet_node.visible = show_planet
 		if show_planet:
 			_caledon_surface_mesh.rotate_y(delta * 0.008)
 			_caledon_cloud_mesh.rotate_y(delta * 0.013)
+	if is_instance_valid(_escorted_qship_node):
+		var show_prize_escort: bool = (
+			_is_ghost_trail
+			and _mission_state != null
+			and bool(_mission_state.get("gamma_boarded"))
+			and _current_scene == DirectorScene.ORBITAL_APPROACH
+		)
+		_escorted_qship_node.visible = show_prize_escort
 
 
 func _spawn_pd_incoming_target() -> void:
@@ -3150,37 +3243,68 @@ func _update_camera(delta: float) -> void:
 				desired_cam = Vector3(1192.0, 4.0, 12.0)
 				desired_fov = 44.0
 		DirectorScene.ORBITAL_APPROACH:
-			match v:
-				0:
-					_shot_label = "HORIZON MAJESTY"
-					target_pos = Vector3(16.0, -6.0, -8.0)
-					desired_cam = Vector3(
-						-21.0 + sin(_camera_orbit_angle * 0.35) * 4.0,
-						9.0 + cos(_camera_orbit_angle * 0.25) * 1.5,
-						22.0 + cos(_camera_orbit_angle * 0.35) * 3.0
-					)
-					desired_fov = 50.0
-				1:
-					_shot_label = "ATMOSPHERE SILHOUETTE"
-					target_pos = Vector3(10.0, -4.0, -6.0)
-					desired_cam = Vector3(-16.0 + t_pan * 1.2, 3.2, 18.5)
-					desired_fov = 44.0
-					desired_roll = 0.05
-				2:
-					_shot_label = "HIGH ORBITAL VANTAGE"
-					target_pos = Vector3(22.0, -14.0, -14.0)
-					desired_cam = Vector3(-18.0, 18.0, 24.0 - t_pan * 1.8)
-					desired_fov = 54.0
-				_:
-					_shot_label = "TWILIGHT BOW PASS"
-					target_pos = Vector3(6.0, -2.0, -4.0)
-					desired_cam = Vector3(20.0 - t_pan * 1.5, 4.5, 19.0)
-					desired_fov = 46.0
-					desired_roll = -0.05
+			if _is_ghost_trail:
+				# Deep-space prize escort: Task Group 14.2 escorting the captured Q-Ship out of New Geneva!
+				var escort_center: Vector3 = Vector3(-5.5, 0.0, 0.0)
+				match v:
+					0:
+						_shot_label = "PRIZE ESCORT FORMATION"
+						target_pos = escort_center
+						desired_cam = Vector3(
+							16.0 + sin(_camera_orbit_angle * 0.35) * 4.0,
+							7.5 + cos(_camera_orbit_angle * 0.25) * 1.5,
+							21.0 + cos(_camera_orbit_angle * 0.35) * 3.0
+						)
+						desired_fov = 48.0
+					1:
+						_shot_label = "OUTBOUND HYPER TRANSIT"
+						target_pos = escort_center + Vector3(-3.0, 0.0, 0.0)
+						desired_cam = Vector3(-26.0 + t_pan * 1.4, 5.2, 16.5)
+						desired_fov = 44.0
+						desired_roll = 0.04
+					2:
+						_shot_label = "TASK GROUP OVERWATCH"
+						target_pos = escort_center
+						desired_cam = Vector3(-8.0, 20.0, 22.0 - t_pan * 1.8)
+						desired_fov = 52.0
+					_:
+						_shot_label = "CAPTURED Q-SHIP FLANK"
+						target_pos = Vector3(-11.0, 0.0, 0.0)
+						desired_cam = Vector3(8.0 - t_pan * 1.4, 3.8, -16.5)
+						desired_fov = 44.0
+						desired_roll = -0.04
+			else:
+				match v:
+					0:
+						_shot_label = "HORIZON MAJESTY"
+						target_pos = Vector3(16.0, -6.0, -8.0)
+						desired_cam = Vector3(
+							-21.0 + sin(_camera_orbit_angle * 0.35) * 4.0,
+							9.0 + cos(_camera_orbit_angle * 0.25) * 1.5,
+							22.0 + cos(_camera_orbit_angle * 0.35) * 3.0
+						)
+						desired_fov = 50.0
+					1:
+						_shot_label = "ATMOSPHERE SILHOUETTE"
+						target_pos = Vector3(10.0, -4.0, -6.0)
+						desired_cam = Vector3(-16.0 + t_pan * 1.2, 3.2, 18.5)
+						desired_fov = 44.0
+						desired_roll = 0.05
+					2:
+						_shot_label = "HIGH ORBITAL VANTAGE"
+						target_pos = Vector3(22.0, -14.0, -14.0)
+						desired_cam = Vector3(-18.0, 18.0, 24.0 - t_pan * 1.8)
+						desired_fov = 54.0
+					_:
+						_shot_label = "TWILIGHT BOW PASS"
+						target_pos = Vector3(6.0, -2.0, -4.0)
+						desired_cam = Vector3(20.0 - t_pan * 1.5, 4.5, 19.0)
+						desired_fov = 46.0
+						desired_roll = -0.05
 		DirectorScene.MARINE_BOARDING:
 			# Spectacular 4-angle movie choreography showing the Valkyrie from all angles & side-airlock hard dock!
-			var dock_world: Vector3 = _enemy_cruiser_group.position + Vector3(-0.8, 2.1, -14.6)
-			var cruiser_world: Vector3 = _enemy_cruiser_group.position + Vector3(0.0, 2.2, -10.5)
+			var dock_world: Vector3 = _enemy_cruiser_group.position + (Vector3(1.4, 0.2, -3.2) if _is_ghost_trail else Vector3(-0.8, 2.1, -14.6))
+			var cruiser_world: Vector3 = _enemy_cruiser_group.position + (Vector3(2.0, 0.2, 0.0) if _is_ghost_trail else Vector3(0.0, 2.2, -10.5))
 			var shuttle_world: Vector3 = _marine_shuttle_node.global_position if is_instance_valid(_marine_shuttle_node) else dock_world
 			var prog_b: float = _mission_state.get_boarding_progress()
 			var near_dock: bool = (prog_b >= 0.48) or (_marine_dock_sparks_fired)

@@ -39,8 +39,8 @@ const MISSION_CATALOG: Dictionary = {
 		"system_id": "new_geneva",
 		"branch_label": "BRANCH B — BLIND SPOT (NO INTEL)",
 		"summary": "Convoy interdiction & transponder recon in New Geneva. Unmask the disguised Vaelor blockade runner without provoking neutral Kagura (KSDF) escorts.",
-		"scene_path": "",
-		"playable": false
+		"scene_path": "res://scenes/bridge_ui_mockup.tscn",
+		"playable": true
 	}
 }
 
@@ -159,6 +159,40 @@ func record_mission_02a_result(
 		_add_log("M02A DECISIVE VICTORY: Depot 09 (Anvil Station) destroyed in Tarsis Reach! -2 VHN Industry, -1 VHN Economy.")
 	else:
 		_add_log("M02A ABORTED RAID: Task Group 14.2 extracted from Tarsis Reach before destroying Anvil Station.")
+
+	save_campaign()
+	campaign_updated.emit()
+
+
+func record_mission_02b_result(
+	outcome: String,
+	gamma_boarded: bool,
+	neutral_incident: bool = false,
+	sim_time_seconds: float = 0.0
+) -> void:
+	if outcome != "VICTORY" and outcome != "ESCAPED":
+		return
+	completed_missions["mission_02b"] = {
+		"outcome": outcome,
+		"gamma_boarded": gamma_boarded,
+		"neutral_incident": neutral_incident,
+		"sim_time_seconds": sim_time_seconds
+	}
+	if neutral_incident:
+		set_faction_modifier("RANS", "political_will", -1)
+	if outcome == "VICTORY":
+		vaelor_unmasked = true
+		m01_intel_captured = gamma_boarded
+		set_faction_modifier("VHN", "political_will", 1)
+		_unlock_mission("mission_02a")
+		active_mission_id = "mission_02a"
+		if gamma_boarded:
+			ew_bonus_vs_vaelor = 0.10
+			_add_log("M02B DECISIVE VICTORY: Convoy Gamma boarded in New Geneva! Vaelor unmasked (+1 VHN Will). Unlocked Operation Starfall (Tarsis Reach).")
+		else:
+			_add_log("M02B TACTICAL VICTORY: Convoy Gamma destroyed; salvaged wreckage traces supply route to Tarsis Reach (+1 VHN Will).")
+	else:
+		_add_log("M02B FAILED INTERDICTION: Blockade runner escaped to Oakhaven — Vaelor prepares Vespera offensive.")
 
 	save_campaign()
 	campaign_updated.emit()

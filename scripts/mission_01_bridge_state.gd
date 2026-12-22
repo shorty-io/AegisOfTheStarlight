@@ -269,6 +269,19 @@ var relief_countdown_seconds: float = 1200.0
 var anvil_station_destroyed: bool = false
 var picket_spoofed_by_decoy: bool = false
 var _relief_salvo_launched: bool = false
+# Ghost Trail (Mission 02B) tactical state
+var convoy_alpha_scanned: bool = false
+var convoy_beta_scanned: bool = false
+var gamma_unmasked: bool = false
+var gamma_unmask_time: float = -1.0
+var gamma_escape_deadline: float = -1.0
+var ksdf_warning_received: bool = false
+var shadow_fang_ambush_sprung: bool = false
+var _gt_ambush_wave_2_launched: bool = false
+var _gt_qship_salvo_launched: bool = false
+var ksdf_exclusion_breach_seconds: float = 0.0
+var neutral_roe_violation: bool = false
+var gamma_boarded: bool = false
 var caledon_orbit_achieved: bool = false
 var boarding_state: int = BoardingState.NOT_AVAILABLE
 var _boarding_start_time: float = -1.0
@@ -361,6 +374,7 @@ var _counter_missile_launch_time: float = -1.0
 var _counter_missile_intercept_time: float = -1.0
 var _counter_missile_hit_probability: float = 0.0
 var _counter_intercept_position_lm: Vector2 = Vector2.ZERO
+var _counter_target_wave: String = ""
 var _offensive_missile_launch_time: float = -1.0
 var _offensive_missile_intercept_time: float = -1.0
 var _offensive_missile_hit_probability: float = 0.0
@@ -399,6 +413,13 @@ func _init(
 		cruiser_group_hull_hp = 120.0
 		cruiser_group_sidewall_hp = 0.0
 		_enemy_cm_salvos_remaining = 2
+	elif is_ghost_trail():
+		star_system_data = StarSystemDataScript.create_new_geneva_system()
+		ew_decoy_charges = 3
+		ew_decoy_max_charges = 3
+		cruiser_group_hull_hp = 100.0
+		cruiser_group_sidewall_hp = 75.0
+		_enemy_cm_salvos_remaining = 3
 
 	_recalculate_ew_state()
 	_simulation = SimulationManager.new(
@@ -412,6 +433,159 @@ func _init(
 
 func is_operation_starfall() -> bool:
 	return mission_data != null and mission_data.mission_id == "mission_02a"
+
+
+func is_ghost_trail() -> bool:
+	return mission_data != null and mission_data.mission_id == "mission_02b"
+
+
+func get_gamma_escape_remaining_seconds() -> float:
+	if not is_ghost_trail() or not gamma_unmasked or gamma_escape_deadline < 0.0:
+		return 0.0
+	if cruiser_group_state == CruiserGroupState.SURRENDERED or cruiser_group_state == CruiserGroupState.DESTROYED:
+		return 0.0
+	return maxf(0.0, gamma_escape_deadline - _simulation.sim_time_seconds)
+
+
+func can_scan_transponder(contact_id: String) -> bool:
+	if not is_ghost_trail() or mission_outcome != MissionOutcome.IN_PROGRESS:
+		return false
+	if contact_id == "convoy_alpha":
+		return not convoy_alpha_scanned and get_target_live_range_lm(contact_id) <= 4.0
+	if contact_id == "convoy_beta":
+		return not convoy_beta_scanned and get_target_live_range_lm(contact_id) <= 4.0
+	if contact_id == "cruisers":
+		return not gamma_unmasked and get_target_live_range_lm(contact_id) <= 4.0
+	return false
+
+
+func scan_transponder(contact_id: String) -> String:
+	if not can_scan_transponder(contact_id):
+		return ""
+	var now: float = _simulation.sim_time_seconds
+	if contact_id == "convoy_alpha":
+		convoy_alpha_scanned = true
+		var msg_a: String = "RANS SPECTRE SCAN: Convoy Alpha transponder authentic (Talos Bulk Ore Haulers). HOLD FIRE."
+		add_cic_log("EW", msg_a, "INFO")
+		return msg_a
+	if contact_id == "convoy_beta":
+		convoy_beta_scanned = true
+		var msg_b: String = "RANS SPECTRE SCAN: Convoy Beta verified neutral (Kagura KSDF Freighter & KCV-07). Maintain 2.0 lm exclusion zone."
+		add_cic_log("EW", msg_b, "INFO")
+		return msg_b
+	if contact_id == "cruisers":
+		gamma_unmasked = true
+		gamma_unmask_time = now
+		gamma_escape_deadline = now + 600.0
+		# Blockade runner blows open concealed weapon bays, fires a surprise 4-missile Q-Ship salvo, and burns hard for Oakhaven!
+		_simulation.set_entity_acceleration("cruisers", _vector(6500.0, 400.0))
+		if not _gt_qship_salvo_launched:
+			_gt_qship_salvo_launched = true
+			var q_state: Dictionary = _simulation.get_entity_state("cruisers")
+			var qx_lm: float = q_state["position"][0] / LIGHT_MINUTE_M
+			var qy_lm: float = q_state["position"][1] / LIGHT_MINUTE_M
+			_launch_enemy_wave("QSHIP", 4, qx_lm, now + 20.0, now + 260.0, qy_lm)
+		_pending_auto_pause_reason = "BLOCKADE RUNNER UNMASKED — Q-SHIP LAUNCHING SURPRISE SALVO & BURNING FOR OAKHAVEN!"
+		var msg_g: String = "BLOCKADE RUNNER UNMASKED! Q-Ship container bays blown open — 4-missile surprise salvo inbound & burning for Oakhaven (10:00)!"
+		add_cic_log("EW", msg_g, "ALERT")
+		return msg_g
+	return ""
+
+
+func _update_ghost_trail_events() -> void:
+	if not is_ghost_trail() or mission_outcome != MissionOutcome.IN_PROGRESS:
+		return
+	var now: float = _simulation.sim_time_seconds
+
+	# Live KSDF 2.0 lm exclusion zone check around neutral Convoy Beta (KCV-07)
+	var beta_range: float = get_target_live_range_lm("convoy_beta")
+	if beta_range < 2.0:
+		if not ksdf_warning_received:
+			ksdf_warning_received = true
+			_pending_auto_pause_reason = "KSDF KCV-07 WARNING — INSIDE 2.0 LM EXCLUSION ZONE!"
+			add_cic_log("COMMS", "KSDF CORVETTE KCV-07: Republic warship, you have breached our 2.0 lm sovereign exclusion zone — alter course immediately!", "ALERT")
+		ksdf_exclusion_breach_seconds += FIXED_STEP_SECONDS
+		if not neutral_roe_violation and ksdf_exclusion_breach_seconds >= 45.0:
+			neutral_roe_violation = true
+			add_cic_log("COMMS", "DIPLOMATIC PROTEST FILED BY KSDF KCV-07 — Sovereign exclusion zone violated (-1 RANS Political Will)!", "ALERT")
+	elif not ksdf_warning_received and now >= 300.0 - ORDER_TIME_EPSILON:
+		ksdf_warning_received = true
+		add_cic_log("COMMS", "KSDF CORVETTE KCV-07: Republic warship, maintain a 2.0 lm exclusion zone around sovereign Kagura cargo.", "INFO")
+
+	# 90 seconds after Convoy Gamma is unmasked — VHN Shadow Fang ambush springs from Hades-2 moon shadow!
+	if (
+		gamma_unmasked
+		and not shadow_fang_ambush_sprung
+		and now >= gamma_unmask_time + 90.0 - ORDER_TIME_EPSILON
+	):
+		shadow_fang_ambush_sprung = true
+		mission_data.destroyer_report_time_seconds = now
+		_pending_auto_pause_reason = "AMBUSH SPRUNG — VHN SHADOW FANG & 2× RAIDER DESTROYERS IGNITING DRIVES!"
+		add_cic_log("EW", "AMBUSH SPRUNG! VHN Shadow Fang & 2× Raider Destroyers emerging from Hades-2 moon shadow!", "ALERT")
+		if not _wave_1_launched:
+			_wave_1_launched = true
+			_launch_enemy_wave(
+				"AMBUSH",
+				mission_data.enemy_missile_data.salvo_size,
+				6.6,
+				now + 40.0,
+				now + 360.0,
+				-1.9
+			)
+			enemy_ai_state = EnemyAIState.AMBUSH_WAVE_1
+
+	# Wave 2 from VHN Shadow Fang (+4 min after Wave 1) if ambush wing is still alive
+	if (
+		shadow_fang_ambush_sprung
+		and not _gt_ambush_wave_2_launched
+		and not forward_wing_defeated
+		and now >= gamma_unmask_time + 330.0 - ORDER_TIME_EPSILON
+	):
+		_gt_ambush_wave_2_launched = true
+		_launch_enemy_wave(
+			"AMBUSH_2",
+			mission_data.enemy_missile_data.salvo_size,
+			6.6,
+			now + 40.0,
+			now + 360.0,
+			-1.9
+		)
+		add_cic_log("EW", "VHN SHADOW FANG LAUNCHING SECOND AMBUSH SALVO!", "ALERT")
+
+	# Destroyer Flank Salvo (+5 min after unmasking) if player has not neutralized the ambush wing
+	if (
+		shadow_fang_ambush_sprung
+		and not flank_salvo_launched
+		and not forward_wing_defeated
+		and now >= gamma_unmask_time + 390.0 - ORDER_TIME_EPSILON
+	):
+		flank_salvo_launched = true
+		_launch_enemy_wave("FLANK", 2, 6.2, now + 35.0, now + 300.0, -1.7)
+		add_cic_log("EW", "VHN AMBUSH DESTROYERS LAUNCHING FLANK SALVO!", "ALERT")
+
+	# If Q-Ship was destroyed while Shadow Fang ambush was active, victory completes once ambush wing is defeated
+	if (
+		cruiser_group_state == CruiserGroupState.DESTROYED
+		and (not shadow_fang_ambush_sprung or forward_wing_defeated)
+	):
+		mission_outcome = MissionOutcome.VICTORY
+		last_defense_outcome = "GAMMA_DESTROYED_PARTIAL_INTEL"
+
+	# Cut Q-Ship escape thrust once crippled or destroyed
+	if cruiser_group_state == CruiserGroupState.SURRENDERED or cruiser_group_state == CruiserGroupState.DESTROYED:
+		_simulation.set_entity_acceleration("cruisers", _vector(0.0, 0.0))
+
+	# Oakhaven hyper-limit escape deadline if Convoy Gamma is still active
+	if (
+		gamma_unmasked
+		and gamma_escape_deadline > 0.0
+		and cruiser_group_state == CruiserGroupState.ACTIVE
+		and now >= gamma_escape_deadline - ORDER_TIME_EPSILON
+	):
+		cruiser_group_state = CruiserGroupState.HYPERED_OUT
+		mission_outcome = MissionOutcome.ESCAPED
+		last_defense_outcome = "GAMMA_ESCAPED_OAKHAVEN"
+		add_cic_log("TACTICAL", "CONVOY GAMMA TRANSLATED TO OAKHAVEN — NAV-CORE LOST!", "ALERT")
 
 
 func get_mission_id() -> String:
@@ -550,6 +724,7 @@ func advance_frame(real_delta_seconds: float, time_multiplier: float) -> void:
 	_update_salvo_warning()
 	_update_missile_events()
 	_update_starfall_events()
+	_update_ghost_trail_events()
 	if (
 		screen_order_state == ScreenOrderState.TRANSMITTING
 		and _simulation.sim_time_seconds
@@ -585,6 +760,11 @@ func get_screen_order_status() -> String:
 
 
 func get_available_contact_ids() -> Array[String]:
+	if is_ghost_trail():
+		var gt_ids: Array[String] = ["convoy_alpha", "convoy_beta", "cruisers"]
+		if shadow_fang_ambush_sprung:
+			gt_ids.append("destroyers")
+		return gt_ids
 	var result: Array[String] = []
 	for contact_id in CONTACT_IDS:
 		if is_operation_starfall() and contact_id == "ghost":
@@ -596,15 +776,71 @@ func get_available_contact_ids() -> Array[String]:
 
 
 func get_contact_definition(contact_id: String) -> Dictionary:
-	if contact_id == "inbound_salvo":
+	if contact_id == "inbound_salvo" or contact_id.begins_with("inbound_salvo:"):
+		var w_tag: String = contact_id.substr(14) if contact_id.begins_with("inbound_salvo:") else ""
+		var title_s: String = (
+			"INBOUND SALVO [%s]" % w_tag
+			if not w_tag.is_empty()
+			else "INBOUND HOSTILE SALVO"
+		)
 		return {
-			"title": "INBOUND HOSTILE SALVO",
+			"title": title_s,
 			"quality": "HIGH",
 			"note": "Incoming anti-ship missiles — use Counter-Missiles (RANS Spitfire) to intercept."
 		}
+	if contact_id == "convoy_alpha":
+		return {
+			"title": "CONVOY ALPHA [VERIFIED CIVILIAN]" if convoy_alpha_scanned else "CONVOY ALPHA (TALOS HAULERS)",
+			"range_light_minutes": 3.8,
+			"report_delay_seconds": 60.0,
+			"visible_at_seconds": 0.0,
+			"quality": "HIGH" if convoy_alpha_scanned else "MEDIUM",
+			"base_uncertainty_light_minutes": 0.04,
+			"note": (
+				"Verified legitimate Talos Bulk Ore Haulers. ROE: HOLD FIRE."
+				if convoy_alpha_scanned
+				else "Merchant ore haulers on the Eastern Trade Lane. Scan transponder in EW within 5.5 lm to verify."
+			)
+		}
+	if contact_id == "convoy_beta":
+		return {
+			"title": "CONVOY BETA [VERIFIED NEUTRAL KSDF]" if convoy_beta_scanned else "CONVOY BETA (KSDF + CORVETTE)",
+			"range_light_minutes": 4.0,
+			"report_delay_seconds": 60.0,
+			"visible_at_seconds": 0.0,
+			"quality": "HIGH" if convoy_beta_scanned else "MEDIUM",
+			"base_uncertainty_light_minutes": 0.04,
+			"note": (
+				"Verified neutral Kagura (KSDF) sovereign freighter + Escort Corvette KCV-07. Maintain 2.0 lm exclusion zone."
+				if convoy_beta_scanned
+				else "Armed neutral convoy broadcasting Kagura (KSDF) sovereign IDs. Scan in EW to verify; do not provoke!"
+			)
+		}
 	assert(CONTACT_DEFINITIONS.has(contact_id), "Unknown contact ID: " + contact_id)
 	var def: Dictionary = CONTACT_DEFINITIONS[contact_id].duplicate()
-	if is_operation_starfall():
+	if is_ghost_trail():
+		match contact_id:
+			"cruisers":
+				def["title"] = (
+					"VHN Q-SHIP 'STARLIGHT' [HOSTILE]"
+					if gamma_unmasked
+					else "CONVOY GAMMA ('STARLIGHT MERCHANT')"
+				)
+				def["range_light_minutes"] = 4.4
+				def["visible_at_seconds"] = 0.0
+				def["quality"] = "HIGH" if gamma_unmasked else "LOW"
+				def["note"] = (
+					"UNMASKED VAELOR BLOCKADE RUNNER! Disable drives (<=45% hull) and board with RANS Talon-1 before Oakhaven escape!"
+					if gamma_unmasked
+					else "Bulk freighter with anomalous grav-drive signature broadcasting a Talos ID. Scan transponder in EW within 5.5 lm!"
+				)
+			"destroyers":
+				def["title"] = "VHN SHADOW FANG AMBUSH WING"
+				def["range_light_minutes"] = 5.8
+				def["visible_at_seconds"] = 0.0
+				def["quality"] = "MEDIUM"
+				def["note"] = "VHN Shadow Fang & 2× Raider Destroyers emerging from Hades-2 moon shadow to cover Convoy Gamma's escape!"
+	elif is_operation_starfall():
 		match contact_id:
 			"ghost":
 				def["title"] = "DEPOT 09 (ANVIL STATION)"
@@ -623,9 +859,8 @@ func get_contact_definition(contact_id: String) -> Dictionary:
 
 
 func get_contact_report(contact_id: String) -> Dictionary:
-	if contact_id == "inbound_salvo":
+	if contact_id == "inbound_salvo" or contact_id.begins_with("inbound_salvo:"):
 		return {"available": false}
-	assert(CONTACT_DEFINITIONS.has(contact_id), "Unknown contact ID: " + contact_id)
 	var definition: Dictionary = get_contact_definition(contact_id)
 	if _simulation.sim_time_seconds < definition["visible_at_seconds"]:
 		return {"available": false}
@@ -712,8 +947,16 @@ func get_tactical_picture() -> Dictionary:
 					incoming["position"],
 					flagship["position"]
 				),
-				"origin_lm": enemy_msl["origin_lm"],
-				"target_lm": enemy_msl["target_lm"],
+				"origin_lm": (
+					_relative_light_minutes(enemy_msl["origin_m"], flagship["position"])
+					if enemy_msl.has("origin_m")
+					else enemy_msl["origin_lm"]
+				),
+				"target_lm": (
+					_relative_light_minutes(enemy_msl["target_m"], flagship["position"])
+					if enemy_msl.has("target_m")
+					else enemy_msl["target_lm"]
+				),
 				"eta_seconds": maxf(0.0, enemy_msl["impact_time"] - _simulation.sim_time_seconds),
 				"hit_probability": -1.0
 			})
@@ -727,8 +970,16 @@ func get_tactical_picture() -> Dictionary:
 					counter["position"],
 					flagship["position"]
 				),
-				"origin_lm": counter_msl["origin_lm"],
-				"target_lm": counter_msl["intercept_position_lm"],
+				"origin_lm": (
+					_relative_light_minutes(counter_msl["origin_m"], flagship["position"])
+					if counter_msl.has("origin_m")
+					else counter_msl["origin_lm"]
+				),
+				"target_lm": (
+					_relative_light_minutes(counter_msl["target_m"], flagship["position"])
+					if counter_msl.has("target_m")
+					else counter_msl["intercept_position_lm"]
+				),
 				"eta_seconds": maxf(0.0, counter_msl["intercept_time"] - _simulation.sim_time_seconds),
 				"hit_probability": _counter_missile_hit_probability
 			})
@@ -742,8 +993,16 @@ func get_tactical_picture() -> Dictionary:
 					offensive["position"],
 					flagship["position"]
 				),
-				"origin_lm": offensive_msl["origin_lm"],
-				"target_lm": offensive_msl["intercept_position_lm"],
+				"origin_lm": (
+					_relative_light_minutes(offensive_msl["origin_m"], flagship["position"])
+					if offensive_msl.has("origin_m")
+					else offensive_msl["origin_lm"]
+				),
+				"target_lm": (
+					_relative_light_minutes(offensive_msl["target_m"], flagship["position"])
+					if offensive_msl.has("target_m")
+					else offensive_msl["intercept_position_lm"]
+				),
 				"eta_seconds": maxf(0.0, offensive_msl["intercept_time"] - _simulation.sim_time_seconds),
 				"hit_probability": _offensive_missile_hit_probability
 			})
@@ -757,8 +1016,16 @@ func get_tactical_picture() -> Dictionary:
 					wmsl["position"],
 					flagship["position"]
 				),
-				"origin_lm": warspite_msl["origin_lm"],
-				"target_lm": warspite_msl["intercept_position_lm"],
+				"origin_lm": (
+					_relative_light_minutes(warspite_msl["origin_m"], flagship["position"])
+					if warspite_msl.has("origin_m")
+					else warspite_msl["origin_lm"]
+				),
+				"target_lm": (
+					_relative_light_minutes(warspite_msl["target_m"], flagship["position"])
+					if warspite_msl.has("target_m")
+					else warspite_msl["intercept_position_lm"]
+				),
 				"eta_seconds": maxf(0.0, warspite_msl["intercept_time"] - _simulation.sim_time_seconds),
 				"hit_probability": _warspite_salvo_hit_probability
 			})
@@ -878,6 +1145,14 @@ func get_tactical_picture() -> Dictionary:
 		"caledon_orbit_achieved": caledon_orbit_achieved,
 		"mission_id": get_mission_id(),
 		"is_operation_starfall": is_operation_starfall(),
+		"is_ghost_trail": is_ghost_trail(),
+		"convoy_alpha_scanned": convoy_alpha_scanned,
+		"convoy_beta_scanned": convoy_beta_scanned,
+		"gamma_unmasked": gamma_unmasked,
+		"gamma_escape_remaining": get_gamma_escape_remaining_seconds(),
+		"shadow_fang_ambush_sprung": shadow_fang_ambush_sprung,
+		"gamma_boarded": gamma_boarded,
+		"neutral_roe_violation": neutral_roe_violation,
 		"tarsis_alarm_triggered": tarsis_alarm_triggered,
 		"tarsis_alarm_reason": tarsis_alarm_reason,
 		"hammerfall_undocked": hammerfall_undocked,
@@ -1133,6 +1408,11 @@ func get_debriefing_summary() -> Dictionary:
 		"caledon_orbit_achieved": caledon_orbit_achieved,
 		"mission_id": get_mission_id(),
 		"is_operation_starfall": is_operation_starfall(),
+		"is_ghost_trail": is_ghost_trail(),
+		"gamma_unmasked": gamma_unmasked,
+		"gamma_boarded": gamma_boarded,
+		"shadow_fang_ambush_sprung": shadow_fang_ambush_sprung,
+		"neutral_roe_violation": neutral_roe_violation,
 		"anvil_station_destroyed": anvil_station_destroyed,
 		"hammerfall_undocked": hammerfall_undocked,
 		"tarsis_alarm_triggered": tarsis_alarm_triggered,
@@ -1151,36 +1431,50 @@ func get_debriefing_summary() -> Dictionary:
 
 
 func can_fire_counter_missile() -> bool:
+	var allow_multi_wave: bool = is_ghost_trail() or is_operation_starfall()
 	return (
 		alert_state == AlertState.BATTLE_STATIONS
 		and mission_outcome == MissionOutcome.IN_PROGRESS
 		and not get_reported_inbound_enemy_missiles().is_empty()
 		and counter_salvos_remaining > 0
 		and counter_missile_state != CounterMissileState.TRANSMITTING
-		and counter_missile_state != CounterMissileState.IN_FLIGHT
+		and (allow_multi_wave or counter_missile_state != CounterMissileState.IN_FLIGHT)
 		and get_counter_reload_remaining_seconds() <= ORDER_TIME_EPSILON
 	)
 
 
-func fire_counter_missile() -> bool:
+func fire_counter_missile(target_wave: String = "") -> bool:
 	if not can_fire_counter_missile():
 		return false
 	counter_salvos_remaining -= 1
+	_counter_target_wave = target_wave
 	counter_missile_state = CounterMissileState.TRANSMITTING
 	_counter_missile_launch_time = (
 		_simulation.sim_time_seconds + mission_data.order_resolution_seconds
 	)
+	var cm_reload_s: float = 45.0 if (is_ghost_trail() or is_operation_starfall()) else mission_data.salvo_reload_seconds
 	_counter_reload_ready_time = (
-		_counter_missile_launch_time + mission_data.salvo_reload_seconds
+		_counter_missile_launch_time + cm_reload_s
 	)
 	return true
 
 
 func _launch_counter_missile() -> void:
-	var inbound_targets: Array[Dictionary] = get_reported_inbound_enemy_missiles()
-	if inbound_targets.is_empty():
+	var all_inbound: Array[Dictionary] = get_reported_inbound_enemy_missiles()
+	if all_inbound.is_empty():
 		counter_missile_state = CounterMissileState.FAILED
 		return
+
+	# If the player explicitly locked a specific inbound missile wave (e.g. "AMBUSH" vs "QSHIP"),
+	# prioritize missiles from THAT wave so they can defend against multiple launchers independently!
+	var inbound_targets: Array[Dictionary] = []
+	if not _counter_target_wave.is_empty():
+		for m in all_inbound:
+			if str(m.get("wave", "")) == _counter_target_wave:
+				inbound_targets.append(m)
+	if inbound_targets.is_empty():
+		inbound_targets = all_inbound
+	_counter_target_wave = ""
 
 	_counter_salvo_seq += 1
 	var launcher: Dictionary = _simulation.get_entity_state("spitfire")
@@ -1240,7 +1534,9 @@ func _launch_counter_missile() -> void:
 			"target_id": target_entry["id"],
 			"state": CounterMissileState.IN_FLIGHT,
 			"origin_lm": _relative_light_minutes(launch_position, flagship["position"]),
+			"origin_m": launch_position.duplicate(),
 			"intercept_position_lm": intercept_lm,
+			"target_m": aim_point.duplicate(),
 			"intercept_time": abs_intercept_time
 		})
 		if abs_intercept_time < earliest_intercept_time:
@@ -1343,12 +1639,23 @@ func get_counter_missile_hit_probability() -> float:
 
 
 func can_fire_offensive_salvo() -> bool:
+	var dd_reported: bool = (
+		shadow_fang_ambush_sprung
+		if is_ghost_trail()
+		else (_simulation.sim_time_seconds >= mission_data.destroyer_report_time_seconds - ORDER_TIME_EPSILON)
+	)
+	var range_ok: bool = (not is_ghost_trail()) or (get_target_live_range_lm("destroyers") <= 12.0)
+	var has_ammo: bool = (
+		offensive_salvos_remaining > 0
+		or (is_ghost_trail() and warspite_salvos_remaining > 0)
+	)
 	return (
 		alert_state == AlertState.BATTLE_STATIONS
 		and mission_outcome == MissionOutcome.IN_PROGRESS
-		and _simulation.sim_time_seconds >= mission_data.destroyer_report_time_seconds - ORDER_TIME_EPSILON
+		and dd_reported
+		and range_ok
 		and not forward_wing_defeated
-		and offensive_salvos_remaining > 0
+		and has_ammo
 		and offensive_missile_state != OffensiveMissileState.TRANSMITTING
 		and offensive_missile_state != OffensiveMissileState.IN_FLIGHT
 		and get_offensive_reload_remaining_seconds() <= ORDER_TIME_EPSILON
@@ -1358,7 +1665,10 @@ func can_fire_offensive_salvo() -> bool:
 func fire_offensive_salvo() -> bool:
 	if not can_fire_offensive_salvo():
 		return false
-	offensive_salvos_remaining -= 1
+	if offensive_salvos_remaining > 0:
+		offensive_salvos_remaining -= 1
+	elif is_ghost_trail() and warspite_salvos_remaining > 0:
+		warspite_salvos_remaining -= 1
 	offensive_missile_state = OffensiveMissileState.TRANSMITTING
 	_offensive_missile_launch_time = (
 		_simulation.sim_time_seconds + mission_data.order_resolution_seconds
@@ -1508,7 +1818,9 @@ func _launch_offensive_missile() -> void:
 			"id": missile_id,
 			"state": OffensiveMissileState.IN_FLIGHT,
 			"origin_lm": _relative_light_minutes(launch_position, flagship["position"]),
+			"origin_m": launch_position.duplicate(),
 			"intercept_position_lm": intercept_lm,
+			"target_m": aim_point.duplicate(),
 			"intercept_time": abs_intercept_time
 		})
 		if abs_intercept_time < earliest_intercept_time:
@@ -1774,7 +2086,7 @@ func can_order_intercept_course(target_course: int) -> bool:
 		)
 	if target_course == InterceptCourse.ORBIT_CALEDON:
 		return can_order_caledon_orbit()
-	var alert_ok: bool = (alert_state == AlertState.BATTLE_STATIONS) or is_operation_starfall()
+	var alert_ok: bool = (alert_state == AlertState.BATTLE_STATIONS) or is_operation_starfall() or is_ghost_trail()
 	return (
 		alert_ok
 		and can_plot_cruiser_intercept()
@@ -1818,6 +2130,10 @@ func get_target_live_range_lm(contact_id: String) -> float:
 		entity_id = "cruisers"
 	elif contact_id == "destroyers":
 		entity_id = "forward_wing"
+	elif is_ghost_trail() and contact_id == "convoy_alpha":
+		entity_id = "convoy_alpha"
+	elif is_ghost_trail() and contact_id == "convoy_beta":
+		entity_id = "convoy_beta"
 	else:
 		return INF
 	var target: Dictionary = _simulation.get_entity_state(entity_id)
@@ -1838,16 +2154,16 @@ func get_tactical_options_for_target(contact_id: String) -> Array[Dictionary]:
 		return options
 	if is_destroyers and forward_wing_defeated:
 		return options
-	if is_cruisers and are_cruisers_neutralized():
+	if is_cruisers and (are_cruisers_neutralized() or (is_ghost_trail() and not gamma_unmasked)):
 		return options
 
 	var live_range: float = get_target_live_range_lm(contact_id)
 	var battle_ready: bool = (alert_state == AlertState.BATTLE_STATIONS)
 	var reload_total: float = maxf(1.0, mission_data.salvo_reload_seconds)
 
-	# 1. Escort Strike Missiles (RANS Gallant — effective against destroyer/light targets within 4.0 lm)
+	# 1. Escort Strike Missiles (RANS Gallant — effective against destroyer/light targets within 4.0 lm, or 12.0 lm in Ghost Trail)
 	if is_destroyers:
-		var max_r: float = 4.0
+		var max_r: float = 12.0 if is_ghost_trail() else 4.0
 		var reload_rem: float = get_offensive_reload_remaining_seconds()
 		var ready: bool = can_fire_offensive_salvo()
 		var pct: float = 100.0
@@ -1856,7 +2172,7 @@ func get_tactical_options_for_target(contact_id: String) -> Array[Dictionary]:
 			get_offensive_salvo_hit_probability() * 100.0
 		]
 		var accent: String = "GHOST"
-		if offensive_salvos_remaining <= 0:
+		if offensive_salvos_remaining <= 0 and not (is_ghost_trail() and warspite_salvos_remaining > 0):
 			pct = 0.0
 			btn_txt = "MAGAZINES DEPLETED (0/%d)" % mission_data.offensive_salvo_charges
 			accent = "MUTED"
@@ -2001,6 +2317,8 @@ func get_warspite_broadside_eta_remaining_seconds() -> float:
 
 
 func can_fire_warspite_broadside() -> bool:
+	if is_ghost_trail() and not gamma_unmasked:
+		return false
 	var arc_ok: bool = (not bearing_driven_aspect) or is_broadside_bearing_on_cruisers()
 	return (
 		alert_state == AlertState.BATTLE_STATIONS
@@ -2044,10 +2362,10 @@ func fire_tot_salvo() -> bool:
 	tot_salvo_bonus_active = true
 	tot_salvos_fired += 1
 	warspite_salvos_remaining -= 1
-	if offensive_salvos_remaining >= 1:
-		offensive_salvos_remaining -= 1
-	else:
+	if warspite_salvos_remaining >= 1:
 		warspite_salvos_remaining -= 1
+	else:
+		offensive_salvos_remaining -= 1
 	warspite_salvo_state = OffensiveMissileState.TRANSMITTING
 	var delay_s: float = get_effective_order_resolution_seconds()
 	_warspite_salvo_launch_time = _simulation.sim_time_seconds + delay_s
@@ -2242,10 +2560,10 @@ func can_hail_contact(contact_id: String) -> bool:
 
 
 func get_hail_round_trip_seconds(contact_id: String) -> float:
-	if contact_id == "inbound_salvo":
+	if contact_id == "inbound_salvo" or contact_id.begins_with("inbound_salvo:"):
 		return 0.0
-	assert(CONTACT_DEFINITIONS.has(contact_id), "Unknown contact ID: " + contact_id)
-	return CONTACT_DEFINITIONS[contact_id]["report_delay_seconds"] * 2.0
+	var def: Dictionary = get_contact_definition(contact_id)
+	return float(def.get("report_delay_seconds", 60.0)) * 2.0
 
 
 func hail_contact(contact_id: String) -> bool:
@@ -2299,6 +2617,31 @@ func _update_hail_events() -> void:
 
 func _resolve_hail_response() -> void:
 	hail_unread = true
+	if is_ghost_trail():
+		if hail_target_contact_id == "convoy_alpha":
+			convoy_alpha_scanned = true
+			hail_state = HailState.RESPONSE_RECEIVED
+			hail_response_text = (
+				"[TALOS ORE HAULER 'IRON DRIFT'] \"Easy there, Republic cruiser! We're registered Talos bulk ore haulers "
+				+ "bound for New Geneva Free-Port — transmitting manifest and transponder key now.\""
+			)
+			return
+		if hail_target_contact_id == "convoy_beta":
+			convoy_beta_scanned = true
+			hail_state = HailState.RESPONSE_RECEIVED
+			hail_response_text = (
+				"[KSDF CORVETTE KCV-07] \"Republic warship, this convoy travels under the Kagura Neutrality Accord. "
+				+ "Maintain a 2.0 lm exclusion zone — our PD grids are hot.\""
+			)
+			return
+		if hail_target_contact_id == "cruisers" and not gamma_unmasked:
+			scan_transponder("cruisers")
+			hail_state = HailState.RESPONSE_RECEIVED
+			hail_response_text = (
+				"[ENCRYPTED DISTRESS BURST — 'STARLIGHT MERCHANT'] Transponder authentication FAILED! "
+				+ "Cargo bays are blowing open — Vaelor Q-Ship burning hard for the Oakhaven hyper-limit!"
+			)
+			return
 	if hail_target_contact_id == "ghost":
 		hail_state = HailState.NO_RESPONSE
 		hail_response_text = (
@@ -2394,9 +2737,23 @@ func _evaluate_cruiser_morale() -> void:
 		enemy_ai_state = EnemyAIState.RETREATING
 		if is_operation_starfall():
 			anvil_station_destroyed = true
+		elif is_ghost_trail():
+			if not shadow_fang_ambush_sprung or forward_wing_defeated:
+				mission_outcome = MissionOutcome.VICTORY
+				last_defense_outcome = "GAMMA_DESTROYED_PARTIAL_INTEL"
+			else:
+				add_cic_log("TACTICAL", "VHN Q-SHIP DESTROYED — Defeat the VHN Shadow Fang Ambush Wing to salvage wreckage!", "INFO")
 		return
 	if is_operation_starfall():
 		# Orbital drydock Depot 09 (Anvil Station) cannot disengage, surrender, or hyper out!
+		return
+	if is_ghost_trail():
+		# Convoy Gamma surrenders & cuts drives once crippled below 35% hull (watch out for ToT overkill!)
+		if gamma_unmasked and cruiser_group_hull_hp <= 35.0:
+			cruiser_group_state = CruiserGroupState.SURRENDERED
+			enemy_ai_state = EnemyAIState.RETREATING
+			_simulation.set_entity_acceleration("cruisers", _vector(0.0, 0.0))
+			add_cic_log("TACTICAL", "VHN Q-SHIP 'STARLIGHT' DRIVES CRIPPLED — Launch RANS Talon-1 in FLAG COMMS to capture nav-core!", "SUCCESS")
 		return
 	var live_range: float = get_cruiser_live_range_lm()
 	if (
@@ -2422,7 +2779,7 @@ func _evaluate_cruiser_morale() -> void:
 
 
 func can_order_caledon_orbit() -> bool:
-	if is_operation_starfall():
+	if is_operation_starfall() or is_ghost_trail():
 		return false
 	return (
 		mission_outcome == MissionOutcome.IN_PROGRESS
@@ -3583,6 +3940,9 @@ func _before_simulation_step() -> void:
 	):
 		screen_order_state = ScreenOrderState.ACTIVE
 	if screen_order_state != ScreenOrderState.ACTIVE:
+		# Keep escorts matching Warspite's cruise/maneuver acceleration so TG 14.2 flies together!
+		_simulation.set_entity_acceleration("spitfire", ws_accel)
+		_simulation.set_entity_acceleration("gallant", ws_accel)
 		return
 
 	var flagship: Dictionary = _simulation.get_entity_state("warspite")
@@ -3727,11 +4087,20 @@ func _update_missile_guidance() -> void:
 				boarding_state = BoardingState.COMPLETED
 				intel_captured = true
 				captured_faction_name = "The Vaelor Hegemony"
-				captured_intel_summary = (
-					"Captured encrypted nav-cores from VHCS Iron Talon & VHCS Black Spire (3rd Raider Squadron, "
-					+ "The Vaelor Hegemony). Unlocks covert branch 'Operation Starfall' and grants +10% EW Track Quality "
-					+ "against Vaelor Hegemony warships."
-				)
+				if is_ghost_trail():
+					gamma_boarded = true
+					captured_intel_summary = (
+						"Captured live Vaelor Hegemony transponder & nav-core from disguised Q-Ship 'Starlight Merchant'! "
+						+ "Traces raider logistics directly to Depot 09 (Anvil Station) in Tarsis Reach."
+					)
+					mission_outcome = MissionOutcome.VICTORY
+					last_defense_outcome = "GHOST_TRAIL_DECISIVE_VICTORY"
+				else:
+					captured_intel_summary = (
+						"Captured encrypted nav-cores from VHCS Iron Talon & VHCS Black Spire (3rd Raider Squadron, "
+						+ "The Vaelor Hegemony). Unlocks covert branch 'Operation Starfall' and grants +10% EW Track Quality "
+						+ "against Vaelor Hegemony warships."
+					)
 				if auto_pause_on_salvo_warning:
 					_pending_auto_pause_reason = "MARINE INTEL CAPTURED — THE VAELOR HEGEMONY IDENTIFIED"
 			elif elapsed >= 70.0:
@@ -3773,9 +4142,9 @@ func _find_enemy_missile(missile_id: String) -> Dictionary:
 
 
 func _update_missile_events() -> void:
-	# Mission 02A (Operation Starfall) launches all enemy salvos via relative-timed _update_starfall_events()
-	# so sneaking past T+20:00 never fires stale-timestamp waves or instant-impact salvos!
-	var allow_scheduled_enemy_waves: bool = not is_operation_starfall()
+	# Mission 02A & 02B launch all enemy salvos via relative-timed mission event hooks
+	# so long stealth/recon approaches never fire stale-timestamp waves!
+	var allow_scheduled_enemy_waves: bool = (not is_operation_starfall()) and (not is_ghost_trail())
 	if (
 		allow_scheduled_enemy_waves
 		and not _wave_1_launched
@@ -4062,7 +4431,8 @@ func _launch_enemy_wave(
 	salvo_count: int,
 	launch_range_lm: float,
 	report_time: float,
-	impact_time: float
+	impact_time: float,
+	origin_y_lm: float = 0.0
 ) -> void:
 	var count: int = maxi(1, salvo_count)
 	var spread_lm: float = mission_data.enemy_missile_data.lateral_spread_lm
@@ -4072,7 +4442,7 @@ func _launch_enemy_wave(
 			0.0 if count == 1
 			else (float(i) / float(count - 1) - 0.5) * 2.0
 		)
-		var origin_lm: Vector2 = Vector2(launch_range_lm, offset_fraction * spread_lm)
+		var origin_lm: Vector2 = Vector2(launch_range_lm, origin_y_lm + offset_fraction * spread_lm)
 		var origin_m: PackedFloat64Array = _vector(
 			origin_lm.x * LIGHT_MINUTE_M,
 			origin_lm.y * LIGHT_MINUTE_M
@@ -4081,7 +4451,11 @@ func _launch_enemy_wave(
 		var aim_dx: float = flagship_now["position"][0] - origin_m[0]
 		var aim_dy: float = flagship_now["position"][1] - origin_m[1]
 		var aim_dist: float = sqrt(aim_dx * aim_dx + aim_dy * aim_dy)
-		var nom_speed: float = _vector_length(origin_m) / flight_seconds
+		var nom_speed: float = (
+			minf(aim_dist / flight_seconds, LIGHT_SPEED_MPS * 0.45)
+			if (is_ghost_trail() or is_operation_starfall()) and aim_dist > 1.0
+			else _vector_length(origin_m) / flight_seconds
+		)
 		var velocity_m: PackedFloat64Array = (
 			_vector(aim_dx / aim_dist * nom_speed, aim_dy / aim_dist * nom_speed)
 			if aim_dist > 1.0
@@ -4099,7 +4473,9 @@ func _launch_enemy_wave(
 			"wave": wave_tag,
 			"state": EnemyMissileState.INBOUND,
 			"origin_lm": origin_lm,
+			"origin_m": origin_m.duplicate(),
 			"target_lm": Vector2.ZERO,
+			"target_m": flagship_now["position"].duplicate(),
 			"report_time": report_time,
 			"impact_time": impact_time,
 			"fuel_end_time": impact_time + 180.0,
@@ -4173,6 +4549,18 @@ func _vector_length(value: PackedFloat64Array) -> float:
 
 func get_next_event_text() -> String:
 	var time_now: float = _simulation.sim_time_seconds
+	if is_ghost_trail():
+		if mission_outcome == MissionOutcome.VICTORY:
+			return "Ghost Trail accomplished — Vaelor unmasked!"
+		if mission_outcome == MissionOutcome.DEFEAT:
+			return "Ghost Trail failed — flagship destroyed"
+		if mission_outcome == MissionOutcome.ESCAPED:
+			return "Interdiction failed — runner escaped"
+		if not gamma_unmasked:
+			return "ROE HOLD · Close <=4.0 lm to scan convoys"
+		if cruiser_group_state == CruiserGroupState.SURRENDERED:
+			return "Q-SHIP CRIPPLED · Launch Marines in COMMS!"
+		return "Q-SHIP FLEEING · Oakhaven ETA %s" % _format_duration(get_gamma_escape_remaining_seconds())
 	if is_operation_starfall():
 		if mission_outcome == MissionOutcome.VICTORY:
 			return "Operation Starfall accomplished — Anvil Station destroyed"
@@ -4256,16 +4644,19 @@ func _register_scenario_entities() -> void:
 	)
 	_register_at_mission_start(
 		"forward_wing",
-		_vector(2.0 * LIGHT_MINUTE_M, 0.0),
-		_vector(-enemy_speed, 0.3 * enemy_speed),
+		_vector((6.6 if is_ghost_trail() else 2.0) * LIGHT_MINUTE_M, (-1.9 if is_ghost_trail() else 0.0) * LIGHT_MINUTE_M),
+		zero if is_ghost_trail() else _vector(-enemy_speed, 0.3 * enemy_speed),
 		zero
 	)
 	_register_at_mission_start(
 		"cruisers",
-		_vector((7.8 if is_operation_starfall() else 8.0) * LIGHT_MINUTE_M, 0.0),
-		zero if is_operation_starfall() else _vector(-0.25 * enemy_speed, -0.1 * enemy_speed),
+		_vector((5.8 if is_ghost_trail() else (7.8 if is_operation_starfall() else 8.0)) * LIGHT_MINUTE_M, (0.3 if is_ghost_trail() else 0.0) * LIGHT_MINUTE_M),
+		_vector(0.22 * enemy_speed, 0.02 * enemy_speed) if is_ghost_trail() else (zero if is_operation_starfall() else _vector(-0.25 * enemy_speed, -0.1 * enemy_speed)),
 		zero
 	)
+	if is_ghost_trail():
+		_register_at_mission_start("convoy_alpha", _vector(5.2 * LIGHT_MINUTE_M, 2.2 * LIGHT_MINUTE_M), _vector(0.25 * enemy_speed, -0.05 * enemy_speed), zero)
+		_register_at_mission_start("convoy_beta", _vector(5.6 * LIGHT_MINUTE_M, -2.1 * LIGHT_MINUTE_M), _vector(0.25 * enemy_speed, 0.04 * enemy_speed), zero)
 
 
 func _register_at_mission_start(
@@ -4296,6 +4687,10 @@ func _target_entity_id(contact_id: String) -> String:
 			return "forward_wing"
 		"cruisers":
 			return "cruisers"
+		"convoy_alpha":
+			return "convoy_alpha"
+		"convoy_beta":
+			return "convoy_beta"
 	assert(false, "Unknown contact ID: " + contact_id)
 	return ""
 

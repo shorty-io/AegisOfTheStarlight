@@ -229,6 +229,109 @@ static func create_tarsis_reach_system() -> Resource:
 	return sys
 
 
+static func create_new_geneva_system() -> Resource:
+	# GDD §4.5 & §8 — New Geneva (Mission 02B: Ghost Trail)
+	# G8V star; 10.1 lm (1.21 AU) hyper-limit radius; contested Talos Confederacy border hub
+	var sys = new()
+	sys.system_name = "New Geneva"
+	sys.faction_tag = "TDF · Talos Confederacy Contested Border Hub"
+	sys.star_name = "New Geneva"
+	sys.spectral_class = "G8V Yellow Main Sequence"
+	sys.star_mass_solar = 0.92
+	sys.star_color = Color(1.0, 0.92, 0.72)
+	sys.hyper_limit_lm = 10.1
+	sys.hyper_limit_au = 1.21
+	# Exact triangle solution:
+	# - Distance(Star, New Geneva II at (8.0, 0.0)) = 7.98 lm (0.96 AU)
+	# - Distance(Star, TG 14.2 at (0.0, 0.0)) = 9.45 lm (just inside 10.1 lm Hyper-Limit!)
+	sys.star_world_origin_lm = Vector2(5.12, -7.94)
+
+	var concord_angle: float = atan2(7.94, 2.88)
+	var boreas_angle: float = deg_to_rad(32.0)
+
+	sys.bodies = [
+		{
+			"id": "new_geneva_i",
+			"name": "NEW GENEVA I (PYRE)",
+			"short_name": "PYRE",
+			"orbit_au": 0.41,
+			"orbit_lm": 3.41,
+			"angle_rad": deg_to_rad(-138.0),
+			"radius_px": 4.0,
+			"color": Color(0.78, 0.50, 0.32),
+			"has_rings": false,
+			"stations": [],
+			"trojans": [],
+			"notes": "Arid inner world (0.41 AU). Heavy solar static."
+		},
+		{
+			"id": "new_geneva_ii",
+			"name": "NEW GENEVA II (CONCORD)",
+			"short_name": "NEW GENEVA II",
+			"orbit_au": 0.96,
+			"orbit_lm": 7.98,
+			"angle_rad": concord_angle,
+			"radius_px": 7.4,
+			"color": Color(0.46, 0.72, 0.64),
+			"has_rings": false,
+			"stations": ["Geneva Free-Port", "Hades-2 Outer Moon"],
+			"trojans": [],
+			"notes": "Bustling Talos Confederacy trade hub (0.96 AU). High civilian freighter traffic; outer moon Hades-2 creates a deep passive-sensor shadow."
+		},
+		{
+			"id": "new_geneva_iii",
+			"name": "NEW GENEVA III (BOREAS)",
+			"short_name": "BOREAS (GAS GIANT)",
+			"orbit_au": 3.60,
+			"orbit_lm": 29.94,
+			"angle_rad": boreas_angle,
+			"radius_px": 9.4,
+			"color": Color(0.68, 0.74, 0.84),
+			"has_rings": true,
+			"stations": [],
+			"trojans": [
+				{"label": "TDF TRAFFIC BEACON", "angle_rad": boreas_angle + PI / 3.0}
+			],
+			"notes": "Ringed outer gas giant (3.60 AU) marking the Eastern Trade Lane freight corridor."
+		}
+	]
+
+	sys.hyper_junctions = [
+		{
+			"destination": "CALEDON",
+			"faction": "CSDF · Northern Corridor",
+			"angle_rad": deg_to_rad(122.0),
+			"color": Color(0.32, 0.92, 0.68)
+		},
+		{
+			"destination": "OAKHAVEN",
+			"faction": "VHN Occupied · Blockade Escape Vector",
+			"angle_rad": deg_to_rad(14.0),
+			"color": Color(1.0, 0.36, 0.32)
+		},
+		{
+			"destination": "TARSIS REACH",
+			"faction": "Vaelor Hegemony",
+			"angle_rad": deg_to_rad(342.0),
+			"color": Color(0.95, 0.48, 0.34)
+		},
+		{
+			"destination": "VESPERA",
+			"faction": "RANS · Republic Border",
+			"angle_rad": deg_to_rad(218.0),
+			"color": Color(0.30, 0.80, 1.0)
+		},
+		{
+			"destination": "CINDER",
+			"faction": "Talos Confederacy",
+			"angle_rad": deg_to_rad(282.0),
+			"color": Color(0.95, 0.78, 0.34)
+		}
+	]
+
+	return sys
+
+
 func get_body_world_lm(body: Dictionary) -> Vector2:
 	var r: float = float(body["orbit_lm"])
 	var a: float = float(body["angle_rad"])

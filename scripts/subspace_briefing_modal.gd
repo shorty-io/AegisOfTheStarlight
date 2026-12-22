@@ -192,11 +192,22 @@ func _init(p_mission_id: String = "mission_01") -> void:
 
 
 func _active_video_path() -> String:
-	return VIDEO_BRIEFING_PATH_M02A if mission_id == "mission_02a" else VIDEO_BRIEFING_PATH
+	if mission_id == "mission_02a":
+		return VIDEO_BRIEFING_PATH_M02A
+	if mission_id == "mission_02b":
+		return "res://assets/video/briefing_m02b.ogv"
+	return VIDEO_BRIEFING_PATH
 
 
 func _active_subtitle_cues() -> Array[Dictionary]:
-	return VIDEO_SUBTITLE_CUES_M02A if mission_id == "mission_02a" else VIDEO_SUBTITLE_CUES
+	if mission_id == "mission_02a":
+		return VIDEO_SUBTITLE_CUES_M02A
+	if mission_id == "mission_02b":
+		return [
+			{"t": 0.0, "sub": "[ADM. VANCE] \"Commander. Those raiders in Caledon remain unmasked. Republic Naval Intelligence has traced anomalous bulk-freighter traffic through New Geneva toward Oakhaven.\""},
+			{"t": 8.0, "sub": "[CMDR. THORNE] \"Three convoys crowd the lane—including neutral Kagura sovereign freighters. Scan transponders with RANS Spectre within 5.5 lm, unmask the blockade runner, cripple its drives, and board it before it escapes.\""}
+		]
+	return VIDEO_SUBTITLE_CUES
 
 
 func _ready() -> void:
@@ -388,6 +399,22 @@ func _process(delta: float) -> void:
 
 func _play_next_segment() -> void:
 	_segment_index += 1
+	if mission_id != "mission_01":
+		var cues: Array[Dictionary] = _active_subtitle_cues()
+		if _segment_index >= cues.size():
+			_speaking = false
+			if _feed_overlay != null:
+				_feed_overlay.transmission_ended = true
+			_status_label.text = "ENCRYPTED TEXT BRIEFING COMPLETE — READY TO ASSUME COMMAND."
+			_status_label.add_theme_color_override("font_color", COLOR_FRIENDLY)
+			return
+		_subtitle_label.text = cues[_segment_index]["sub"]
+		_status_label.text = "ENCRYPTED SUBSPACE DIRECTIVE  (%d / %d)" % [_segment_index + 1, cues.size()]
+		_status_label.add_theme_color_override("font_color", COLOR_GOLD)
+		_speaking = true
+		_segment_pause_timer = 6.0
+		return
+
 	if _segment_index >= BRIEFING_SEGMENTS.size():
 		_speaking = false
 		if _feed_overlay != null:
@@ -459,7 +486,7 @@ func _load_texture_variant(base_name: String) -> Texture2D:
 
 
 func _load_portraits() -> void:
-	if mission_id == "mission_02a":
+	if mission_id == "mission_02a" or mission_id == "mission_02b":
 		_tex_closed = _load_texture_variant("starfall_briefing_duo")
 		_tex_mid = _tex_closed
 		_tex_open = _tex_closed
@@ -535,7 +562,11 @@ func _build_ui() -> void:
 	hdr_left.add_child(_make_label(
 		"MISSION 02A: OPERATION STARFALL  —  EYES-ONLY BRIEFING"
 		if mission_id == "mission_02a"
-		else "MISSION 01: DIPLOMATIC IMMUNITY  —  EYES-ONLY BRIEFING",
+		else (
+			"MISSION 02B: GHOST TRAIL  —  EYES-ONLY BRIEFING"
+			if mission_id == "mission_02b"
+			else "MISSION 01: DIPLOMATIC IMMUNITY  —  EYES-ONLY BRIEFING"
+		),
 		18,
 		COLOR_TEXT
 	))
@@ -595,7 +626,7 @@ func _build_ui() -> void:
 	clip_box.add_child(_video_player)
 
 	_feed_overlay = SubspaceFeedOverlay.new()
-	if mission_id == "mission_02a":
+	if mission_id == "mission_02a" or mission_id == "mission_02b":
 		_feed_overlay.speaker_line_1 = "ADM. A. VANCE & CMDR. C. THORNE (RNI)"
 		_feed_overlay.speaker_line_2 = "HOME FLEET COMMAND & NAVAL INTELLIGENCE"
 	_feed_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -652,6 +683,43 @@ func _build_ui() -> void:
 		rcol.add_child(_make_label("STANDING ORDERS", 10, COLOR_MUTED))
 		rcol.add_child(_make_label(
 			"• Approach on PASSIVE EMCON; deploy Spectre's Ghost Decoy in EW to spoof VHN pickets\n• Strike Anvil inside 7.0 lm before Hammerfall spools up (06:00)\n• Extract before Relief Squadron arrives (20:00)",
+			11,
+			COLOR_MUTED,
+			true
+		))
+	elif mission_id == "mission_02b":
+		rcol.add_child(_make_label("TACTICAL SUMMARY  ·  NEW GENEVA", 11, COLOR_GHOST))
+
+		rcol.add_child(_make_label("TASK GROUP 14.2", 10, COLOR_MUTED))
+		rcol.add_child(_make_label(
+			"• RANS Warspite (CL-14) — Flagship\n• RANS Spitfire (DD-42) & Gallant (DD-47)\n• RANS Spectre (FF-19) — Transponder Scanners",
+			11,
+			COLOR_TEXT,
+			true
+		))
+
+		rcol.add_child(HSeparator.new())
+		rcol.add_child(_make_label("RULES OF ENGAGEMENT  (STRICT)", 10, COLOR_ALERT))
+		rcol.add_child(_make_label(
+			"3 merchant convoys crowd the lane (including neutral Kagura KSDF Escort Corvette KCV-07). Do NOT fire on unverified hulls!",
+			11,
+			COLOR_GOLD,
+			true
+		))
+
+		rcol.add_child(HSeparator.new())
+		rcol.add_child(_make_label("PRIMARY OBJECTIVE", 10, COLOR_MUTED))
+		rcol.add_child(_make_label(
+			"Scan convoys in EW (<=5.5 lm), unmask the disguised Vaelor Q-Ship, cripple its drives (<=45% hull), and board with RANS Talon-1 before Oakhaven escape.",
+			11,
+			COLOR_FRIENDLY,
+			true
+		))
+
+		rcol.add_child(HSeparator.new())
+		rcol.add_child(_make_label("STANDING ORDERS", 10, COLOR_MUTED))
+		rcol.add_child(_make_label(
+			"• Interrogate transponders in EW Station\n• Brace for Vaelor ambush from Hades-2 moon shadow\n• Board the crippled Q-Ship via FLAG COMMS",
 			11,
 			COLOR_MUTED,
 			true

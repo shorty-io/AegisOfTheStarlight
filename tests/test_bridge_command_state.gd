@@ -231,6 +231,7 @@ func _initialize() -> void:
 	_run_combat_intensity_tests()
 	_run_campaign_state_tests()
 	_run_operation_starfall_tests()
+	_run_ghost_trail_tests()
 
 	if failures == 0:
 		print("Bridge command state tests passed.")
@@ -1369,6 +1370,60 @@ func _run_operation_starfall_tests() -> void:
 	camp.record_mission_02a_result("VICTORY", true, true, 1200.0)
 	_check_equal(int(camp.faction_modifiers.get("VHN", {}).get("industry", 0)), -2, "Operation Starfall victory inflicts -2 VHN Industrial Capacity")
 	_check_equal(int(camp.faction_modifiers.get("VHN", {}).get("economy", 0)), -1, "Operation Starfall victory inflicts -1 VHN Economic Output")
+	camp.free()
+
+
+func _run_ghost_trail_tests() -> void:
+	var CampaignScript = preload("res://scripts/campaign_state.gd")
+	var m02b = MissionDataScript.create_mission_02b_ghost_trail(20261222)
+	var st = BridgeState.new(20261222, m02b)
+
+	# 1. New Geneva atlas + 3 merchant convoys visible; ROE blocks firing before unmasking
+	_check(st.is_ghost_trail(), "Mission 02B reports is_ghost_trail() = true")
+	_check_equal(st.star_system_data.system_name, "New Geneva", "Ghost Trail loads New Geneva system atlas")
+	_check_near(st.star_system_data.hyper_limit_lm, 10.1, "New Geneva hyper-limit is 10.1 lm")
+	_check_equal(st.get_available_contact_ids(), ["convoy_alpha", "convoy_beta", "cruisers"], "All 3 merchant convoys are visible at T+00:00 while Shadow Fang lurks hidden")
+	st.toggle_alert_state()
+	_check(not st.can_fire_warspite_broadside(), "Strict ROE prevents firing on unverified Convoy Gamma before transponder scan")
+
+	# 2. Moving convoys start outside 4.0 lm scan range; closing within 4.0 lm lets Spectre verify Alpha/Beta and unmask Gamma
+	_check(not st.can_scan_transponder("cruisers"), "Convoys start beyond 4.0 lm scanner range — requires real approach maneuver")
+	st._simulation._entities["warspite"]["position"] = PackedFloat64Array([3.6 * BridgeState.LIGHT_MINUTE_M, 0.2 * BridgeState.LIGHT_MINUTE_M])
+	_check(st.can_scan_transponder("convoy_alpha"), "Convoy Alpha is scannable once closed within 4.0 lm")
+	_check(not st.scan_transponder("convoy_alpha").is_empty(), "Scanning Convoy Alpha verifies Talos Bulk Ore Haulers")
+	_check(st.convoy_alpha_scanned, "convoy_alpha_scanned flips true")
+	_check(not st.scan_transponder("convoy_beta").is_empty(), "Scanning Convoy Beta verifies neutral Kagura KSDF convoy")
+	_check(st.convoy_beta_scanned, "convoy_beta_scanned flips true")
+	_check(not st.scan_transponder("cruisers").is_empty(), "Scanning Convoy Gamma unmasks the Vaelor Q-Ship!")
+	_check(st.gamma_unmasked, "gamma_unmasked flips true on transponder interrogation")
+	_check(st._gt_qship_salvo_launched, "Unmasked Q-Ship immediately fires surprise 4-missile salvo")
+	_check(st.can_fire_warspite_broadside(), "Weapons unlock against unmasked VHN Q-Ship")
+
+	# 3. 90s after unmasking, VHN Shadow Fang ambush springs from Hades-2 moon shadow
+	st.advance_frame(10.0, 10.0) # +100s
+	_check(st.shadow_fang_ambush_sprung, "VHN Shadow Fang ambush springs 90 seconds after Convoy Gamma is unmasked")
+	_check(st.get_available_contact_ids().has("destroyers"), "Shadow Fang ambush wing appears in contacts")
+	_check(st.can_fire_offensive_salvo(), "Ambush destroyers are immediately targetable once ambush springs")
+
+	# 4. Crippling Convoy Gamma (<=35% hull) triggers surrender -> Marine boarding captures nav-core -> DECISIVE VICTORY
+	st.cruiser_group_hull_hp = 30.0
+	st._evaluate_cruiser_morale()
+	_check_equal(st.get_cruiser_group_state_name(), "SURRENDERED", "Crippled Q-Ship cuts drives and surrenders for boarding")
+	st.advance_frame(1.0, 1.0)
+	_check(st.dispatch_marine_boarding(), "RANS Talon-1 launches to board crippled Q-Ship")
+	for em in st._enemy_missiles:
+		em["state"] = BridgeState.EnemyMissileState.INTERCEPTED
+	st.forward_wing_defeated = true
+	st.advance_frame(12.0, 10.0) # +120s (>110s boarding completion)
+	_check(st.gamma_boarded and st.intel_captured, "Boarding completes and extracts Vaelor nav-core")
+	_check_equal(st.get_mission_outcome_name(), "VICTORY", "Boarding Convoy Gamma resolves Mission 02B as DECISIVE VICTORY")
+
+	# 5. CampaignState unlocks reinforced Operation Starfall (+1 VHN Political Will)
+	var camp = CampaignScript.new()
+	camp.save_enabled = false
+	camp.record_mission_02b_result("VICTORY", true, false, 600.0)
+	_check(camp.vaelor_unmasked and camp.is_mission_unlocked("mission_02a"), "Ghost Trail victory unmasks Vaelor and unlocks Operation Starfall")
+	_check_equal(int(camp.faction_modifiers.get("VHN", {}).get("political_will", 0)), 1, "Ghost Trail re-merge grants Vaelor +1 Political Will")
 	camp.free()
 
 
