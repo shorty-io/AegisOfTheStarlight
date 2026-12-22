@@ -1,0 +1,295 @@
+class_name AIController
+extends RefCounted
+
+# General-purpose behavior-driven AI controller for CombatEngine.
+# Drives formation escorts, stationary defenses, cold-docked anchors,
+# ambush raiders, blockade runners, and hostile cruiser/destroyer wings
+# with zero mission-specific hardcoding.
+
+const CombatUnitRef = preload("res://scripts/combat/combat_unit.gd")
+const CombatSalvoRef = preload("res://scripts/combat/combat_salvo.gd")
+const LIGHT_MINUTE_M: float = CombatUnitRef.LIGHT_MINUTE_M
+
+
+func update_unit(engine, unit, _dt: float) -> void:
+	if unit == null or not unit.is_alive():
+		return
+
+	match unit.ai_behavior:
+		CombatUnitRef.AIBehavior.PLAYER_CONTROLLED:
+			return
+		CombatUnitRef.AIBehavior.FORMATION_ESCORT:
+			_update_formation_escort(engine, unit)
+		CombatUnitRef.AIBehavior.STATIONARY_DEFENSE:
+			_update_stationary_defense(engine, unit)
+		CombatUnitRef.AIBehavior.COLD_DOCKED:
+			_update_cold_docked(engine, unit)
+		CombatUnitRef.AIBehavior.AMBUSH_LURK:
+			_update_ambush_lurk(engine, unit)
+		CombatUnitRef.AIBehavior.CONVOY_TRANSIT:
+			_update_convoy_transit(engine, unit)
+		CombatUnitRef.AIBehavior.BLOCKADE_RUNNER:
+			_update_blockade_runner(engine, unit)
+		CombatUnitRef.AIBehavior.RAIDER_CRUISER:
+			_update_combatant(engine, unit, 3.8)
+		CombatUnitRef.AIBehavior.PICKET_DESTROYER:
+			_update_combatant(engine, unit, 2.6)
+
+
+func _update_formation_escort(engine, unit) -> void:
+	if not unit.follow_leader_id.is_empty() and engine.units.has(unit.follow_leader_id):
+		var leader = engine.units[unit.follow_leader_id]
+		if leader != null and leader.is_alive():
+			var leader_state: Dictionary = engine.get_unit_state(leader.unit_id)
+			var my_state: Dictionary = engine.get_unit_state(unit.unit_id)
+			var lp: PackedFloat64Array = leader_state["position"]
+			var lv: PackedFloat64Array = leader_state["velocity"]
+			var la: PackedFloat64Array = leader_state["acceleration"]
+			var mp: PackedFloat64Array = my_state["position"]
+			var mv: PackedFloat64Array = my_state["velocity"]
+
+			var desired_x: float = lp[0] + unit.formation_offset_m[0]
+			var desired_y: float = lp[1] + unit.formation_offset_m[1]
+			var err_x: float = desired_x - mp[0]
+			var err_y: float = desired_y - mp[1]
+			var verr_x: float = lv[0] - mv[0]
+			var verr_y: float = lv[1] - mv[1]
+
+			# Critically damped PD formation hold + leader acceleration feedforward
+			var kp: float = 0.0004
+			var kd: float = 0.04
+			var ax: float = la[0] + err_x * kp + verr_x * kd
+			var ay: float = la[1] + err_y * kp + verr_y * kd
+			engine.set_unit_acceleration(unit.unit_id, _clamp_accel(ax, ay, unit.max_acceleration_mps2))
+			unit.presented_aspect = leader.presented_aspect
+
+	if unit.ai_auto_cm:
+		_try_defensive_cm(engine, unit, 2.5)
+
+
+func _update_stationary_defense(engine, unit) -> void:
+	# Stations NEVER move, disengage, or hyper out.
+	unit.can_hyper = false
+	engine.set_unit_acceleration(unit.unit_id, PackedFloat64Array([0.0, 0.0]))
+	_try_defensive_cm(engine, unit, 2.0)
+
+	if unit.ai_alerted and unit.can_fire_strike(engine.sim_time):
+		if unit.ai_next_fire_time < 0.0 or engine.sim_time >= unit.ai_next_fire_time:
+			var target = _find_nearest_hostile(engine, unit)
+			if target != null and engine.distance_lm(unit.unit_id, target.unit_id) <= unit.strike_range_lm:
+				var res: Dictionary = engine.order_strike(unit.unit_id, target.unit_id)
+				if res.get("ok", false):
+					unit.ai_next_fire_time = engine.sim_time + unit.strike_reload_seconds
+
+
+func _update_cold_docked(engine, unit) -> void:
+	engine.set_unit_acceleration(unit.unit_id, PackedFloat64Array([0.0, 0.0]))
+	if not unit.ai_alerted:
+		unit.port_sidewall_hp = 0.0
+		unit.starboard_sidewall_hp = 0.0
+		return
+
+	if unit.cold_start_ready_time < 0.0:
+		unit.cold_start_ready_time = engine.sim_time + 360.0
+		engine.log_event("COLD_START_BEGIN", {
+			"unit_id": unit.unit_id,
+			"ready_time": unit.cold_start_ready_time
+		})
+
+	if engine.sim_time >= unit.cold_start_ready_time:
+		unit.port_sidewall_hp = unit.max_sidewall_hp
+		unit.starboard_sidewall_hp = unit.max_sidewall_hp
+		unit.ai_behavior = CombatUnitRef.AIBehavior.RAIDER_CRUISER
+		engine.log_event("COLD_START_COMPLETE", {"unit_id": unit.unit_id})
+
+
+func _update_ambush_lurk(engine, unit) -> void:
+	engine.set_unit_acceleration(unit.unit_id, PackedFloat64Array([0.0, 0.0]))
+	if not unit.ai_alerted:
+		unit.visible_on_sensors = false
+		return
+
+	unit.visible_on_sensors = true
+	if unit.hull_class in ["BC", "CA", "CL", "DN"]:
+		unit.ai_behavior = CombatUnitRef.AIBehavior.RAIDER_CRUISER
+	else:
+		unit.ai_behavior = CombatUnitRef.AIBehavior.PICKET_DESTROYER
+	engine.log_event("AMBUSH_REVEALED", {"unit_id": unit.unit_id})
+
+
+func _update_convoy_transit(engine, unit) -> void:
+	engine.set_unit_acceleration(unit.unit_id, PackedFloat64Array([0.0, 0.0]))
+	if unit.iff == CombatUnitRef.IFF.HOSTILE:
+		_try_defensive_cm(engine, unit, 1.5)
+
+
+func _update_blockade_runner(engine, unit) -> void:
+	if not unit.unmasked:
+		engine.set_unit_acceleration(unit.unit_id, PackedFloat64Array([0.0, 0.0]))
+		return
+
+	unit.iff = CombatUnitRef.IFF.HOSTILE
+	var hull_ratio: float = unit.hull_hp / maxf(1.0, unit.max_hull_hp)
+	if hull_ratio <= unit.surrender_hull_ratio:
+		unit.status = CombatUnitRef.Status.SURRENDERED
+		engine.set_unit_acceleration(unit.unit_id, PackedFloat64Array([0.0, 0.0]))
+		engine.log_event("UNIT_SURRENDERED", {"unit_id": unit.unit_id})
+		return
+
+	# Escape burn along configured vector (or away from nearest hostile)
+	if absf(unit.ai_escape_accel_m[0]) > 1.0e-3 or absf(unit.ai_escape_accel_m[1]) > 1.0e-3:
+		engine.set_unit_acceleration(unit.unit_id, _clamp_accel(unit.ai_escape_accel_m[0], unit.ai_escape_accel_m[1], unit.max_acceleration_mps2))
+	else:
+		var threat = _find_nearest_hostile(engine, unit)
+		if threat != null:
+			var away: PackedFloat64Array = _direction_between(engine, threat.unit_id, unit.unit_id)
+			engine.set_unit_acceleration(unit.unit_id, PackedFloat64Array([away[0] * unit.max_acceleration_mps2, away[1] * unit.max_acceleration_mps2]))
+
+	_pick_best_sidewall(unit)
+	_try_defensive_cm(engine, unit, 1.5)
+
+	if unit.can_fire_strike(engine.sim_time) and (unit.ai_next_fire_time < 0.0 or engine.sim_time >= unit.ai_next_fire_time):
+		var target = _find_nearest_hostile(engine, unit)
+		if target != null and engine.distance_lm(unit.unit_id, target.unit_id) <= unit.strike_range_lm:
+			var res: Dictionary = engine.order_strike(unit.unit_id, target.unit_id)
+			if res.get("ok", false):
+				unit.ai_next_fire_time = engine.sim_time + unit.strike_reload_seconds
+
+
+func _update_combatant(engine, unit, preferred_range_lm: float) -> void:
+	var hull_ratio: float = unit.hull_hp / maxf(1.0, unit.max_hull_hp)
+
+	# Morale evaluation (surrender / disengage)
+	if unit.status == CombatUnitRef.Status.ACTIVE:
+		if hull_ratio <= unit.surrender_hull_ratio:
+			unit.status = CombatUnitRef.Status.SURRENDERED
+			engine.set_unit_acceleration(unit.unit_id, PackedFloat64Array([0.0, 0.0]))
+			engine.log_event("UNIT_SURRENDERED", {"unit_id": unit.unit_id})
+			return
+		elif unit.can_hyper and hull_ratio <= unit.disengage_hull_ratio:
+			unit.status = CombatUnitRef.Status.DISENGAGING
+			unit.disengage_start_time = engine.sim_time
+			engine.log_event("UNIT_DISENGAGING", {"unit_id": unit.unit_id})
+
+	# Defensive CM always active while alive
+	_try_defensive_cm(engine, unit, 2.5)
+	_pick_best_sidewall(unit)
+
+	var target = _find_nearest_hostile(engine, unit)
+	if unit.status == CombatUnitRef.Status.DISENGAGING:
+		if target != null:
+			var away: PackedFloat64Array = _direction_between(engine, target.unit_id, unit.unit_id)
+			engine.set_unit_acceleration(unit.unit_id, PackedFloat64Array([away[0] * unit.max_acceleration_mps2, away[1] * unit.max_acceleration_mps2]))
+		if unit.disengage_start_time >= 0.0 and (engine.sim_time - unit.disengage_start_time) >= unit.disengage_duration_seconds:
+			unit.status = CombatUnitRef.Status.HYPERED_OUT
+			engine.set_unit_acceleration(unit.unit_id, PackedFloat64Array([0.0, 0.0]))
+			engine.log_event("UNIT_HYPERED_OUT", {"unit_id": unit.unit_id})
+		return
+
+	if target == null:
+		engine.set_unit_acceleration(unit.unit_id, PackedFloat64Array([0.0, 0.0]))
+		return
+
+	# Maneuver toward preferred engagement range
+	var dist_lm: float = engine.distance_lm(unit.unit_id, target.unit_id)
+	var to_target: PackedFloat64Array = _direction_between(engine, unit.unit_id, target.unit_id)
+	var my_state: Dictionary = engine.get_unit_state(unit.unit_id)
+	var mv: PackedFloat64Array = my_state["velocity"]
+	var range_err_lm: float = dist_lm - preferred_range_lm
+
+	if absf(range_err_lm) > 0.35:
+		var sign_dir: float = 1.0 if range_err_lm > 0.0 else -1.0
+		var ax: float = to_target[0] * sign_dir * unit.max_acceleration_mps2 * 0.65 - mv[0] * 0.015
+		var ay: float = to_target[1] * sign_dir * unit.max_acceleration_mps2 * 0.65 - mv[1] * 0.015
+		engine.set_unit_acceleration(unit.unit_id, _clamp_accel(ax, ay, unit.max_acceleration_mps2))
+	else:
+		# Broadside orbit / velocity matching
+		var ax_b: float = -mv[0] * 0.02
+		var ay_b: float = -mv[1] * 0.02
+		engine.set_unit_acceleration(unit.unit_id, _clamp_accel(ax_b, ay_b, unit.max_acceleration_mps2 * 0.5))
+
+	# Fire strike salvo when ready and within weapon envelope
+	if unit.can_fire_strike(engine.sim_time) and dist_lm <= unit.strike_range_lm:
+		if unit.ai_next_fire_time < 0.0 or engine.sim_time >= unit.ai_next_fire_time:
+			var res: Dictionary = engine.order_strike(unit.unit_id, target.unit_id)
+			if res.get("ok", false):
+				unit.ai_next_fire_time = engine.sim_time + unit.strike_reload_seconds
+
+
+func _try_defensive_cm(engine, unit, screen_radius_lm: float) -> void:
+	if not unit.can_fire_cm(engine.sim_time):
+		return
+
+	var best_salvo = null
+	var best_dist: float = INF
+	for salvo in engine.salvos:
+		if salvo.kind != CombatSalvoRef.Kind.STRIKE or not salvo.is_active():
+			continue
+		if salvo.is_friendly == (unit.iff == CombatUnitRef.IFF.FRIENDLY):
+			continue
+		if not engine.units.has(salvo.target_unit_id):
+			continue
+		var tgt = engine.units[salvo.target_unit_id]
+		if tgt == null or not tgt.is_alive():
+			continue
+		if tgt.unit_id != unit.unit_id and engine.distance_lm(unit.unit_id, tgt.unit_id) > screen_radius_lm:
+			continue
+		# Avoid double-spending CM if another friendly CM salvo is already intercepting this salvo
+		if engine.has_active_cm_against(salvo.salvo_id, unit.iff == CombatUnitRef.IFF.FRIENDLY):
+			continue
+		var centroid_dist: float = engine.salvo_distance_to_unit_lm(salvo, unit.unit_id)
+		var cm_max_range: float = 3.2
+		if unit.cm_missile_data != null and unit.cm_missile_data.get("max_range_lm") != null:
+			cm_max_range = float(unit.cm_missile_data.max_range_lm)
+		if centroid_dist <= cm_max_range and centroid_dist < best_dist:
+			best_dist = centroid_dist
+			best_salvo = salvo
+
+	if best_salvo != null:
+		engine.order_counter_missile(unit.unit_id, best_salvo.salvo_id)
+
+
+func _find_nearest_hostile(engine, unit):
+	var best = null
+	var best_dist: float = INF
+	for other_id in engine.units:
+		if other_id == unit.unit_id:
+			continue
+		var other = engine.units[other_id]
+		if other == null or not other.is_alive() or not other.visible_on_sensors:
+			continue
+		if not engine.are_hostile(unit, other):
+			continue
+		var d: float = engine.distance_lm(unit.unit_id, other_id)
+		if d < best_dist:
+			best_dist = d
+			best = other
+	return best
+
+
+func _pick_best_sidewall(unit) -> void:
+	if unit.port_sidewall_hp >= unit.starboard_sidewall_hp and unit.port_sidewall_hp > 0.0:
+		unit.presented_aspect = CombatUnitRef.Aspect.PORT
+	elif unit.starboard_sidewall_hp > 0.0:
+		unit.presented_aspect = CombatUnitRef.Aspect.STARBOARD
+
+
+func _direction_between(engine, from_id: String, to_id: String) -> PackedFloat64Array:
+	var fp: PackedFloat64Array = engine.get_unit_state(from_id)["position"]
+	var tp: PackedFloat64Array = engine.get_unit_state(to_id)["position"]
+	var dx: float = tp[0] - fp[0]
+	var dy: float = tp[1] - fp[1]
+	var len_m: float = sqrt(dx * dx + dy * dy)
+	if len_m <= 1.0e-6:
+		return PackedFloat64Array([1.0, 0.0])
+	return PackedFloat64Array([dx / len_m, dy / len_m])
+
+
+func _clamp_accel(ax: float, ay: float, max_accel: float) -> PackedFloat64Array:
+	if max_accel <= 0.0:
+		return PackedFloat64Array([0.0, 0.0])
+	var mag: float = sqrt(ax * ax + ay * ay)
+	if mag > max_accel and mag > 1.0e-9:
+		var scale: float = max_accel / mag
+		return PackedFloat64Array([ax * scale, ay * scale])
+	return PackedFloat64Array([ax, ay])
