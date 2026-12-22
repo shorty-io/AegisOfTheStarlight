@@ -370,3 +370,19 @@ func _test_grav_drive_stealth_and_spinup(ships: Dictionary) -> void:
 	var close_strike: Dictionary = eng_cm.order_strike("close_raider", "warspite")
 	var cm_blocked: Dictionary = eng_cm.order_counter_missile("warspite", close_strike["salvo"].salvo_id)
 	_check(not cm_blocked["ok"] and str(cm_blocked.get("reason", "")).contains("0.45"), "CM launch rejected inside 0.45 lm minimum arming/lock range")
+
+	# 5. Firing missiles while running dark immediately exposes launcher to enemy sensors (closes dark-fire loophole)
+	var eng_flare = CombatEngineScript.new(911)
+	var dark_wp = CombatUnitScript.from_ship_data("warspite", ships["rans_warspite_cl"], {
+		"is_flagship": true, "iff": CombatUnitScript.IFF.FRIENDLY,
+		"drive_state": CombatUnitScript.DriveState.OFFLINE
+	})
+	var picket = CombatUnitScript.from_ship_data("picket", ships["vhn_raider_dd"], {
+		"iff": CombatUnitScript.IFF.HOSTILE, "ai_behavior": CombatUnitScript.AIBehavior.PICKET_DESTROYER
+	})
+	eng_flare.add_unit(dark_wp, Vector2(0.0, 0.0))
+	eng_flare.add_unit(picket, Vector2(3.5, 0.0))
+	_check(not eng_flare.is_detected_by_iff(dark_wp, CombatUnitScript.IFF.HOSTILE), "Dark flagship is undetected by picket before firing")
+	eng_flare.order_aspect("warspite", CombatUnitScript.Aspect.PORT)
+	eng_flare.order_strike("warspite", "picket")
+	_check(eng_flare.is_detected_by_iff(dark_wp, CombatUnitScript.IFF.HOSTILE), "Firing missiles while dark immediately exposes launcher via weapon flare")

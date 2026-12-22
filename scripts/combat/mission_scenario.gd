@@ -105,7 +105,6 @@ static func create_mission_01():
 				"iff": CombatUnitRef.IFF.HOSTILE,
 				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER,
 				"drive_state": CombatUnitRef.DriveState.OFFLINE,
-				"wedge_spinup_seconds": 35.0,
 				"ai_wake_range_lm": 4.45
 			}
 		},
@@ -122,7 +121,6 @@ static func create_mission_01():
 				"iff": CombatUnitRef.IFF.HOSTILE,
 				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER,
 				"drive_state": CombatUnitRef.DriveState.OFFLINE,
-				"wedge_spinup_seconds": 35.0,
 				"ai_wake_range_lm": 4.45
 			}
 		},
@@ -139,7 +137,6 @@ static func create_mission_01():
 				"iff": CombatUnitRef.IFF.HOSTILE,
 				"ai_behavior": CombatUnitRef.AIBehavior.RAIDER_CRUISER,
 				"drive_state": CombatUnitRef.DriveState.OFFLINE,
-				"wedge_spinup_seconds": 65.0,
 				"ai_wake_range_lm": 5.5,
 				"surrender_hull_ratio": 0.28
 			}
@@ -157,7 +154,6 @@ static func create_mission_01():
 				"iff": CombatUnitRef.IFF.HOSTILE,
 				"ai_behavior": CombatUnitRef.AIBehavior.RAIDER_CRUISER,
 				"drive_state": CombatUnitRef.DriveState.OFFLINE,
-				"wedge_spinup_seconds": 65.0,
 				"ai_wake_range_lm": 5.5,
 				"surrender_hull_ratio": 0.25
 			}
@@ -201,12 +197,13 @@ static func create_mission_02a():
 			"unit_id": "warspite",
 			"ship_key": "rans_warspite_cl",
 			"pos_lm": Vector2(0.0, 0.0),
-			"vel_c": Vector2(0.003, 0.0),
+			"vel_c": Vector2(0.075, 0.0),
 			"config": {
 				"display_name": "RANS Warspite (CL-14)",
 				"is_flagship": true,
 				"iff": CombatUnitRef.IFF.FRIENDLY,
 				"ai_behavior": CombatUnitRef.AIBehavior.PLAYER_CONTROLLED,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
 				"strike_salvos_max": 6,
 				"strike_salvos_remaining": 6
 			}
@@ -215,11 +212,12 @@ static func create_mission_02a():
 			"unit_id": "spitfire",
 			"ship_key": "rans_destroyer",
 			"pos_lm": Vector2(-0.22, 0.24),
-			"vel_c": Vector2(0.003, 0.0),
+			"vel_c": Vector2(0.075, 0.0),
 			"config": {
 				"display_name": "RANS Spitfire (DD-42)",
 				"iff": CombatUnitRef.IFF.FRIENDLY,
 				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
 				"follow_leader_id": "warspite",
 				"formation_offset_lm": Vector2(-0.22, 0.24)
 			}
@@ -228,11 +226,12 @@ static func create_mission_02a():
 			"unit_id": "gallant",
 			"ship_key": "rans_destroyer",
 			"pos_lm": Vector2(-0.22, -0.24),
-			"vel_c": Vector2(0.003, 0.0),
+			"vel_c": Vector2(0.075, 0.0),
 			"config": {
 				"display_name": "RANS Gallant (DD-47)",
 				"iff": CombatUnitRef.IFF.FRIENDLY,
 				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
 				"follow_leader_id": "warspite",
 				"formation_offset_lm": Vector2(-0.22, -0.24)
 			}
@@ -241,11 +240,12 @@ static func create_mission_02a():
 			"unit_id": "spectre",
 			"ship_key": "rans_spectre_ff",
 			"pos_lm": Vector2(0.32, 0.0),
-			"vel_c": Vector2(0.003, 0.0),
+			"vel_c": Vector2(0.075, 0.0),
 			"config": {
 				"display_name": "RANS Spectre (FF-19)",
 				"iff": CombatUnitRef.IFF.FRIENDLY,
 				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
 				"follow_leader_id": "warspite",
 				"formation_offset_lm": Vector2(0.32, 0.0),
 				"ew_decoy_charges": 2,
@@ -268,7 +268,9 @@ static func create_mission_02a():
 				"max_sidewall_hp": 0.0,
 				"armor_rating": 0.30,
 				"base_pd_probability": 0.35,
-				"strike_tubes": 0,
+				"strike_tubes": 4,
+				"strike_salvos_max": 4,
+				"strike_reload_seconds": 95.0,
 				"cm_tubes": 4,
 				"cm_salvos_max": 4
 			}
@@ -290,8 +292,8 @@ static func create_mission_02a():
 		{
 			"unit_id": "picket_dd_1",
 			"ship_key": "vhn_raider_dd",
-			"pos_lm": Vector2(3.8, 1.1),
-			"vel_c": Vector2(-0.002, -0.001),
+			"pos_lm": Vector2(3.4, 1.35),
+			"vel_c": Vector2(-0.002, 0.0),
 			"config": {
 				"display_name": "VHN Picket DD-1",
 				"iff": CombatUnitRef.IFF.HOSTILE,
@@ -301,8 +303,8 @@ static func create_mission_02a():
 		{
 			"unit_id": "picket_dd_2",
 			"ship_key": "vhn_raider_dd",
-			"pos_lm": Vector2(4.0, -1.1),
-			"vel_c": Vector2(-0.002, 0.001),
+			"pos_lm": Vector2(3.6, -1.35),
+			"vel_c": Vector2(-0.002, 0.0),
 			"config": {
 				"display_name": "VHN Picket DD-2",
 				"iff": CombatUnitRef.IFF.HOSTILE,

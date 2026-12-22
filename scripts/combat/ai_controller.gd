@@ -274,9 +274,15 @@ func _find_nearest_hostile(engine, unit):
 		if other_id == unit.unit_id:
 			continue
 		var other = engine.units[other_id]
-		if other == null or not other.is_alive() or not other.visible_on_sensors:
+		if other == null or not other.is_alive():
 			continue
 		if not engine.are_hostile(unit, other):
+			continue
+		# Symmetric Honorverse stealth: AI cannot see or target a ship running dark (wedge OFFLINE + PASSIVE) outside cold-detection range!
+		if other.iff == CombatUnitRef.IFF.FRIENDLY:
+			if not engine.is_detected_by_iff(other, unit.iff):
+				continue
+		elif not other.visible_on_sensors:
 			continue
 		var d: float = engine.distance_lm(unit.unit_id, other_id)
 		var score: float = d

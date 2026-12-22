@@ -546,6 +546,31 @@ func issue_ew_decoy(unit_id: String = "") -> Dictionary:
 	return res
 
 
+func issue_toggle_grav_drive() -> Dictionary:
+	var flag = engine.get_unit(flagship_id)
+	if flag == null or not flag.is_alive():
+		return {"ok": false, "reason": "Flagship unavailable."}
+	if flag.drive_state == CombatUnitRef.DriveState.OFFLINE:
+		var count_up: int = 0
+		for uid in engine.units:
+			var u = engine.units[uid]
+			if u.iff == CombatUnitRef.IFF.FRIENDLY and u.is_alive() and u.drive_state == CombatUnitRef.DriveState.OFFLINE:
+				if engine.power_up_drive(uid):
+					count_up += 1
+		_collect_new_events()
+		return {"ok": count_up > 0, "action": "POWER_UP", "spinup_s": flag.wedge_spinup_seconds}
+	else:
+		var count_dn: int = 0
+		for uid in engine.units:
+			var u = engine.units[uid]
+			if u.iff == CombatUnitRef.IFF.FRIENDLY and u.is_alive():
+				u.sensor_mode = CombatUnitRef.SensorMode.PASSIVE
+				if engine.power_down_drive(uid):
+					count_dn += 1
+		_collect_new_events()
+		return {"ok": count_dn > 0, "action": "GO_DARK"}
+
+
 func get_bridge_tactical_picture() -> Dictionary:
 	if flagship_id.is_empty():
 		flagship_id = _detect_flagship_id()

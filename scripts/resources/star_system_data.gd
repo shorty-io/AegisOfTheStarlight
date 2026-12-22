@@ -176,7 +176,7 @@ static func create_tarsis_reach_system() -> Resource:
 			"radius_px": 7.8,
 			"color": Color(0.62, 0.44, 0.38),
 			"has_rings": false,
-			"stations": ["Depot 09 (Anvil Station)", "Bastion Highport"],
+			"stations": ["Bastion Highport"],
 			"trojans": [],
 			"notes": "Fortified Vaelor industrial world (1.45 AU). High orbit hosts Depot 09 (Anvil Station) — clandestine raider munitions drydock."
 		},

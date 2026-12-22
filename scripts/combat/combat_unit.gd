@@ -70,6 +70,7 @@ var wedge_spinup_seconds: float = 45.0
 var wedge_ready_time: float = -1.0
 var wedge_detection_range_lm: float = 12.0
 var cold_detection_range_lm: float = 0.45
+var weapon_flare_until: float = -1.0
 var ai_wake_range_lm: float = 0.0
 var detection_range_lm: float = 0.0
 var has_transponder_scanner: bool = false
@@ -186,7 +187,7 @@ static func from_ship_data(
 		u.strike_salvos_max = int(config.get("strike_salvos_max", cap_salvos))
 		u.cm_salvos_max = int(config.get("cm_salvos_max", maxi(0, int(p_ship_data.cm_magazine_capacity / maxi(1, u.cm_tubes))) if u.cm_tubes > 0 else 0))
 		var is_friendly_ship: bool = int(config.get("iff", IFF.FRIENDLY)) == IFF.FRIENDLY
-		var default_reload: float = maxf(30.0, p_ship_data.tube_reload_seconds * 2.0) if is_friendly_ship else maxf(80.0, p_ship_data.tube_reload_seconds * 4.5)
+		var default_reload: float = maxf(30.0, p_ship_data.tube_reload_seconds * 2.0) if is_friendly_ship else maxf(55.0, p_ship_data.tube_reload_seconds * 2.8)
 		u.strike_reload_seconds = float(config.get("strike_reload_seconds", default_reload))
 	else:
 		u.display_name = str(config.get("display_name", p_unit_id))
@@ -216,17 +217,7 @@ static func from_ship_data(
 	if u.ai_behavior == AIBehavior.COLD_DOCKED or u.ai_behavior == AIBehavior.AMBUSH_LURK:
 		default_drive = DriveState.OFFLINE
 	u.drive_state = int(config.get("drive_state", default_drive))
-	var default_spinup: float = 45.0
-	if u.hull_class == "STATION":
-		default_spinup = 0.0
-	elif u.ai_behavior == AIBehavior.COLD_DOCKED:
-		default_spinup = 360.0
-	elif u.hull_class in ["FF", "CT", "DD"]:
-		default_spinup = 35.0
-	elif u.hull_class in ["CL", "CA"]:
-		default_spinup = 65.0
-	elif u.hull_class in ["BC", "DN"]:
-		default_spinup = 90.0
+	var default_spinup: float = 0.0 if u.hull_class == "STATION" else 360.0
 	u.wedge_spinup_seconds = float(config.get("wedge_spinup_seconds", default_spinup))
 	u.wedge_detection_range_lm = float(config.get("wedge_detection_range_lm", 12.0))
 	u.cold_detection_range_lm = float(config.get("cold_detection_range_lm", 0.45))

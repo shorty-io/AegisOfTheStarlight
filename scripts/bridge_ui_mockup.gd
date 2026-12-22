@@ -2200,6 +2200,8 @@ var _throttle_buttons: Dictionary = {}
 var _turnover_button: Button
 var _bearing_status_label: Label
 var _caledon_orbit_button: Button
+var _grav_drive_button: Button
+var _grav_drive_status: Label
 var _hyper_out_button: Button
 var _intercept_status_label: Label
 var _screen_order_button: Button
@@ -2698,6 +2700,27 @@ func _refresh_combat_engine_ui() -> void:
 		else:
 			_intercept_status_label.text = "Select any ship or convoy contact to plot Astrogator intercept courses."
 			_intercept_status_label.add_theme_color_override("font_color", COLOR_MUTED)
+	if flag != null and _grav_drive_button != null:
+		var ds_name: String = flag.get_drive_state_name()
+		if ds_name == "OFFLINE":
+			_grav_drive_button.disabled = false
+			_grav_drive_button.text = "POWER UP GRAV-DRIVE (WEDGE ONLINE)"
+			if _grav_drive_status != null:
+				_grav_drive_status.text = "GRAV-DRIVE: DARK (BALLISTIC DRIFT) · Stealth active, sidewalls & thrust offline."
+				_grav_drive_status.add_theme_color_override("font_color", COLOR_GHOST)
+		elif ds_name == "SPINNING_UP":
+			var rem_w: float = maxf(0.0, flag.wedge_ready_time - sim_now)
+			_grav_drive_button.disabled = true
+			_grav_drive_button.text = "WEDGE SPINNING UP (%02d:%02d)..." % [int(rem_w) / 60, int(rem_w) % 60]
+			if _grav_drive_status != null:
+				_grav_drive_status.text = "Bringing gravity wedges online — signature exposed, sidewalls offline until ready."
+				_grav_drive_status.add_theme_color_override("font_color", COLOR_PREDICTION)
+		else:
+			_grav_drive_button.disabled = false
+			_grav_drive_button.text = "GO DARK (DROP GRAV-DRIVE / BALLISTIC)"
+			if _grav_drive_status != null:
+				_grav_drive_status.text = "GRAV-DRIVE: ONLINE · Full thrust & sidewalls active (detectable on passive gravitic sensors)."
+				_grav_drive_status.add_theme_color_override("font_color", COLOR_FRIENDLY)
 	if flag != null and _turnover_button != null:
 		var f_vel: PackedFloat64Array = _combat_controller.engine.get_unit_state(flag.unit_id)["velocity"]
 		var spd_c: float = sqrt(f_vel[0] * f_vel[0] + f_vel[1] * f_vel[1]) / 299792458.0
@@ -2711,6 +2734,26 @@ func _refresh_combat_engine_ui() -> void:
 		if _ew_status_label != null:
 			_ew_status_label.text = "EW: %s" % ("ACTIVE (EXPOSED)" if is_act else "PASSIVE (EMCON)")
 			_ew_status_label.add_theme_color_override("font_color", COLOR_PREDICTION if is_act else COLOR_GHOST)
+	if _ew_decoy_button != null:
+		var decoy_charges: int = 0
+		var decoy_active_s: float = 0.0
+		for uid_d in _combat_controller.engine.units:
+			var ud = _combat_controller.engine.units[uid_d]
+			if ud.is_alive() and ud.get_iff_name() == "FRIENDLY":
+				decoy_charges += ud.ew_decoy_charges
+				decoy_active_s = maxf(decoy_active_s, ud.ew_decoy_active_remaining)
+		if decoy_active_s > 0.0:
+			_ew_decoy_button.disabled = true
+			_ew_decoy_button.text = "DECOY ACTIVE (%ds) · +25%% PD" % int(ceil(decoy_active_s))
+			if _ew_decoy_status != null:
+				_ew_decoy_status.text = "False flagship wedge blooming (+25% PD & EW deflection). %d charges left." % decoy_charges
+				_ew_decoy_status.add_theme_color_override("font_color", COLOR_GHOST)
+		else:
+			_ew_decoy_button.disabled = (decoy_charges <= 0)
+			_ew_decoy_button.text = "DEPLOY DECOY DRONE (%d LEFT)" % decoy_charges
+			if _ew_decoy_status != null:
+				_ew_decoy_status.text = "Ready — launches Ghost Decoy Drone (+25% PD & EW deflection)." if decoy_charges > 0 else "Decoy drone racks depleted."
+				_ew_decoy_status.add_theme_color_override("font_color", COLOR_GHOST if decoy_charges > 0 else COLOR_MUTED)
 	if _ew_scan_button != null:
 		var is_m02b: bool = str(pic.get("mission_id", "")) == "M02B"
 		var can_scan_sel: bool = bool(insp.get("can_scan", false))
@@ -2734,8 +2777,27 @@ func _refresh_combat_engine_ui() -> void:
 		var port_p: float = (flag.port_sidewall_hp / maxf(1.0, flag.max_sidewall_hp)) * 100.0
 		var stbd_p: float = (flag.starboard_sidewall_hp / maxf(1.0, flag.max_sidewall_hp)) * 100.0
 		if _defense_status_label != null:
-			_defense_status_label.text = "HULL: %.0f%%\nPORT SIDEWALL: %.0f%%\nSTARBOARD SIDEWALL: %.0f%%" % [hull_p, port_p, stbd_p]
-			_defense_status_label.add_theme_color_override("font_color", COLOR_ALERT if hull_p < 50.0 else (COLOR_PREDICTION if hull_p < 85.0 else COLOR_FRIENDLY))
+			var status_lines: Array[String] = [
+				"WARSPITE HULL: %.0f%%" % hull_p,
+				"PORT SIDEWALL: %.0f%%  ·  STBD: %.0f%%" % [port_p, stbd_p]
+			]
+			var any_escort_dmg: bool = false
+			for e_uid in _combat_controller.engine.units:
+				var eu = _combat_controller.engine.units[e_uid]
+				if eu.get_iff_name() == "FRIENDLY" and not eu.is_flagship:
+					var eh: float = (eu.hull_hp / maxf(1.0, eu.max_hull_hp)) * 100.0
+					var esw: float = (maxf(eu.port_sidewall_hp, eu.starboard_sidewall_hp) / maxf(1.0, eu.max_sidewall_hp)) * 100.0
+					var sname: String = eu.display_name.split("(")[0].replace("RANS ", "").strip_edges().to_upper()
+					if eu.get_status_name() == "DESTROYED":
+						status_lines.append("%s: DESTROYED" % sname)
+						any_escort_dmg = true
+					else:
+						var tag: String = " [BREACH]" if eh < 99.5 else ""
+						if eh < 99.5 or esw < 99.5:
+							any_escort_dmg = true
+						status_lines.append("%s: HULL %.0f%% · SW %.0f%%%s" % [sname, eh, esw, tag])
+			_defense_status_label.text = "\n".join(status_lines)
+			_defense_status_label.add_theme_color_override("font_color", COLOR_ALERT if (hull_p < 50.0 or any_escort_dmg) else (COLOR_PREDICTION if hull_p < 85.0 else COLOR_FRIENDLY))
 		if _engineering_outcome_label != null:
 			_engineering_outcome_label.text = (
 				"STATUS: HULL BREACHES REPORTED — DISPATCH DC!" if hull_p < 85.0
@@ -2941,8 +3003,9 @@ func _handle_combat_engine_alerts(fresh_events: Array[Dictionary]) -> void:
 				_show_officer_callout("TACTICAL", bda_msg, COLOR_FRIENDLY if imp_c > 0 else COLOR_MUTED)
 				_set_status(bda_msg, COLOR_FRIENDLY if imp_c > 0 else COLOR_MUTED)
 			else:
+				var hit_is_flagship: bool = (str(d2.get("target_id", "")) == _combat_controller.flagship_id)
 				if imp_c > 0:
-					if _audio != null:
+					if _audio != null and hit_is_flagship:
 						if hull_d > 0.0:
 							_audio.play_voice("eng_hit_hull", true)
 						elif sw_down:
@@ -2954,7 +3017,8 @@ func _handle_combat_engine_alerts(fresh_events: Array[Dictionary]) -> void:
 						if hull_d > 0.0
 						else "%s IMPACT: %d HIT%s ABSORBED BY SIDEWALL (-%.0f SW)!" % [tgt_nm, imp_c, "S" if imp_c != 1 else "", sw_d]
 					)
-					_show_officer_callout("ENGINEERING", dmg_msg, COLOR_ALERT if hull_d > 0.0 else COLOR_PREDICTION)
+					var sender_tag: String = "ENGINEERING" if hit_is_flagship else "ESCORT DAMAGE"
+					_show_officer_callout(sender_tag, dmg_msg, COLOR_ALERT if hull_d > 0.0 else COLOR_PREDICTION)
 					_set_status(dmg_msg, COLOR_ALERT if hull_d > 0.0 else COLOR_PREDICTION)
 				elif pd_c > 0:
 					if _audio != null:
@@ -4056,6 +4120,17 @@ func _build_detail_panel(parent: HBoxContainer) -> void:
 
 	var hyper_div: HSeparator = HSeparator.new()
 	astro_view.add_child(hyper_div)
+	astro_view.add_child(_make_label("GRAV-DRIVE STEALTH (EMCON)", 10, COLOR_MUTED))
+	_grav_drive_button = _make_button("GO DARK (DROP GRAV-DRIVE / BALLISTIC)", COLOR_GHOST)
+	_grav_drive_button.tooltip_text = "Shut down gravity wedges to drift silently on ballistic inertia (invisible outside 0.45 lm; sidewalls & thrust offline). Powering back up takes 6 minutes (360s)."
+	_grav_drive_button.pressed.connect(_toggle_grav_drive)
+	astro_view.add_child(_grav_drive_button)
+	_grav_drive_status = _make_label("", 10, COLOR_MUTED)
+	_grav_drive_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	astro_view.add_child(_grav_drive_status)
+
+	var orbit_div: HSeparator = HSeparator.new()
+	astro_view.add_child(orbit_div)
 	astro_view.add_child(_make_label("MISSION ORBIT & ESCAPE", 10, COLOR_MUTED))
 	_caledon_orbit_button = _make_button("PLOT ORBIT: CALEDON PRIME", COLOR_FRIENDLY)
 	_caledon_orbit_button.tooltip_text = "Available once enemy cruisers are neutralized and space is clear. Auto-warps to Caledon Prime orbit to complete the diplomatic mission."
@@ -5916,10 +5991,37 @@ func _fire_tot_salvo() -> void:
 	_refresh_offensive_salvo_status()
 
 
+func _toggle_grav_drive() -> void:
+	if _combat_controller == null:
+		return
+	var res: Dictionary = _combat_controller.issue_toggle_grav_drive()
+	if not res.get("ok", false):
+		_set_status(str(res.get("reason", "GRAV-DRIVE UNAVAILABLE")), COLOR_MUTED)
+		return
+	if _audio != null:
+		_audio.play_click()
+	if str(res.get("action", "")) == "GO_DARK":
+		_show_officer_callout("ASTROGATOR", "ALL SHIPS DROPPING GRAVITY WEDGES — RUNNING DARK ON BALLISTIC DRIFT!", COLOR_GHOST)
+		_set_status("GRAV-DRIVE OFFLINE · Running dark on ballistic inertia (stealth active)", COLOR_GHOST)
+	else:
+		var sp_s: int = int(round(float(res.get("spinup_s", 360.0))))
+		var sp_txt: String = "%02d:%02d" % [sp_s / 60, sp_s % 60]
+		_show_officer_callout("ASTROGATOR", "BRINGING GRAVITY WEDGES ONLINE — SIDEWALLS & THRUST IN %s!" % sp_txt, COLOR_PREDICTION)
+		_set_status("GRAV-DRIVE SPINNING UP (%s) — Gravity wedge signature exposed!" % sp_txt, COLOR_PREDICTION)
+	_refresh_combat_engine_ui()
+
+
 func _deploy_ew_decoy() -> void:
 	if _combat_controller != null:
 		var res: Dictionary = _combat_controller.issue_ew_decoy()
-		_set_status("EW DECOY DEPLOYED" if res.get("ok", false) else str(res.get("reason", "NO DECOYS")), COLOR_GHOST if res.get("ok", false) else COLOR_ALERT)
+		if res.get("ok", false):
+			if _audio != null:
+				_audio.play_voice("ew_decoy_deployed", true)
+			_show_officer_callout("EW", "DECOY DRONE DEPLOYED — FALSE FLAGSHIP WEDGE BLOOMING (+25% PD)!", COLOR_GHOST)
+			_set_status("EW DECOY DRONE DEPLOYED (+25% PD & EW DEFLECTION)", COLOR_GHOST)
+		else:
+			_set_status(str(res.get("reason", "NO DECOYS")), COLOR_ALERT)
+		_refresh_combat_engine_ui()
 		return
 	if not _mission_state.deploy_ew_decoy():
 		return

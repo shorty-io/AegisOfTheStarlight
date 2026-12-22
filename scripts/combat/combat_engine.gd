@@ -285,6 +285,32 @@ func surrender_unit(unit_id: String) -> void:
 	})
 
 
+func is_detected_by_iff(target_unit, observer_iff: int) -> bool:
+	if target_unit == null or not target_unit.is_alive():
+		return false
+	if target_unit.hull_class == "STATION":
+		return true
+	if target_unit.sensor_mode == CombatUnitRef.SensorMode.ACTIVE:
+		return true
+	if target_unit.weapon_flare_until >= 0.0 and sim_time <= target_unit.weapon_flare_until:
+		return true
+	var emitting: bool = target_unit.is_drive_emitting()
+	for uid in units:
+		var obs = units[uid]
+		if obs.iff != observer_iff or not obs.is_alive():
+			continue
+		var d_lm: float = distance_lm(target_unit.unit_id, uid)
+		if emitting:
+			var wedge_range: float = target_unit.wedge_detection_range_lm * (1.35 if obs.sensor_mode == CombatUnitRef.SensorMode.ACTIVE else 1.0)
+			if d_lm <= wedge_range:
+				return true
+		else:
+			var cold_range: float = target_unit.cold_detection_range_lm * (2.5 if obs.sensor_mode == CombatUnitRef.SensorMode.ACTIVE else 1.0)
+			if d_lm <= cold_range:
+				return true
+	return false
+
+
 func _update_sensor_visibility(u) -> void:
 	if u == null or u.iff == CombatUnitRef.IFF.FRIENDLY or u.hull_class == "STATION":
 		return
@@ -515,6 +541,8 @@ func order_strike(
 
 	launcher.strike_salvos_remaining = maxi(0, launcher.strike_salvos_remaining - salvos_consumed)
 	launcher.strike_reload_ready_time = sim_time + launcher.strike_reload_seconds
+	# Firing a salvo lights up the launcher on gravitic/thermal sensors for 4 minutes (closes dark-firing loophole!)
+	launcher.weapon_flare_until = maxf(launcher.weapon_flare_until, sim_time + 240.0)
 	if not launcher.visible_on_sensors:
 		launcher.visible_on_sensors = true
 		log_event("CONTACT_DETECTED", {"unit_id": launcher_id, "display_name": launcher.display_name})
@@ -616,6 +644,7 @@ func order_counter_missile(launcher_id: String, target_salvo_id: String) -> Dict
 
 	launcher.cm_salvos_remaining = maxi(0, launcher.cm_salvos_remaining - 1)
 	launcher.cm_reload_ready_time = sim_time + launcher.cm_reload_seconds
+	launcher.weapon_flare_until = maxf(launcher.weapon_flare_until, sim_time + 120.0)
 	salvos.append(cm_salvo)
 
 	log_event("CM_LAUNCHED", {

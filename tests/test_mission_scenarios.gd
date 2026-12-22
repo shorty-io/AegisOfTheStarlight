@@ -75,6 +75,10 @@ func _test_mission_02a() -> void:
 	_check(not anvil.can_hyper, "Anvil Station has can_hyper = false")
 	_check(hammerfall.ai_behavior == CombatUnitRef.AIBehavior.COLD_DOCKED and hammerfall.port_sidewall_hp == 0.0, "VHN Hammerfall starts cold-docked with sidewalls offline")
 
+	# Task Group 14.2 starts running dark (ballistic drift): Picket DDs cannot detect or fire on us!
+	ctrl.step(120.0, 1.0)
+	_check(ctrl.engine.salvos.is_empty() and not hammerfall.ai_alerted, "Running dark (grav-drive OFFLINE) slips past VHN Picket DDs without triggering alarm")
+
 	# Turning on active sensors triggers declarative VHN alert -> Hammerfall cold-start!
 	ctrl.issue_sensor_mode(CombatUnitRef.SensorMode.ACTIVE)
 	ctrl.step(5.0, 1.0)
@@ -124,7 +128,7 @@ func _test_mission_02b() -> void:
 	var q_hull_before: float = qship.hull_hp + qship.port_sidewall_hp + qship.starboard_sidewall_hp
 	var q_strike: Dictionary = ctrl.issue_strike("qship", "", true)
 	_check(q_strike["ok"], "Warspite launched Starlance ToT broadside at fleeing 290G Q-Ship")
-	ctrl.step(650.0, 1.0)
+	ctrl.step(1050.0, 1.0)
 	var sc: Dictionary = q_strike["salvo"].get_counts()
 	var q_hull_after: float = qship.hull_hp + qship.port_sidewall_hp + qship.starboard_sidewall_hp
 	_check(sc["impacted"] > 0 and q_hull_after < q_hull_before, "PN broadside caught & hit accelerating 290G Q-Ship (impacts=%d, cm=%d, pd=%d, hp %.0f -> %.0f)" % [sc["impacted"], sc["intercepted"], sc["pd_killed"], q_hull_before, q_hull_after])
