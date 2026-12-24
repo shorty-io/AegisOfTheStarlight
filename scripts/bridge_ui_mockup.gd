@@ -3710,6 +3710,12 @@ func _dev_trigger_victory(with_intel: bool) -> void:
 func _open_sector_map(auto_select_active: bool = false) -> void:
 	if _audio != null:
 		_audio.play_click()
+	var camp_ev: Node = get_node_or_null("/root/CampaignState")
+	if camp_ev != null and bool(camp_ev.get("veridian_event_pending")):
+		if is_instance_valid(_action_window):
+			_action_window.visible = false
+		get_tree().change_scene_to_file("res://scenes/story_event_veridian.tscn")
+		return
 	if not is_instance_valid(_sector_map_overlay):
 		var scene: PackedScene = load("res://scenes/sector_map.tscn") as PackedScene
 		if scene == null:
@@ -3732,6 +3738,12 @@ func _open_sector_map(auto_select_active: bool = false) -> void:
 
 func _on_sector_mission_launch(mission_id: String) -> void:
 	var camp: Node = get_node_or_null("/root/CampaignState")
+	if mission_id == "story_veridian":
+		_close_sector_map()
+		if is_instance_valid(_action_window):
+			_action_window.visible = false
+		get_tree().change_scene_to_file("res://scenes/story_event_veridian.tscn")
+		return
 	if camp != null:
 		camp.active_mission_id = mission_id
 	_close_sector_map()

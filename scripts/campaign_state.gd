@@ -16,6 +16,8 @@ var unlocked_missions: Array[String] = ["mission_01"]
 var m01_intel_captured: bool = false
 var vaelor_unmasked: bool = false
 var ew_bonus_vs_vaelor: float = 0.0
+var veridian_event_pending: bool = false
+var veridian_event_seen: bool = false
 var faction_modifiers: Dictionary = {}
 var campaign_log: Array[String] = []
 
@@ -46,6 +48,25 @@ const MISSION_CATALOG: Dictionary = {
 		"summary": "Convoy interdiction & transponder recon in New Geneva. Unmask the disguised Vaelor blockade runner without provoking neutral Kagura (KSDF) escorts.",
 		"scene_path": "res://scenes/bridge_ui_mockup.tscn",
 		"playable": true
+	},
+	"story_veridian": {
+		"id": "story_veridian",
+		"title": "STORY EVENT: FALL OF THE ARMISTICE LINE",
+		"system_id": "veridian",
+		"branch_label": "ACT II OPENING — RNI TACTICAL PLAYBACK",
+		"summary": "Replay the RNI tactical reconstruction of the Vaelor Hegemony's two-front mid-system invasion of Veridian, the standoff Scythe missile shock, and the LHA occupation of Linden.",
+		"scene_path": "res://scenes/story_event_veridian.tscn",
+		"playable": true,
+		"is_story_event": true
+	},
+	"mission_03": {
+		"id": "mission_03",
+		"title": "MISSION 03: DEFENSE OF THE FRONTIER",
+		"system_id": "vespera",
+		"branch_label": "ACT II — OPEN WARFARE",
+		"summary": "With the Veridian Armistice Line shattered and Vaelor fielding two-stage standoff missiles, Task Group 14.2 deploys to Vespera to anchor the Republic frontier.",
+		"scene_path": "",
+		"playable": false
 	}
 }
 
@@ -72,6 +93,8 @@ func set_commander_profile(profile: Resource, reset_progress: bool = false) -> v
 		m01_intel_captured = false
 		vaelor_unmasked = false
 		ew_bonus_vs_vaelor = 0.0
+		veridian_event_pending = false
+		veridian_event_seen = false
 		faction_modifiers.clear()
 		campaign_log.clear()
 	commander_profile = profile if profile != null else CommanderProfileRef.from_preset(0)
@@ -218,6 +241,24 @@ func record_mission_02a_result(
 	else:
 		_add_log("M02A ABORTED RAID: Task Group 14.2 extracted from Tarsis Reach before destroying Anvil Station.")
 
+	if not veridian_event_seen:
+		veridian_event_pending = true
+	_unlock_mission("story_veridian")
+	_unlock_mission("mission_03")
+	active_mission_id = "mission_03"
+	_add_log("FLASHPOINT: 'The Fall of the Armistice Line' triggered in Veridian — Mission 03 authorized.")
+
+	save_campaign()
+	campaign_updated.emit()
+
+
+func mark_veridian_event_seen() -> void:
+	veridian_event_pending = false
+	veridian_event_seen = true
+	_unlock_mission("story_veridian")
+	_unlock_mission("mission_03")
+	if active_mission_id == "mission_02a" or active_mission_id == "story_veridian":
+		active_mission_id = "mission_03"
 	save_campaign()
 	campaign_updated.emit()
 
@@ -280,6 +321,8 @@ func reset_campaign(keep_commander: bool = false) -> void:
 	m01_intel_captured = false
 	vaelor_unmasked = false
 	ew_bonus_vs_vaelor = 0.0
+	veridian_event_pending = false
+	veridian_event_seen = false
 	faction_modifiers.clear()
 	campaign_log.clear()
 	if not keep_commander:
@@ -308,6 +351,8 @@ func to_dict() -> Dictionary:
 		"m01_intel_captured": m01_intel_captured,
 		"vaelor_unmasked": vaelor_unmasked,
 		"ew_bonus_vs_vaelor": ew_bonus_vs_vaelor,
+		"veridian_event_pending": veridian_event_pending,
+		"veridian_event_seen": veridian_event_seen,
 		"faction_modifiers": faction_modifiers,
 		"campaign_log": campaign_log
 	}
@@ -334,6 +379,11 @@ func from_dict(data: Dictionary) -> void:
 	m01_intel_captured = bool(data.get("m01_intel_captured", false))
 	vaelor_unmasked = bool(data.get("vaelor_unmasked", false))
 	ew_bonus_vs_vaelor = float(data.get("ew_bonus_vs_vaelor", 0.0))
+	veridian_event_pending = bool(data.get("veridian_event_pending", false))
+	veridian_event_seen = bool(data.get("veridian_event_seen", false))
+	if completed_missions.has("mission_02a"):
+		_unlock_mission("story_veridian")
+		_unlock_mission("mission_03")
 	faction_modifiers = data.get("faction_modifiers", {}).duplicate(true)
 	campaign_log.clear()
 	for item in data.get("campaign_log", []):

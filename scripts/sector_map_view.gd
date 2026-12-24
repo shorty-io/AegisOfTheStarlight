@@ -675,18 +675,21 @@ func _select_system(system_id: String) -> void:
 		_canvas.selected_system_id = system_id
 		_canvas.queue_redraw()
 
+	var camp: Node = _get_campaign()
 	var fid: String = sys.get("faction_id", "")
+	var veridian_fallen: bool = (system_id == "veridian" and camp != null and bool(camp.get("veridian_event_seen")))
+	if veridian_fallen:
+		fid = "VHN"
 	var fac: Resource = _sector_data.factions.get(fid, null)
 	var f_col: Color = fac.color if fac != null else COLOR_ACCENT
 
 	_sys_title_label.text = sys["name"].to_upper()
 	_sys_faction_label.text = "%s  ·  %s" % [
 		fac.display_name if fac != null else fid,
-		sys.get("status_tag", "")
+		"VHN OCCUPIED — ARMISTICE LINE FALLEN" if veridian_fallen else sys.get("status_tag", "")
 	]
 	_sys_faction_label.add_theme_color_override("font_color", f_col)
 
-	var camp: Node = _get_campaign()
 	var camp_mission: Dictionary = camp.get_mission_for_system(system_id) if camp != null else {}
 	var m_tag: String = sys.get("mission_tag", "")
 	_selected_mission_id = ""
@@ -705,10 +708,14 @@ func _select_system(system_id: String) -> void:
 		_sys_mission_desc_label.visible = true
 		_sys_launch_button.visible = true
 		var playable: bool = bool(camp_mission.get("playable", false))
+		var is_story: bool = bool(camp_mission.get("is_story_event", false))
 		_sys_launch_button.disabled = not playable
 		_sys_launch_button.text = (
-			("REPLAY " + camp_mission["title"].split(":")[0]) if (playable and is_done)
-			else (("LAUNCH " + camp_mission["title"].split(":")[0]) if playable else "UNLOCKED — NEXT IN DEVELOPMENT")
+			"REPLAY STORY EVENT" if (playable and is_story)
+			else (
+				("REPLAY " + camp_mission["title"].split(":")[0]) if (playable and is_done)
+				else (("LAUNCH " + camp_mission["title"].split(":")[0]) if playable else "UNLOCKED — NEXT IN DEVELOPMENT")
+			)
 		)
 	elif not m_tag.is_empty():
 		var is_active: bool = (system_id == _active_mission_system_id)
@@ -819,7 +826,8 @@ func _on_launch_mission_pressed() -> void:
 	var mdef: Dictionary = camp.get_mission_definition(_selected_mission_id)
 	if not bool(mdef.get("playable", false)):
 		return
-	camp.active_mission_id = _selected_mission_id
+	if not bool(mdef.get("is_story_event", false)):
+		camp.active_mission_id = _selected_mission_id
 	if _overlay_mode:
 		mission_launch_requested.emit(_selected_mission_id)
 	else:

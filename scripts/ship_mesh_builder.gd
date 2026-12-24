@@ -449,6 +449,42 @@ static func build_republic_frigate(hull_number: String = "FF-19") -> Dictionary:
 	}
 
 
+static func build_ods_ironwatch() -> Dictionary:
+	# Veridian Free Republic / Alcyone Mandate — ODS Ironwatch (Aegis Star-Fort Orbital Defense Bastion)
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/ods_ironwatch.glb",
+		26.0,
+		Color(0.82, 0.98, 1.0, 1.0),
+		Color(0.22, 0.84, 0.72, 0.90),
+		Color(0.32, 0.94, 0.82),
+		true,
+		[],
+		0.0,
+		"",
+		false,
+		[
+			Vector2(6.5, -6.5),
+			Vector2(6.5, 6.5),
+			Vector2(-6.5, -6.5),
+			Vector2(-6.5, 6.5)
+		],
+		false,
+		true,
+		0.72,
+		true
+	)
+	if not glb_result.is_empty():
+		var st_root: Node3D = glb_result["root"] as Node3D
+		var beacon_light: OmniLight3D = OmniLight3D.new()
+		beacon_light.light_color = Color(0.26, 0.92, 0.78)
+		beacon_light.light_energy = 1.6
+		beacon_light.omni_range = 24.0
+		beacon_light.position = Vector3(0.0, 6.5, 0.0)
+		st_root.add_child(beacon_light)
+		return glb_result
+	return build_anvil_station()
+
+
 static func build_anvil_station() -> Dictionary:
 	# Vaelor Hegemony Depot 09 — Anvil Station (Orbital Drydock & Munitions Depot)
 	var glb_result: Dictionary = _try_load_glb_ship(
