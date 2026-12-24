@@ -373,6 +373,8 @@ var _engine_unit_nodes: Dictionary = {} # unit_id -> {root, plumes, pd_turrets, 
 var _engine_fleet_built: bool = false
 var _engine_focus_unit_id: String = ""
 var _engine_disintegrating_ids: Dictionary = {} # unit_id -> remaining_seconds
+var _engine_last_cue: String = ""
+var _engine_last_cue_unit: String = ""
 var _is_operation_starfall: bool = false
 var _is_ghost_trail: bool = false
 var _warspite_plumes: Array[Node3D] = []
@@ -1884,7 +1886,20 @@ func consume_combat_cues(cues: Array) -> int:
 			continue
 		var cue_name: String = str(raw_cue.get("cue", ""))
 		var cnt: int = clampi(int(raw_cue.get("count", 4)), 2, 10)
+		if cue_name != "TASK_FORCE_CRUISE":
+			_engine_last_cue = cue_name
+			_engine_last_cue_unit = str(raw_cue.get("launcher_id", raw_cue.get("target_id", raw_cue.get("unit_id", ""))))
 		match cue_name:
+			"UNIT_SURRENDERED":
+				var sur_id: String = str(raw_cue.get("unit_id", ""))
+				_engine_focus_unit_id = sur_id
+				if _combat_engine != null and _engine_unit_nodes.has(sur_id):
+					var sur_node: Node3D = _engine_unit_nodes[sur_id]["root"]
+					if is_instance_valid(sur_node):
+						sur_node.visible = true
+					_strike_target_is_cruisers = bool(_engine_unit_nodes[sur_id]["is_capital"])
+				_trigger_director_scene(DirectorScene.STRIKE_IMPACT, 4.0, 9)
+				handled += 1
 			"FRIENDLY_STRIKE_LAUNCH":
 				var lid: String = str(raw_cue.get("launcher_id", ""))
 				_engine_focus_unit_id = lid
@@ -3838,6 +3853,8 @@ func _update_camera(delta: float) -> void:
 func _update_hud_labels() -> void:
 	if is_instance_valid(_hud_cam_tag_label):
 		_hud_cam_tag_label.text = "│  CAM 0%d · %s" % [(_shot_variant % 4) + 1, _shot_label]
+	if _combat_engine != null and _apply_engine_caption():
+		return
 	match _current_scene:
 		DirectorScene.TASK_FORCE_CRUISE:
 			_hud_scene_label.text = "TASK GROUP 14.2 — CRUISE FORMATION"
@@ -3910,3 +3927,106 @@ func _update_hud_labels() -> void:
 			else:
 				_hud_scene_label.text = "MARINE BOARDING — RANS TALON-1 INBOUND"
 				_hud_detail_label.text = "Republic Marine assault shuttle approaching the surrendered hostile battlecruiser."
+
+
+# ---------------------------------------------------------------------------
+# Engine-driven, mission-agnostic 3D HUD captions (uses real unit names & classes)
+# ---------------------------------------------------------------------------
+func _engine_unit_name(uid: String) -> String:
+	if _combat_engine == null or uid.is_empty():
+		return ""
+	var u = _combat_engine.get_unit(uid)
+	return str(u.display_name).to_upper() if u != null else uid.to_upper()
+
+
+func _engine_class_word(uid: String) -> String:
+	if _combat_engine == null:
+		return "VESSEL"
+	var u = _combat_engine.get_unit(uid)
+	if u == null:
+		return "VESSEL"
+	match str(u.hull_class):
+		"BC":
+			return "BATTLECRUISER"
+		"CA", "CL":
+			return "CRUISER"
+		"DD":
+			return "DESTROYER"
+		"FF":
+			return "FRIGATE"
+		"Q-SHIP":
+			return "Q-SHIP"
+		"STATION":
+			return "STATION"
+		"FREIGHTER":
+			return "FREIGHTER"
+		"CT":
+			return "CORVETTE"
+	return "VESSEL"
+
+
+func _apply_engine_caption() -> bool:
+	var uid: String = _engine_last_cue_unit
+	var nm: String = _engine_unit_name(uid)
+	var u = _combat_engine.get_unit(uid) if not uid.is_empty() else null
+	var is_friendly_u: bool = u != null and u.get_iff_name() == "FRIENDLY"
+	match _current_scene:
+		DirectorScene.TASK_FORCE_CRUISE:
+			var names: Array[String] = []
+			for fid in _combat_engine.units:
+				var fu = _combat_engine.units[fid]
+				if fu.get_iff_name() == "FRIENDLY" and fu.is_alive() and not fu.is_flagship:
+					names.append(str(fu.display_name).split(" (")[0].replace("RANS ", ""))
+			_hud_scene_label.text = "TASK GROUP 14.2 — CRUISE FORMATION"
+			_hud_detail_label.text = "RANS Warspite escorted by %s." % (", ".join(names) if not names.is_empty() else "no remaining escorts")
+		DirectorScene.STRIKE_LAUNCH:
+			_hud_scene_label.text = "SALVO LAUNCH — %s" % (nm if not nm.is_empty() else "TASK GROUP 14.2")
+			_hud_detail_label.text = "Republic anti-ship missiles rippling out of the broadside tubes toward the designated target."
+		DirectorScene.CRUISER_LAUNCH:
+			if _engine_last_cue == "QSHIP_UNMASKED":
+				_hud_scene_label.text = "TRANSPONDER UNMASKED — %s" % nm
+				_hud_detail_label.text = "Container doors blown open — concealed missile launchers exposed on the disguised merchant hull!"
+			else:
+				_hud_scene_label.text = "HOSTILE SALVO LAUNCH — %s" % (nm if not nm.is_empty() else "ENEMY CONTACT")
+				_hud_detail_label.text = "The hostile %s is unleashing anti-ship missiles toward Task Group 14.2." % _engine_class_word(uid).to_lower()
+		DirectorScene.STRIKE_IMPACT:
+			if _energy_battle_active and _strike_target_is_cruisers:
+				_hud_scene_label.text = "CLOSE-RANGE ENERGY DUEL — LASERS EXCHANGING FIRE"
+				_hud_detail_label.text = "Point-blank energy broadsides carving into sidewalls and hull armor."
+			elif _engine_last_cue == "UNIT_SURRENDERED":
+				_hud_scene_label.text = "%s STRIKES COLORS" % nm
+				_hud_detail_label.text = "Wedge dropped and sidewalls lowered — the crippled %s is signaling surrender." % _engine_class_word(uid).to_lower()
+			elif _engine_last_cue == "UNIT_DESTROYED":
+				_hud_scene_label.text = ("WE HAVE LOST %s" % nm) if is_friendly_u else ("TARGET DESTROYED — %s" % nm)
+				_hud_detail_label.text = "Reactor containment failure — the hull breaks apart under the final warhead impacts."
+			elif is_friendly_u:
+				_hud_scene_label.text = "%s UNDER FIRE — PD ENGAGED" % nm
+				_hud_detail_label.text = "Point-defense railguns tracking inbound warheads as the sidewall absorbs the impacts."
+			else:
+				_hud_scene_label.text = "DIRECT HITS — %s" % (nm if not nm.is_empty() else "HOSTILE CONTACT")
+				_hud_detail_label.text = "Republic warheads penetrating hostile PD fire and hammering the %s's hull." % _engine_class_word(uid).to_lower()
+		DirectorScene.CM_LAUNCH:
+			if is_friendly_u:
+				_hud_scene_label.text = "COUNTER-FIRE LAUNCH — %s" % nm
+				_hud_detail_label.text = "Proportional-navigation counter-missiles racing out to intercept the inbound wave."
+			else:
+				_hud_scene_label.text = "HOSTILE COUNTER-FIRE — %s" % (nm if not nm.is_empty() else "ENEMY CONTACT")
+				_hud_detail_label.text = "Enemy interceptors launching against our incoming strike salvo."
+		DirectorScene.CM_INTERCEPT:
+			_hud_scene_label.text = "MID-SPACE INTERCEPT — COUNTER-MISSILES ON TARGET"
+			_hud_detail_label.text = "Counter-missiles colliding with incoming warheads in deep space."
+		DirectorScene.PD_ENGAGEMENT:
+			_hud_scene_label.text = "POINT DEFENSE ENGAGED%s" % ((" — " + nm) if is_friendly_u else "")
+			_hud_detail_label.text = "Articulated PD railgun turrets tracking and shredding incoming missiles."
+		DirectorScene.MARINE_BOARDING:
+			var b_target: String = str(_combat_engine.active_boarding_target_id)
+			var b_nm: String = _engine_unit_name(b_target) if not b_target.is_empty() else nm
+			if bool(_combat_engine.intel_captured) and b_target.is_empty():
+				_hud_scene_label.text = "INTEL CAPTURED — NAV-CORES SECURED"
+				_hud_detail_label.text = "Republic Marines extracted the surrendered vessel's nav-cores."
+			else:
+				_hud_scene_label.text = "MARINE BOARDING — RANS TALON-1 → %s" % b_nm
+				_hud_detail_label.text = "Republic Marine assault shuttle closing on the surrendered vessel."
+		_:
+			return false
+	return true

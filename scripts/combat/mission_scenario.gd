@@ -436,7 +436,10 @@ static func create_mission_02b():
 				"transponder_spoofed": true,
 				"true_display_name": "VHN Q-Ship 'Starlight'",
 				"true_faction_id": "VHN",
-				"surrender_hull_ratio": 0.40
+				"max_hull_hp": 130.0,
+				"surrender_hull_ratio": 0.55,
+				"strike_salvos_max": 3,
+				"hyper_escape_seconds": 900.0
 			}
 		},
 		{
@@ -449,6 +452,7 @@ static func create_mission_02b():
 				"faction_id": "VHN",
 				"iff": CombatUnitRef.IFF.HOSTILE,
 				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"strike_salvos_max": 5,
 				"visible_on_sensors": false
 			}
 		},
@@ -462,6 +466,7 @@ static func create_mission_02b():
 				"faction_id": "VHN",
 				"iff": CombatUnitRef.IFF.HOSTILE,
 				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"strike_salvos_max": 3,
 				"visible_on_sensors": false
 			}
 		},
@@ -475,6 +480,7 @@ static func create_mission_02b():
 				"faction_id": "VHN",
 				"iff": CombatUnitRef.IFF.HOSTILE,
 				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"strike_salvos_max": 3,
 				"visible_on_sensors": false
 			}
 		}

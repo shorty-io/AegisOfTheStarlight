@@ -130,6 +130,20 @@ func _update_blockade_runner(engine, unit) -> void:
 		engine.surrender_unit(unit.unit_id)
 		return
 
+	# Hyper-escape deadline: once unmasked the blockade runner spools its hyper generator and translates out
+	if unit.hyper_escape_time < 0.0 and unit.can_hyper:
+		unit.hyper_escape_time = engine.sim_time + unit.hyper_escape_seconds
+		engine.log_event("HYPER_SPOOLING", {
+			"unit_id": unit.unit_id,
+			"display_name": unit.display_name,
+			"eta_seconds": unit.hyper_escape_seconds
+		})
+	if unit.hyper_escape_time >= 0.0 and engine.sim_time >= unit.hyper_escape_time:
+		unit.status = CombatUnitRef.Status.HYPERED_OUT
+		engine.set_unit_acceleration(unit.unit_id, PackedFloat64Array([0.0, 0.0]))
+		engine.log_event("UNIT_HYPERED_OUT", {"unit_id": unit.unit_id, "display_name": unit.display_name})
+		return
+
 	# Escape burn along configured vector (or away from nearest hostile)
 	if absf(unit.ai_escape_accel_m[0]) > 1.0e-3 or absf(unit.ai_escape_accel_m[1]) > 1.0e-3:
 		engine.set_unit_acceleration(unit.unit_id, _clamp_accel(unit.ai_escape_accel_m[0], unit.ai_escape_accel_m[1], unit.max_acceleration_mps2))
@@ -184,6 +198,11 @@ func _update_combatant(engine, unit, preferred_range_lm: float) -> void:
 			unit.status = CombatUnitRef.Status.DISENGAGING
 			unit.disengage_start_time = engine.sim_time
 			engine.log_event("UNIT_DISENGAGING", {"unit_id": unit.unit_id})
+		elif unit.can_hyper and unit.strike_tubes > 0 and unit.strike_salvos_remaining <= 0 and not engine.has_active_strike_from(unit.unit_id):
+			# Magazines dry and last salvo resolved: withdraw and hyper out rather than idle forever
+			unit.status = CombatUnitRef.Status.DISENGAGING
+			unit.disengage_start_time = engine.sim_time
+			engine.log_event("UNIT_DISENGAGING", {"unit_id": unit.unit_id, "display_name": unit.display_name, "reason": "MAGAZINE_DRY"})
 
 	# Defensive CM (self-defense & tight 0.6 lm wing screen only)
 	_try_defensive_cm(engine, unit, 0.6)
@@ -197,7 +216,7 @@ func _update_combatant(engine, unit, preferred_range_lm: float) -> void:
 		if unit.disengage_start_time >= 0.0 and (engine.sim_time - unit.disengage_start_time) >= unit.disengage_duration_seconds:
 			unit.status = CombatUnitRef.Status.HYPERED_OUT
 			engine.set_unit_acceleration(unit.unit_id, PackedFloat64Array([0.0, 0.0]))
-			engine.log_event("UNIT_HYPERED_OUT", {"unit_id": unit.unit_id})
+			engine.log_event("UNIT_HYPERED_OUT", {"unit_id": unit.unit_id, "display_name": unit.display_name})
 		return
 
 	if target == null:

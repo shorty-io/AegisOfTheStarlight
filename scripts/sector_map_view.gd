@@ -673,7 +673,8 @@ func _select_system(system_id: String) -> void:
 		var b_col: Color = Color(0.32, 0.94, 0.72) if is_active else COLOR_GOLD
 		_sys_mission_banner.visible = true
 		_sys_mission_banner.add_theme_stylebox_override("panel", _make_style(Color(b_col.r * 0.14, b_col.g * 0.14, b_col.b * 0.14), b_col, 5, 8))
-		var status_suffix: String = "  [✓ CLEARED]" if is_done else "  [★ ACTIVE OBJECTIVE]"
+		var is_alt: bool = bool(camp_mission.get("alternate", false))
+		var status_suffix: String = "  [◇ ALTERNATE BRANCH]" if is_alt else ("  [✓ CLEARED]" if is_done else "  [★ ACTIVE OBJECTIVE]")
 		_sys_mission_label.text = "%s%s\n%s" % [camp_mission["title"], status_suffix, camp_mission["branch_label"]]
 		_sys_mission_label.add_theme_color_override("font_color", b_col)
 		_sys_mission_desc_label.text = camp_mission["summary"]

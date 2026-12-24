@@ -3374,9 +3374,9 @@ func get_subsystem_summary() -> Dictionary:
 	}
 
 
-func add_cic_log(station: String, message: String, level: String = "INFO") -> void:
+func add_cic_log(station: String, message: String, level: String = "INFO", time_override: float = -1.0) -> void:
 	cic_log.append({
-		"time_str": _format_duration(_simulation.sim_time_seconds),
+		"time_str": _format_duration(time_override if time_override >= 0.0 else _simulation.sim_time_seconds),
 		"station": station,
 		"message": message,
 		"level": level

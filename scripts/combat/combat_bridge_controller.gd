@@ -26,6 +26,7 @@ var eng_overdrive_active: bool = false
 
 var _consumed_event_idx: int = 0
 var _fired_trigger_ids: Dictionary = {}
+var _dry_hint_given: bool = false
 var _orbit_ready_announced: bool = false
 var _pending_cues: Array[Dictionary] = []
 var _cic_log: Array[Dictionary] = []
@@ -70,7 +71,44 @@ func step(real_delta: float, time_multiplier: float = 1.0) -> Array[Dictionary]:
 	_tick_engineering(sim_dt)
 	var fresh: Array[Dictionary] = _collect_new_events()
 	_evaluate_outcome()
+	_check_magazines_dry()
 	return fresh
+
+
+func _check_magazines_dry() -> void:
+	if _dry_hint_given or outcome != "IN_PROGRESS":
+		return
+	var friendly_tubes: int = 0
+	var friendly_salvos: int = 0
+	for uid in engine.units:
+		var u = engine.units[uid]
+		if u.iff == CombatUnitRef.IFF.FRIENDLY and u.is_alive():
+			friendly_tubes += u.strike_tubes
+			friendly_salvos += u.strike_salvos_remaining
+	if friendly_tubes <= 0 or friendly_salvos > 0:
+		return
+	for s in engine.salvos:
+		if s.is_friendly and s.kind == CombatSalvoRef.Kind.STRIKE and s.is_active():
+			return
+	var armed_hostiles: int = 0
+	for uid in engine.units:
+		var h = engine.units[uid]
+		if h.iff == CombatUnitRef.IFF.HOSTILE and h.is_alive() and h.visible_on_sensors:
+			armed_hostiles += 1
+	if armed_hostiles <= 0:
+		return
+	_dry_hint_given = true
+	engine.log_event("MAGAZINES_DRY", {"hostiles_remaining": armed_hostiles})
+	_collect_new_events()
+
+
+func _escaped_suffix() -> String:
+	var n_esc: int = 0
+	for uid in engine.units:
+		var u = engine.units[uid]
+		if u.iff == CombatUnitRef.IFF.HOSTILE and u.status == CombatUnitRef.Status.HYPERED_OUT:
+			n_esc += 1
+	return (" (%d hostile vessel%s escaped via hyper translation.)" % [n_esc, "s" if n_esc != 1 else ""]) if n_esc > 0 else ""
 
 
 func _tick_engineering(sim_dt: float) -> void:
@@ -212,13 +250,16 @@ func _evaluate_outcome() -> void:
 		"CAPTURE_OR_NEUTRALIZE_TARGET":
 			var tgt_c = engine.get_unit(str(rules.get("target_unit_id", "")))
 			var need_clear: bool = bool(rules.get("require_all_hostiles_neutralized", false))
-			if tgt_c != null and tgt_c.is_neutralized() and (not need_clear or _all_hostiles_neutralized()):
+			if tgt_c != null and tgt_c.status == CombatUnitRef.Status.HYPERED_OUT:
+				outcome = "FAILED"
+				outcome_reason = "%s escaped via hyper translation — interdiction failed." % tgt_c.display_name
+			elif tgt_c != null and tgt_c.is_neutralized() and (not need_clear or _all_hostiles_neutralized()):
 				if tgt_c.status == CombatUnitRef.Status.SURRENDERED:
 					outcome = "VICTORY"
-					outcome_reason = "%s forced to surrender and secured with intact nav-core!" % tgt_c.display_name
+					outcome_reason = "%s forced to surrender and secured with intact nav-core!%s" % [tgt_c.display_name, _escaped_suffix()]
 				else:
 					outcome = "PARTIAL_VICTORY"
-					outcome_reason = "%s destroyed; partial wreckage intel recovered." % tgt_c.display_name
+					outcome_reason = "%s destroyed; partial wreckage intel recovered.%s" % [tgt_c.display_name, _escaped_suffix()]
 		"NEUTRALIZE_ALL_HOSTILES":
 			var require_orbit: bool = bool(rules.get("require_orbit", false))
 			var reached_orbit: bool = false
@@ -943,6 +984,19 @@ func _event_to_cic_line(ev: Dictionary) -> String:
 			return "[SENSORS] %s gravity wedge & sidewalls ONLINE!" % d.get("display_name", d.get("unit_id", ""))
 		"CONTACT_LOST":
 			return "[SENSORS] Contact %s shut down wedge and dropped off gravitic sensors." % d.get("display_name", d.get("unit_id", ""))
+		"MAGAZINES_DRY":
+			return "[TACTICAL] ALL STRIKE MAGAZINES DRY — close to energy range (<= 0.85 lm) or hold until the raiders withdraw."
+		"HYPER_SPOOLING":
+			var hs: int = int(float(d.get("eta_seconds", 0.0)))
+			return "[EW] %s spooling hyper generator — translation in %02d:%02d!" % [d.get("display_name", d.get("unit_id", "")), hs / 60, hs % 60]
+		"UNIT_DISENGAGING":
+			if str(d.get("reason", "")) == "MAGAZINE_DRY":
+				return "[TACTICAL] %s magazines exhausted — breaking off to hyper out!" % d.get("display_name", d.get("unit_id", ""))
+			return "[TACTICAL] %s disengaging — attempting to hyper out!" % d.get("display_name", d.get("unit_id", ""))
+		"UNIT_HYPERED_OUT":
+			return "[SENSORS] %s translated into hyper and escaped." % d.get("display_name", d.get("unit_id", ""))
+		"INTERCEPT_TARGET_LOST":
+			return "[HELM] Intercept target %s no longer valid — holding position." % d.get("target_id", "")
 		"ROE_VIOLATION":
 			return "[FLAG] ROE VIOLATION logged: fired on %s!" % d.get("target_id", "")
 	return ""

@@ -148,6 +148,8 @@ var disengage_hull_ratio: float = 0.40
 var surrender_hull_ratio: float = 0.25
 var disengage_start_time: float = -1.0
 var disengage_duration_seconds: float = 180.0
+var hyper_escape_seconds: float = 900.0
+var hyper_escape_time: float = -1.0
 var cold_start_ready_time: float = -1.0
 var ai_alerted: bool = false
 var ai_alert_time: float = -1.0
@@ -245,6 +247,7 @@ static func from_ship_data(
 	u.true_faction_id = str(config.get("true_faction_id", u.faction_id))
 	u.disengage_hull_ratio = float(config.get("disengage_hull_ratio", 0.40))
 	u.surrender_hull_ratio = float(config.get("surrender_hull_ratio", 0.25))
+	u.hyper_escape_seconds = float(config.get("hyper_escape_seconds", 900.0))
 	u.strike_missile_data = config.get("strike_missile_data", null)
 	u.cm_missile_data = config.get("cm_missile_data", null)
 	if u.strike_missile_data != null and u.strike_missile_data.get("max_range_lm") != null:

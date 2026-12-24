@@ -168,8 +168,14 @@ func _refresh_intercept_waypoint(unit) -> void:
 		return
 	var tgt = units[unit.intercept_target_id]
 	if tgt == null or not tgt.is_alive():
+		# Target gone (destroyed / surrendered / hypered out): hold position instead of drifting on a stale lead point
+		var lost_id: String = unit.intercept_target_id
 		unit.intercept_target_id = ""
 		unit.intercept_mode = ""
+		var here: PackedFloat64Array = sim.get_entity_state(unit.unit_id)["position"]
+		unit.waypoint_m = PackedFloat64Array([here[0], here[1]])
+		unit.waypoint_active = true
+		log_event("INTERCEPT_TARGET_LOST", {"unit_id": unit.unit_id, "target_id": lost_id})
 		return
 	var fp: PackedFloat64Array = sim.get_entity_state(unit.unit_id)["position"]
 	var t_state: Dictionary = sim.get_entity_state(tgt.unit_id)
@@ -661,6 +667,13 @@ func get_salvo(salvo_id: String):
 		if s.salvo_id == salvo_id:
 			return s
 	return null
+
+
+func has_active_strike_from(launcher_id: String) -> bool:
+	for s in salvos:
+		if s.kind == CombatSalvoRef.Kind.STRIKE and s.launcher_id == launcher_id and s.is_active():
+			return true
+	return false
 
 
 func has_active_cm_against(target_salvo_id: String, friendly_cm: bool) -> bool:

@@ -56,12 +56,28 @@ func get_mission_definition(mission_id: String) -> Dictionary:
 	return MISSION_CATALOG.get(mission_id, {})
 
 
+const ACT1_BRANCH_MISSIONS: Array[String] = ["mission_02a", "mission_02b"]
+
+
 func get_mission_for_system(system_id: String) -> Dictionary:
 	for mid in unlocked_missions:
 		var mdef: Dictionary = MISSION_CATALOG.get(mid, {})
 		if mdef.get("system_id", "") == system_id:
 			return mdef
+	# Once Mission 01 is cleared, the road not taken stays replayable as an ALTERNATE BRANCH (no campaign effect)
+	if completed_missions.has("mission_01"):
+		for alt_id in ACT1_BRANCH_MISSIONS:
+			var alt_def: Dictionary = MISSION_CATALOG.get(alt_id, {})
+			if alt_def.get("system_id", "") == system_id and not unlocked_missions.has(alt_id):
+				var alt_copy: Dictionary = alt_def.duplicate(true)
+				alt_copy["alternate"] = true
+				alt_copy["branch_label"] = str(alt_def.get("branch_label", "")) + "  ·  ALTERNATE BRANCH REPLAY (NO CAMPAIGN EFFECT)"
+				return alt_copy
 	return {}
+
+
+func is_alternate_branch(mission_id: String) -> bool:
+	return ACT1_BRANCH_MISSIONS.has(mission_id) and not unlocked_missions.has(mission_id)
 
 
 func is_mission_unlocked(mission_id: String) -> bool:
@@ -122,14 +138,14 @@ func record_mission_01_result(outcome: String, intel_captured: bool, sim_time_se
 		set_faction_modifier("RANS", "sensor_ew", 1)
 		set_faction_modifier("CSDF", "political_will", 1)
 		_unlock_mission("mission_02a")
-		unlocked_missions.erase("mission_02b")
+		_unlock_mission("mission_02b") # Alternate branch stays replayable from the Sector Map
 		active_mission_id = "mission_02a"
 		_add_log("M01 VICTORY (INTEL): Vaelor Hegemony unmasked via Marine boarding! +1 RANS Sensor/EW, +1 CSDF Political Will. Unlocked Operation Starfall (Tarsis Reach).")
 	else:
 		set_faction_modifier("RANS", "sensor_ew", 0)
 		set_faction_modifier("CSDF", "political_will", 1 if outcome == "VICTORY" else 0)
 		_unlock_mission("mission_02b")
-		unlocked_missions.erase("mission_02a")
+		_unlock_mission("mission_02a") # Alternate branch stays replayable from the Sector Map
 		active_mission_id = "mission_02b"
 		var tag: String = "M01 VICTORY (NO INTEL)" if outcome == "VICTORY" else "M01 ESCAPED"
 		_add_log("%s: Raiders remain unidentified. Unlocked Ghost Trail recon in New Geneva." % tag)
@@ -145,6 +161,11 @@ func record_mission_02a_result(
 	sim_time_seconds: float = 0.0
 ) -> void:
 	if outcome != "VICTORY" and outcome != "ESCAPED":
+		return
+	if is_alternate_branch("mission_02a"):
+		_add_log("M02A ALTERNATE BRANCH REPLAY (%s) — campaign progression unchanged." % outcome)
+		save_campaign()
+		campaign_updated.emit()
 		return
 	completed_missions["mission_02a"] = {
 		"outcome": outcome,
@@ -171,6 +192,11 @@ func record_mission_02b_result(
 	sim_time_seconds: float = 0.0
 ) -> void:
 	if outcome != "VICTORY" and outcome != "ESCAPED":
+		return
+	if is_alternate_branch("mission_02b"):
+		_add_log("M02B ALTERNATE BRANCH REPLAY (%s) — campaign progression unchanged." % outcome)
+		save_campaign()
+		campaign_updated.emit()
 		return
 	completed_missions["mission_02b"] = {
 		"outcome": outcome,
@@ -245,6 +271,10 @@ func from_dict(data: Dictionary) -> void:
 		unlocked_missions.append(str(mid))
 	if unlocked_missions.is_empty():
 		unlocked_missions.append("mission_01")
+	# Migration: once Mission 01 is cleared, both Act I branches (02A & 02B) are selectable on the Sector Map
+	if completed_missions.has("mission_01"):
+		_unlock_mission("mission_02a")
+		_unlock_mission("mission_02b")
 	m01_intel_captured = bool(data.get("m01_intel_captured", false))
 	vaelor_unmasked = bool(data.get("vaelor_unmasked", false))
 	ew_bonus_vs_vaelor = float(data.get("ew_bonus_vs_vaelor", 0.0))

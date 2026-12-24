@@ -209,6 +209,15 @@ class HolotankView extends Control:
 
 		# Subtle orbital rings + bodies (Caledon I, Caledon Prime stations)
 		var font: Font = ThemeDB.fallback_font
+		# Pre-pass: reserve label rects of primary planets so nearby moons/bodies never overprint them
+		var reserved_label_rects: Array[Rect2] = []
+		for pb in sys.get("bodies", []):
+			if pb["id"] == "caledon_prime" or pb["id"] == "tarsis_iv" or pb["id"] == "new_geneva_ii":
+				var pb_screen: Vector2 = _to_screen(pb["position_lm"], center, lm_scale)
+				var pb_rad: float = maxf(10.0, float(pb.get("radius_px", 11.0)))
+				var pb_w: float = font.get_string_size(str(pb.get("name", "")).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9).x
+				reserved_label_rects.append(Rect2(pb_screen + Vector2(-46.0, -pb_rad - 20.0), Vector2(pb_w, 13.0)))
+				reserved_label_rects.append(Rect2(pb_screen - Vector2(pb_rad + 6.0, pb_rad + 6.0), Vector2(pb_rad + 6.0, pb_rad + 6.0) * 2.0))
 		for b in sys.get("bodies", []):
 			var orb_r: float = float(b["orbit_lm"]) * lm_scale
 			if orb_r < 2800.0:
@@ -252,7 +261,29 @@ class HolotankView extends Control:
 						var text_w: float = font.get_string_size(st_name, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8).x
 						var lx: float = sp.x + 6.0 if dir_st.x >= 0.0 else sp.x - text_w - 6.0
 						var ly: float = sp.y + (9.0 if dir_st.y > 0.35 else (-4.0 if dir_st.y < -0.35 else 3.0))
-						draw_string(font, Vector2(lx, ly), st_name, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color(COLOR_GHOST, 0.72))
+						# Avoid overprinting the planet name or other station labels
+						var st_cands: Array[Vector2] = [
+							Vector2(lx, ly),
+							Vector2(sp.x - text_w * 0.5, sp.y + 13.0),
+							Vector2(sp.x + 6.0 if dir_st.x < 0.0 else sp.x - text_w - 6.0, ly),
+							Vector2(lx, sp.y + 16.0),
+							Vector2(lx, sp.y - 18.0),
+							Vector2(sp.x + 10.0, sp.y + 24.0),
+							Vector2(sp.x + 10.0, sp.y - 26.0)
+						]
+						var st_pos: Vector2 = st_cands[0]
+						for sc in st_cands:
+							var sc_rect: Rect2 = Rect2(sc + Vector2(0.0, -9.0), Vector2(text_w, 11.0))
+							var sc_clash: bool = false
+							for rr2 in reserved_label_rects:
+								if sc_rect.intersects(rr2):
+									sc_clash = true
+									break
+							if not sc_clash:
+								st_pos = sc
+								break
+						reserved_label_rects.append(Rect2(st_pos + Vector2(0.0, -9.0), Vector2(text_w, 11.0)))
+						draw_string(font, st_pos, st_name, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 8, Color(COLOR_GHOST, 0.72))
 					_hover_targets.append({
 						"position": sp,
 						"hit_radius": 9.0,
@@ -263,7 +294,27 @@ class HolotankView extends Control:
 			elif b_screen.x > -30.0 and b_screen.x < size.x + 30.0 and b_screen.y > -30.0 and b_screen.y < size.y + 30.0:
 				var rad: float = float(b["radius_px"])
 				draw_circle(b_screen, rad, Color(b["color"], 0.85))
-				draw_string(font, b_screen + Vector2(rad + 4.0, 3.0), b["short_name"], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, Color(b["color"], 0.80))
+				var sn_txt: String = str(b["short_name"])
+				var sn_w: float = font.get_string_size(sn_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9).x
+				var label_candidates: Array[Vector2] = [
+					b_screen + Vector2(rad + 4.0, 3.0),
+					b_screen + Vector2(-sn_w * 0.5, rad + 13.0),
+					b_screen + Vector2(-sn_w - rad - 4.0, 3.0),
+					b_screen + Vector2(-sn_w * 0.5, -rad - 6.0)
+				]
+				var label_pos: Vector2 = label_candidates[0]
+				for cand in label_candidates:
+					var cand_rect: Rect2 = Rect2(cand + Vector2(0.0, -10.0), Vector2(sn_w, 13.0))
+					var clash: bool = false
+					for rr in reserved_label_rects:
+						if cand_rect.intersects(rr):
+							clash = true
+							break
+					if not clash:
+						label_pos = cand
+						break
+				reserved_label_rects.append(Rect2(label_pos + Vector2(0.0, -10.0), Vector2(sn_w, 13.0)))
+				draw_string(font, label_pos, sn_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, Color(b["color"], 0.80))
 				var ob_cid: String = "body:" + str(b["id"])
 				if _selected_contact_id == ob_cid:
 					_draw_target_lock_reticle(b_screen, rad + 9.0, Color(1.0, 0.88, 0.22), "ORBIT")
@@ -2149,6 +2200,7 @@ var _cic_log_button: Button
 var _cic_log_panel: PanelContainer
 var _cic_log_text: RichTextLabel
 var _debrief_header_button: Button
+var _debrief_kicker_label: Label
 var _action_window: Window
 var _audio
 var _bridge_bg_rect: ColorRect
@@ -2214,6 +2266,7 @@ var _offensive_salvo_button: Button
 var _warspite_broadside_button: Button
 var _counter_missile_button: Button
 var _combat_controller = null
+var _last_inspector_refresh_ms: int = 0
 var _contacts_list_box: VBoxContainer
 var _engine_cic_seen: int = 0
 var _engine_reported_salvos: Dictionary = {}
@@ -2431,6 +2484,10 @@ func attach_combat_controller(controller) -> void:
 	if _holotank_heading_label != null:
 		var sys_name: String = str(pic.get("star_system", {}).get("system_name", _combat_controller.mission_title)).to_upper()
 		_holotank_heading_label.text = "HOLOTANK  /  %s SYSTEM" % sys_name
+	if _prototype_tag_label != null:
+		var mid_raw: String = str(_combat_controller.mission_id)
+		var mid_disp: String = ("MISSION " + mid_raw.substr(1)) if mid_raw.begins_with("M") else mid_raw
+		_prototype_tag_label.text = "PROTOTYPE  ·  LAYERED DEFENSE  ·  " + mid_disp
 	# Auto-select first visible non-friendly contact (or clear stale selection if all enemies are dark)
 	_selected_contact = ""
 	if _holotank != null:
@@ -2483,10 +2540,17 @@ func _refresh_combat_engine_ui() -> void:
 		if iff_n == "FRIENDLY" or st_n == "DESTROYED" or st_n == "HYPERED_OUT":
 			continue
 		var uid: String = str(u.get("unit_id", ""))
+		var status_tag: String = iff_n
+		var entry_col: Color = COLOR_ENEMY if iff_n == "HOSTILE" else COLOR_GHOST
+		if st_n == "SURRENDERED":
+			status_tag = "SURRENDERED"
+			entry_col = COLOR_PREDICTION
+		elif st_n == "DISENGAGING":
+			status_tag = "%s · DISENGAGING" % iff_n
 		desired_entries.append({
 			"id": uid,
-			"label": "%s\n%.1f lm · %s (%.0f%%)" % [str(u.get("display_name", uid)), float(u.get("distance_lm", 0.0)), iff_n, float(u.get("hull_pct", 100.0))],
-			"color": COLOR_ENEMY if iff_n == "HOSTILE" else COLOR_GHOST
+			"label": "%s\n%.1f lm · %s (%.0f%%)" % [str(u.get("display_name", uid)), float(u.get("distance_lm", 0.0)), status_tag, float(u.get("hull_pct", 100.0))],
+			"color": entry_col
 		})
 	var inbound_count: int = 0
 	for s in pic.get("salvos", []):
@@ -2533,6 +2597,11 @@ func _refresh_combat_engine_ui() -> void:
 
 	# 3. Dynamic Tactical Options & Counter-Missile Readiness
 	var insp: Dictionary = _combat_controller.get_contact_inspector(_selected_contact)
+	# Live-refresh the Contact Inspector (unmask, damage, surrender, destruction) at ~3 Hz
+	var now_ms: int = Time.get_ticks_msec()
+	if now_ms - _last_inspector_refresh_ms >= 300:
+		_last_inspector_refresh_ms = now_ms
+		_update_engine_inspector(insp)
 	if _tactical_options_box != null and _tactical_target_label != null:
 		var opts: Array[Dictionary] = []
 		if insp.get("valid", false) and insp.get("kind", "") == "UNIT":
@@ -2967,6 +3036,19 @@ func _handle_combat_engine_alerts(fresh_events: Array[Dictionary]) -> void:
 			var f_id: String = str(d2.get("faction_id", "VHN"))
 			_show_officer_callout("FLAG COMMS", "INTEL CAPTURED — %s UNMASKED AS %s!" % [t_name.to_upper(), f_id], COLOR_FRIENDLY)
 			_set_status("NAV-CORES CAPTURED · %s identified (%s)!" % [t_name, f_id], COLOR_FRIENDLY)
+		elif et2 == "MAGAZINES_DRY":
+			if _audio != null:
+				_audio.play_klaxon()
+			_show_officer_callout("TACTICAL", "ALL STRIKE MAGAZINES DRY — CLOSE TO ENERGY RANGE (<= 0.85 LM) OR HOLD UNTIL RAIDERS WITHDRAW!", COLOR_ALERT)
+			_set_status("MAGAZINES DRY · Close to energy range or hold — dry raiders will break off and hyper out", COLOR_ALERT)
+		elif et2 == "HYPER_SPOOLING":
+			var hs_s: int = int(float(d2.get("eta_seconds", 0.0)))
+			_show_officer_callout("EW", "%s SPOOLING HYPER GENERATOR — TRANSLATION IN %02d:%02d!" % [str(d2.get("display_name", "TARGET")).to_upper(), hs_s / 60, hs_s % 60], COLOR_ALERT)
+			_set_status("%s will hyper out in %02d:%02d — force surrender before it escapes!" % [str(d2.get("display_name", "Target")), hs_s / 60, hs_s % 60], COLOR_ALERT)
+		elif et2 == "UNIT_HYPERED_OUT":
+			_show_officer_callout("SENSORS", "%s HAS TRANSLATED INTO HYPER — CONTACT LOST." % str(d2.get("display_name", d2.get("unit_id", "HOSTILE"))).to_upper(), COLOR_PREDICTION)
+		elif et2 == "INTERCEPT_TARGET_LOST":
+			_engine_active_course_label = "HOLDING POSITION (TARGET LOST)"
 		elif et2 == "ORBIT_OBJECTIVE_READY":
 			if _audio != null:
 				_audio.play_voice("astro_orbit_ready", true)
@@ -3511,7 +3593,10 @@ func _show_officer_callout(station: String, message: String, accent: Color) -> v
 	_callout_panel.modulate.a = 1.0
 	_callout_timer = 5.5
 	if _mission_state != null:
-		_mission_state.add_cic_log(station, message)
+		var t_override: float = -1.0
+		if _combat_controller != null and _combat_controller.engine != null:
+			t_override = float(_combat_controller.engine.sim_time)
+		_mission_state.add_cic_log(station, message, "INFO", t_override)
 		_refresh_cic_log_drawer()
 
 
@@ -4415,7 +4500,8 @@ func _build_debriefing_overlay() -> void:
 	col.add_theme_constant_override("separation", 10)
 	card.add_child(col)
 
-	col.add_child(_make_label("AFTER-ACTION DEBRIEFING  ·  MISSION 01", 11, COLOR_MUTED))
+	_debrief_kicker_label = _make_label("AFTER-ACTION DEBRIEFING  ·  MISSION 01", 11, COLOR_MUTED)
+	col.add_child(_debrief_kicker_label)
 	_debrief_title_label = _make_label("", 19, COLOR_FRIENDLY)
 	col.add_child(_debrief_title_label)
 	col.add_child(HSeparator.new())
@@ -4472,10 +4558,23 @@ func _begin_mission() -> void:
 	_paused = false
 	_pause_button.text = "PAUSE"
 	var m_tag: String = "OPERATION STARFALL" if _mission_state.is_operation_starfall() else "MISSION 01"
+	if _combat_controller != null:
+		var bm_raw: String = str(_combat_controller.mission_id)
+		m_tag = ("MISSION " + bm_raw.substr(1)) if bm_raw.begins_with("M") else bm_raw
 	_set_status("%s UNDERWAY  ·  Select Bridge Stations below to issue orders." % m_tag, COLOR_FRIENDLY)
 
 
 func _show_debriefing() -> void:
+	if _debrief_kicker_label != null:
+		var dk_id: String = "MISSION 01"
+		if _combat_controller != null:
+			var dk_raw: String = str(_combat_controller.mission_id)
+			dk_id = ("MISSION " + dk_raw.substr(1)) if dk_raw.begins_with("M") else dk_raw
+		elif _mission_state != null and _mission_state.is_operation_starfall():
+			dk_id = "MISSION 02A"
+		elif _mission_state != null and _mission_state.is_ghost_trail():
+			dk_id = "MISSION 02B"
+		_debrief_kicker_label.text = "AFTER-ACTION DEBRIEFING  ·  " + dk_id
 	if _combat_controller != null:
 		_debrief_header_button.visible = true
 		var out_str: String = _combat_controller.outcome
@@ -4492,7 +4591,8 @@ func _show_debriefing() -> void:
 				camp_c.record_mission_02a_result(rec_out, anv != null and anv.get_status_name() == "DESTROYED", false, float(sim_s))
 			elif _combat_controller.mission_id == "M02B":
 				var qs = _combat_controller.engine.get_unit("qship")
-				camp_c.record_mission_02b_result(rec_out, qs != null and qs.get_status_name() == "SURRENDERED", _combat_controller.engine.neutral_roe_violations > 0, float(sim_s))
+				var rec_02b: String = "ESCAPED" if out_str == "FAILED" else rec_out
+				camp_c.record_mission_02b_result(rec_02b, qs != null and qs.get_status_name() == "SURRENDERED", _combat_controller.engine.neutral_roe_violations > 0, float(sim_s))
 			else:
 				camp_c.record_mission_01_result(rec_out, _combat_controller.engine.intel_captured, float(sim_s))
 
@@ -4897,45 +4997,69 @@ func _on_target_clicked(contact_id: String) -> void:
 	_select_contact(contact_id)
 
 
+func _update_engine_inspector(info: Dictionary) -> void:
+	if not info.get("valid", false) or _detail_title == null:
+		return
+	var kind: String = str(info.get("kind", ""))
+	if kind == "BODY":
+		_detail_title.text = "%s (PLANETARY BODY)" % str(info["display_name"]).to_upper()
+		_detail_title.add_theme_color_override("font_color", COLOR_FRIENDLY)
+		_detail_range.text = "Range: %.1f lm · Orbital Destination" % float(info["distance_lm"])
+		_detail_age.text = str(info.get("notes", "Planetary orbit"))
+		_detail_quality.text = "Astrogator ready to plot orbital approach."
+		_detail_note.text = "Open ASTROGATOR and click PLOT ORBIT (or Direct Intercept) to fly to this planet."
+	elif kind == "SALVO":
+		_detail_title.text = "%s SALVO [%s] (×%d)" % [str(info["salvo_kind"]), str(info["salvo_id"]), int(info["active_count"])]
+		_detail_title.add_theme_color_override("font_color", COLOR_FRIENDLY if bool(info["is_friendly"]) else COLOR_ALERT)
+		_detail_range.text = "Target: %s · %.2f lm" % [str(info["target_unit_id"]), float(info["distance_lm"])]
+		_detail_age.text = (
+			"TOO CLOSE FOR CM (< 0.45 lm) — TERMINAL PD ONLY"
+			if bool(info.get("too_close_for_cm", false))
+			else ("CM Intercept Ready" if bool(info["can_cm"]) else "Tracking Active Salvo")
+		)
+		_detail_quality.text = "Launcher: %s" % str(info["launcher_id"])
+		_detail_note.text = "Issue Counter-Missile order to intercept this salvo independently."
+	else:
+		var st_name: String = str(info["status_name"])
+		var dn_txt: String = str(info["display_name"])
+		var hc_tag: String = "(%s)" % str(info["hull_class"])
+		_detail_title.text = dn_txt if dn_txt.ends_with(hc_tag) else "%s %s" % [dn_txt, hc_tag]
+		var t_col: Color = COLOR_ALERT if str(info["iff_name"]) == "HOSTILE" else COLOR_FRIENDLY
+		if st_name == "SURRENDERED":
+			t_col = COLOR_PREDICTION
+		elif st_name == "DESTROYED" or st_name == "HYPERED_OUT":
+			t_col = COLOR_MUTED
+		_detail_title.add_theme_color_override("font_color", t_col)
+		_detail_range.text = "Range: %.1f lm · IFF: %s" % [float(info["distance_lm"]), str(info["iff_name"])]
+		_detail_age.text = "Status: %s · Hull %.0f%%" % [st_name, float(info["hull_pct"])]
+		var d_state: String = str(info.get("drive_state", "ONLINE"))
+		if d_state == "SPINNING_UP":
+			var rem_s: float = float(info.get("wedge_spinup_remaining", 0.0))
+			_detail_quality.text = "WEDGE SPINNING UP (%s) · Sidewalls OFFLINE" % _format_duration(rem_s)
+		elif d_state == "OFFLINE":
+			_detail_quality.text = "GRAV-DRIVE OFFLINE · Sidewalls OFFLINE"
+		else:
+			_detail_quality.text = "Sidewalls: Port %.0f%% / Stbd %.0f%%" % [float(info["port_sw_pct"]), float(info["stbd_sw_pct"])]
+		match st_name:
+			"SURRENDERED":
+				_detail_note.text = "Struck colors — dispatch Marines via FLAG COMMS to capture intel."
+			"DESTROYED":
+				_detail_note.text = "Contact destroyed."
+			"HYPERED_OUT":
+				_detail_note.text = "Contact escaped via hyper translation."
+			"DISENGAGING":
+				_detail_note.text = "Breaking off and spooling hyper generator — engage before it escapes!"
+			_:
+				_detail_note.text = "ROE Protected — scan transponder before engaging." if bool(info["roe_protected"]) else "Weapons free within missile envelope."
+
+
 func _select_contact(contact_id: String) -> void:
 	if _combat_controller != null:
 		_selected_contact = contact_id
 		var info: Dictionary = _combat_controller.select_contact(contact_id)
 		if _holotank != null:
 			_holotank.set_selected_contact(contact_id)
-		if info.get("valid", false) and _detail_title != null:
-			if info.get("kind", "") == "BODY":
-				_detail_title.text = "%s (PLANETARY BODY)" % str(info["display_name"]).to_upper()
-				_detail_title.add_theme_color_override("font_color", COLOR_FRIENDLY)
-				_detail_range.text = "Range: %.1f lm · Orbital Destination" % float(info["distance_lm"])
-				_detail_age.text = str(info.get("notes", "Planetary orbit"))
-				_detail_quality.text = "Astrogator ready to plot orbital approach."
-				_detail_note.text = "Open ASTROGATOR and click PLOT ORBIT (or Direct Intercept) to fly to this planet."
-			elif info.get("kind", "") == "SALVO":
-				_detail_title.text = "%s SALVO [%s] (×%d)" % [str(info["salvo_kind"]), str(info["salvo_id"]), int(info["active_count"])]
-				_detail_title.add_theme_color_override("font_color", COLOR_FRIENDLY if bool(info["is_friendly"]) else COLOR_ALERT)
-				_detail_range.text = "Target: %s · %.2f lm" % [str(info["target_unit_id"]), float(info["distance_lm"])]
-				_detail_age.text = (
-					"TOO CLOSE FOR CM (< 0.45 lm) — TERMINAL PD ONLY"
-					if bool(info.get("too_close_for_cm", false))
-					else ("CM Intercept Ready" if bool(info["can_cm"]) else "Tracking Active Salvo")
-				)
-				_detail_quality.text = "Launcher: %s" % str(info["launcher_id"])
-				_detail_note.text = "Issue Counter-Missile order to intercept this salvo independently."
-			else:
-				_detail_title.text = "%s (%s)" % [str(info["display_name"]), str(info["hull_class"])]
-				_detail_title.add_theme_color_override("font_color", COLOR_ALERT if str(info["iff_name"]) == "HOSTILE" else COLOR_FRIENDLY)
-				_detail_range.text = "Range: %.1f lm · IFF: %s" % [float(info["distance_lm"]), str(info["iff_name"])]
-				_detail_age.text = "Status: %s · Hull %.0f%%" % [str(info["status_name"]), float(info["hull_pct"])]
-				var d_state: String = str(info.get("drive_state", "ONLINE"))
-				if d_state == "SPINNING_UP":
-					var rem_s: float = float(info.get("wedge_spinup_remaining", 0.0))
-					_detail_quality.text = "WEDGE SPINNING UP (%s) · Sidewalls OFFLINE" % _format_duration(rem_s)
-				elif d_state == "OFFLINE":
-					_detail_quality.text = "GRAV-DRIVE OFFLINE · Sidewalls OFFLINE"
-				else:
-					_detail_quality.text = "Sidewalls: Port %.0f%% / Stbd %.0f%%" % [float(info["port_sw_pct"]), float(info["stbd_sw_pct"])]
-				_detail_note.text = "ROE Protected — scan transponder before engaging." if bool(info["roe_protected"]) else "Weapons free within missile envelope."
+		_update_engine_inspector(info)
 		_refresh_combat_engine_ui()
 		return
 	if contact_id == "inbound_salvo" or contact_id.begins_with("inbound_salvo:"):
