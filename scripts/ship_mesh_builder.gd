@@ -807,6 +807,81 @@ static func build_vaelor_battlecruiser() -> Dictionary:
 	return build_raider_cruiser()
 
 
+static func build_vaelor_lha() -> Dictionary:
+	# VHN Dominion-class Amphibious Assault Ship (LHA) — Tarawa-style armored flat-top + 4 separate heavy VHN PDS turrets
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/vaelor_lha_dominion.glb",
+		28.0,
+		Color(1.0, 0.92, 0.72, 1.0),
+		Color(1.0, 0.34, 0.12, 0.95),
+		Color(1.0, 0.42, 0.22),
+		true,
+		[
+			Vector3(-13.15, -1.72, -3.62),
+			Vector3(-13.15, -1.72, 3.62),
+			Vector3(-13.15, -2.68, -3.62),
+			Vector3(-13.15, -2.68, 3.62)
+		],
+		0.42,
+		"",
+		false,
+		[
+			Vector2(5.57, -1.85),
+			Vector2(5.57, 1.85),
+			Vector2(-5.30, -4.22),
+			Vector2(-5.30, 4.22)
+		],
+		false,
+		false,
+		0.78,
+		true,
+		180.0
+	)
+	if not glb_result.is_empty():
+		return glb_result
+	return build_vaelor_battlecruiser()
+
+
+static func build_vaelor_assault_lander() -> Dictionary:
+	# VHN Orbital Assault Lander / Troop Dropship — sized to fit cleanly inside the Dominion-class LHA deck bays
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/vaelor_assault_lander.glb",
+		2.4,
+		Color(1.0, 0.92, 0.72, 1.0),
+		Color(1.0, 0.36, 0.12, 0.95),
+		Color(1.0, 0.45, 0.22),
+		false,
+		[
+			# Port & starboard rear 2x2 quad-nozzle pods
+			Vector3(-1.171, 0.271, -0.280),
+			Vector3(-1.171, 0.271, -0.371),
+			Vector3(-1.171, 0.151, -0.280),
+			Vector3(-1.171, 0.151, -0.371),
+			Vector3(-1.171, 0.271, 0.280),
+			Vector3(-1.171, 0.271, 0.371),
+			Vector3(-1.171, 0.151, 0.280),
+			Vector3(-1.171, 0.151, 0.371),
+			# Port & starboard wingtip twin-stacked nozzles
+			Vector3(-0.274, 0.240, -0.874),
+			Vector3(-0.274, 0.131, -0.874),
+			Vector3(-0.274, 0.240, 0.874),
+			Vector3(-0.274, 0.131, 0.874)
+		],
+		0.047,
+		"",
+		false,
+		[],
+		true,
+		false,
+		1.0,
+		false,
+		180.0
+	)
+	if not glb_result.is_empty():
+		return glb_result
+	return build_marine_boarding_shuttle()
+
+
 static func build_raider_cruiser() -> Dictionary:
 	var glb_result: Dictionary = _try_load_glb_ship(
 		"res://assets/models/raider_cruiser.glb",

@@ -341,7 +341,8 @@ enum DirectorScene {
 	MISSILES_IN_FLIGHT,
 	ORBITAL_APPROACH,
 	MARINE_BOARDING,
-	CAPITAL_SHOWCASE
+	CAPITAL_SHOWCASE,
+	AMPHIBIOUS_SHOWCASE
 }
 
 var _mission_state
@@ -356,6 +357,16 @@ var _hud_trigger_button: Button
 var _showcase_energy_timer: float = 0.0
 var _showcase_burn_timer: float = 0.0
 var _capital_showcase_group: Node3D = null
+var _amphibious_showcase_group: Node3D = null
+var _amphibious_lha_pd_turrets: Array[Node3D] = []
+var _amphibious_landing_lander: Node3D = null
+var _amphibious_landing_plumes: Array = []
+var _amphibious_escort_landers: Array[Node3D] = []
+var _amphibious_deck_light: OmniLight3D = null
+var _amphibious_timer: float = 0.0
+var _amphibious_combat_timer: float = 0.0
+var _amphibious_pd_burst_timer: float = 0.0
+var _amphibious_touchdown_sparks_fired: bool = false
 
 var _warspite_node: Node3D
 var _spitfire_node: Node3D
@@ -540,7 +551,7 @@ func _rebuild_engine_3d_fleet() -> void:
 		var built: Dictionary = {}
 		var pos_3d: Vector3 = Vector3.ZERO
 		var rot_y_deg: float = 0.0
-		var is_cap: bool = hc in ["CL", "CA", "BC", "BB", "DN", "SD", "STATION", "Q-SHIP"]
+		var is_cap: bool = hc in ["CL", "CA", "BC", "BB", "DN", "SD", "LHA", "STATION", "Q-SHIP"]
 
 		if is_friendly:
 			if hc in ["BB", "DN", "SD"]:
@@ -581,6 +592,16 @@ func _rebuild_engine_3d_fleet() -> void:
 		elif hc in ["BB", "DN", "SD"]:
 			built = ShipMeshBuilder.build_vaelor_battleship()
 			pos_3d = Vector3(260.0 + float(hostile_idx) * 16.0, 1.5 * float(hostile_idx % 2), -16.0 + float(hostile_idx) * 22.0)
+			rot_y_deg = 180.0
+			hostile_idx += 1
+		elif hc == "LHA":
+			built = ShipMeshBuilder.build_vaelor_lha()
+			pos_3d = Vector3(272.0 + float(hostile_idx) * 16.0, 1.5 * float(hostile_idx % 2), -16.0 + float(hostile_idx) * 22.0)
+			rot_y_deg = 180.0
+			hostile_idx += 1
+		elif hc == "LANDER":
+			built = ShipMeshBuilder.build_vaelor_assault_lander()
+			pos_3d = Vector3(245.0 + float(hostile_idx) * 6.0, -2.0 + float(hostile_idx % 3) * 1.4, -8.0 + float(hostile_idx) * 5.0)
 			rot_y_deg = 180.0
 			hostile_idx += 1
 		elif hc == "CA" or (hc == "BC" and (str(u.unit_id).to_lower().find("hammerfall") >= 0 or str(u.display_name).to_lower().find("hammerfall") >= 0)):
@@ -958,6 +979,8 @@ func _reset_event_trackers() -> void:
 		_warspite_node.visible = true
 	if is_instance_valid(_capital_showcase_group):
 		_capital_showcase_group.visible = false
+	if is_instance_valid(_amphibious_showcase_group):
+		_amphibious_showcase_group.visible = false
 	for n in _enemy_dd_nodes:
 		if is_instance_valid(n):
 			n.visible = true
@@ -1425,6 +1448,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				trigger_showcase_scene(DirectorScene.MARINE_BOARDING)
 			KEY_B:
 				trigger_showcase_scene(DirectorScene.CAPITAL_SHOWCASE)
+			KEY_L:
+				trigger_showcase_scene(DirectorScene.AMPHIBIOUS_SHOWCASE)
 
 
 func trigger_showcase_scene(
@@ -1455,6 +1480,8 @@ func trigger_showcase_scene(
 		_warspite_node.visible = true
 	if is_instance_valid(_capital_showcase_group):
 		_capital_showcase_group.visible = (scene_id == DirectorScene.CAPITAL_SHOWCASE)
+	if is_instance_valid(_amphibious_showcase_group):
+		_amphibious_showcase_group.visible = (scene_id == DirectorScene.AMPHIBIOUS_SHOWCASE)
 	for n in _enemy_dd_nodes:
 		if is_instance_valid(n):
 			n.visible = true
@@ -1558,6 +1585,15 @@ func trigger_showcase_scene(
 			_spawn_3d_missiles(base_pos + Vector3(24.0, 1.8, 3.5), base_pos + Vector3(-36.0, 0.5, 0.0), "VAELOR_SCYTHE", 4, false, 58.0, "HULL_HIT")
 			_spawn_3d_missiles(base_pos + Vector3(16.0, -2.5, 18.0), base_pos + Vector3(-44.0, 3.5, -20.0), "VAELOR_SCYTHE_STAGE2", 3, false, 64.0, "HULL_HIT")
 			_add_camera_shake(0.22)
+		DirectorScene.AMPHIBIOUS_SHOWCASE:
+			_ensure_amphibious_showcase_built()
+			if is_instance_valid(_amphibious_showcase_group):
+				_amphibious_showcase_group.visible = true
+			_amphibious_timer = 0.0
+			_amphibious_combat_timer = 0.0
+			_amphibious_pd_burst_timer = 0.0
+			_amphibious_touchdown_sparks_fired = false
+			_spawn_amphibious_combat_wave()
 
 
 func _ensure_capital_showcase_built() -> void:
@@ -1589,6 +1625,154 @@ func _ensure_capital_showcase_built() -> void:
 	hammerfall_root.position = Vector3(48.0, -3.5, 24.0)
 	hammerfall_root.rotation_degrees = Vector3(0.0, 180.0, 0.0)
 	_capital_showcase_group.add_child(hammerfall_root)
+
+
+func _ensure_amphibious_showcase_built() -> void:
+	if is_instance_valid(_amphibious_showcase_group):
+		return
+	_amphibious_showcase_group = Node3D.new()
+	_amphibious_showcase_group.name = "AmphibiousShowcaseGroup"
+	_amphibious_showcase_group.position = Vector3(0.0, 0.0, -560.0)
+	_scene_root.add_child(_amphibious_showcase_group)
+
+	var lha: Dictionary = ShipMeshBuilder.build_vaelor_lha()
+	var lha_root: Node3D = lha["root"]
+	lha_root.position = Vector3(0.0, 0.0, 0.0)
+	_amphibious_showcase_group.add_child(lha_root)
+	_amphibious_lha_pd_turrets.clear()
+	for pt in lha.get("pd_turrets", []):
+		if pt is Node3D and is_instance_valid(pt):
+			_amphibious_lha_pd_turrets.append(pt)
+
+	# Flight-deck landing beacon light on the forward deck bay
+	_amphibious_deck_light = OmniLight3D.new()
+	_amphibious_deck_light.position = Vector3(8.65, 0.65, 1.80)
+	_amphibious_deck_light.light_color = Color(1.0, 0.68, 0.22)
+	_amphibious_deck_light.light_energy = 3.5
+	_amphibious_deck_light.omni_range = 8.0
+	_amphibious_showcase_group.add_child(_amphibious_deck_light)
+
+	# Primary Assault Lander executing live approach & touchdown onto the LHA forward flight deck
+	var landing_dict: Dictionary = ShipMeshBuilder.build_vaelor_assault_lander()
+	_amphibious_landing_lander = landing_dict["root"]
+	_amphibious_landing_plumes = landing_dict.get("plumes", [])
+	_amphibious_landing_lander.position = Vector3(24.0, 9.5, -14.0)
+	_amphibious_showcase_group.add_child(_amphibious_landing_lander)
+
+	# 2 flanking Assault Landers running combat-drop orbit around the LHA
+	_amphibious_escort_landers.clear()
+	var escort_offsets: Array[Vector3] = [
+		Vector3(-5.0, 4.2, -13.5),
+		Vector3(16.5, -2.2, 12.5)
+	]
+	for off in escort_offsets:
+		var lander: Dictionary = ShipMeshBuilder.build_vaelor_assault_lander()
+		var lander_root: Node3D = lander["root"]
+		lander_root.position = off
+		_amphibious_showcase_group.add_child(lander_root)
+		_amphibious_escort_landers.append(lander_root)
+
+
+func _spawn_amphibious_combat_wave() -> void:
+	var a_base: Vector3 = Vector3(0.0, 0.0, -560.0)
+	# Incoming Republic anti-ship missiles intercepted by LHA heavy PDS + glancing shield/hull hits
+	_spawn_3d_missiles(a_base + Vector3(56.0, 14.0, -26.0), a_base + Vector3(2.0, 1.0, -1.5), "REPUBLIC_GLAIVE", 4, false, 44.0, "PD_KILL")
+	_spawn_3d_missiles(a_base + Vector3(52.0, 8.5, 24.0), a_base + Vector3(-2.0, 0.8, 2.0), "REPUBLIC_STRIKE", 3, false, 42.0, "HULL_HIT")
+	# LHA counter-missile / defensive salvo firing back
+	_spawn_3d_missiles(a_base + Vector3(4.0, 1.4, -4.2), a_base + Vector3(54.0, 13.0, -24.0), "RAIDER_CM", 4, false, 52.0, "PD_KILL")
+	_add_camera_shake(0.18)
+
+
+func _update_amphibious_showcase(delta: float) -> void:
+	if _current_scene != DirectorScene.AMPHIBIOUS_SHOWCASE or not is_instance_valid(_amphibious_showcase_group):
+		return
+	var a_base: Vector3 = _amphibious_showcase_group.global_position
+	_amphibious_timer += delta
+	_amphibious_combat_timer += delta
+	_amphibious_pd_burst_timer -= delta
+
+	# Periodic live combat waves so PDS fire, missiles, and explosions stay active
+	if _amphibious_combat_timer >= 3.8:
+		_amphibious_combat_timer = 0.0
+		_spawn_amphibious_combat_wave()
+
+	# LHA heavy quad-barrel PDS turrets actively track & engage incoming missiles
+	_recover_turret_recoil(_amphibious_lha_pd_turrets, delta)
+	if _amphibious_pd_burst_timer <= 0.0 and not _amphibious_lha_pd_turrets.is_empty():
+		_amphibious_pd_burst_timer = 0.045
+		var live_threat: Vector3 = _find_nearest_active_missile_to(a_base, a_base + Vector3(36.0, 10.0, -16.0))
+		_fire_turret_burst(_amphibious_lha_pd_turrets, live_threat, Color(1.0, 0.62, 0.34), 1.4)
+
+	# Animate primary Assault Lander: curved final approach -> hover & pitch-up flare -> touchdown on forward flight deck
+	if is_instance_valid(_amphibious_landing_lander):
+		var cycle_dur: float = 13.5
+		var prog: float = fmod(_amphibious_timer, cycle_dur) / cycle_dur
+		var start_pt: Vector3 = Vector3(22.0, 8.5, -10.0)
+		var hover_pt: Vector3 = Vector3(8.65, 2.2, 1.80)
+		var deck_pt: Vector3 = Vector3(8.65, 0.00, 1.80)
+		var pos_l: Vector3 = deck_pt
+		var yaw_deg: float = 0.0
+		var pitch_deg: float = 0.0
+		var roll_deg: float = 0.0
+		var plume_scale_x: float = 1.0
+		var landed: bool = false
+
+		if prog < 0.50:
+			# Phase 1: Curved final approach toward hover point above the forward landing circle
+			var u: float = prog / 0.50
+			var su: float = u * u * (3.0 - 2.0 * u)
+			pos_l = start_pt.lerp(hover_pt, su)
+			pos_l.z += sin(u * PI) * -2.2
+			pos_l.y += sin(u * PI) * 1.1
+			yaw_deg = lerpf(-38.0, 0.0, su)
+			pitch_deg = lerpf(-8.0, 7.0, su)
+			roll_deg = sin(u * PI) * 14.0
+			plume_scale_x = lerpf(1.15, 0.55, su)
+		elif prog < 0.78:
+			# Phase 2: Vertical descent & flare onto the forward landing pad
+			var v: float = (prog - 0.50) / 0.28
+			var sv: float = v * v * (3.0 - 2.0 * v)
+			pos_l = hover_pt.lerp(deck_pt, sv)
+			pitch_deg = lerpf(7.0, 0.0, sv)
+			plume_scale_x = lerpf(0.55, 0.12, sv)
+		else:
+			# Phase 3: Touchdown & magnetic deck lock
+			pos_l = deck_pt
+			landed = true
+			plume_scale_x = 0.0
+
+		_amphibious_landing_lander.position = pos_l
+		_amphibious_landing_lander.rotation_degrees = Vector3(roll_deg, yaw_deg, pitch_deg)
+
+		for pl in _amphibious_landing_plumes:
+			if is_instance_valid(pl):
+				pl.visible = not landed
+				if not landed:
+					pl.scale = Vector3(plume_scale_x, 0.85, 0.85)
+
+		if landed and not _amphibious_touchdown_sparks_fired:
+			_amphibious_touchdown_sparks_fired = true
+			_spawn_pd_hit_sparks(a_base + deck_pt + Vector3(0.0, -0.32, 0.0))
+		elif not landed:
+			_amphibious_touchdown_sparks_fired = false
+
+		if is_instance_valid(_amphibious_deck_light):
+			var pulse_l: float = 0.5 + 0.5 * sin(_fx_pulse_time * (9.0 if landed else 4.5))
+			_amphibious_deck_light.light_color = Color(0.28, 0.96, 0.72) if landed else Color(1.0, 0.68, 0.22)
+			_amphibious_deck_light.light_energy = 2.5 + 5.0 * pulse_l
+
+	# Subtle combat-drop flight weave on the 2 flanking Assault Landers
+	for i in range(_amphibious_escort_landers.size()):
+		var esc: Node3D = _amphibious_escort_landers[i]
+		if not is_instance_valid(esc):
+			continue
+		var phase: float = _fx_pulse_time * 0.9 + float(i) * 2.1
+		if i == 0:
+			esc.position = Vector3(-5.0 + sin(phase * 0.6) * 2.2, 4.2 + sin(phase) * 0.65, -13.5 + cos(phase * 0.5) * 1.4)
+			esc.rotation_degrees = Vector3(sin(phase) * 7.0, 0.0, cos(phase) * 3.0)
+		else:
+			esc.position = Vector3(16.5 + cos(phase * 0.55) * 2.0, -2.2 + cos(phase * 0.85) * 0.55, 12.5 + sin(phase * 0.5) * 1.5)
+			esc.rotation_degrees = Vector3(-cos(phase) * 6.0, 0.0, sin(phase) * 3.0)
 
 
 func _cycle_manual_camera() -> void:
@@ -1739,6 +1923,7 @@ func _process(delta: float) -> void:
 		_detect_action_events()
 		_process_pending_events(delta)
 		_update_3d_ships(delta)
+	_update_amphibious_showcase(delta)
 	_update_pd_railguns(delta)
 	_update_fx(delta)
 	_update_camera(delta)
@@ -4010,6 +4195,37 @@ func _update_camera(delta: float) -> void:
 					desired_cam = c_base + Vector3(-22.0 - t_pan * 1.6, 8.5, 16.0)
 					desired_fov = 36.0
 					desired_roll = -0.05
+		DirectorScene.AMPHIBIOUS_SHOWCASE:
+			var a_base: Vector3 = Vector3(0.0, 0.0, -560.0)
+			var ang: float = _camera_orbit_angle * 0.45
+			var lander_focus: Vector3 = a_base + (
+				_amphibious_landing_lander.position
+				if is_instance_valid(_amphibious_landing_lander)
+				else Vector3(8.5, 1.2, 0.0)
+			)
+			match _shot_variant:
+				0:
+					_shot_label = "FLIGHT DECK LANDER TOUCHDOWN UNDER FIRE"
+					target_pos = lander_focus.lerp(a_base + Vector3(7.5, 0.3, 1.2), 0.45)
+					desired_cam = a_base + Vector3(15.5 + sin(ang * 0.5) * 2.0, 5.2, 10.5)
+					desired_fov = 36.0
+					desired_roll = -0.02
+				1:
+					_shot_label = "VHN DOMINION LHA & LANDERS UNDER FIRE"
+					target_pos = a_base + Vector3(4.0, 0.5, 0.0)
+					desired_cam = target_pos + Vector3(cos(ang) * 34.0, 13.0, sin(ang) * 34.0)
+					desired_fov = 40.0
+					desired_roll = 0.02
+				2:
+					_shot_label = "LHA STERN WELL-DECK & EXHAUST PLUMES"
+					target_pos = a_base + Vector3(-11.0, -1.2, 0.0)
+					desired_cam = a_base + Vector3(-25.0, 3.5, 12.0 + sin(ang) * 6.0)
+					desired_fov = 38.0
+				_:
+					_shot_label = "LHA HEAVY PDS SPONSON ENGAGEMENT"
+					target_pos = a_base + Vector3(2.0, 1.0, 0.0)
+					desired_cam = a_base + Vector3(13.0 - t_pan * 1.4, 8.5, 13.5)
+					desired_fov = 36.0
 
 	_camera.far = 1200.0 if _current_scene == DirectorScene.ORBITAL_APPROACH else 900.0
 	_camera.fov = lerpf(_camera.fov, desired_fov, minf(1.0, delta * 4.5))
@@ -4122,6 +4338,9 @@ func _update_hud_labels() -> void:
 		DirectorScene.CAPITAL_SHOWCASE:
 			_hud_scene_label.text = "WALL OF BATTLE — TEMPEST & AEGIS vs. TYRANT & HAMMERFALL"
 			_hud_detail_label.text = "Capital dreadnoughts with heavy quad-barrel PDS turrets exchanging RANS-M3 Glaive & VHN-M2 Scythe multi-stage salvos."
+		DirectorScene.AMPHIBIOUS_SHOWCASE:
+			_hud_scene_label.text = "AMPHIBIOUS ASSAULT — VHN DOMINION (LHA-01) & ASSAULT LANDERS"
+			_hud_detail_label.text = "Dominion-class flat-top assault carrier with 4 heavy VHN PDS turrets deploying orbital troop dropships."
 
 
 # ---------------------------------------------------------------------------
@@ -4143,6 +4362,10 @@ func _engine_class_word(uid: String) -> String:
 	match str(u.hull_class):
 		"BB", "DN", "SD":
 			return "BATTLESHIP"
+		"LHA":
+			return "ASSAULT CARRIER"
+		"LANDER":
+			return "ASSAULT LANDER"
 		"BC":
 			return "BATTLECRUISER"
 		"CA", "CL":
