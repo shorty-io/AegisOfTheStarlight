@@ -52,6 +52,78 @@ void fragment() {
 """
 
 
+static func build_republic_battleship(hull_number: String = "BB-01") -> Dictionary:
+	# RANS Tempest-class Strike Battleship (BB) — Manta-wedge capital hull + heavy quad-barrel PDS turrets
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/republic_battleship.glb",
+		34.0,
+		Color(0.88, 0.98, 1.0, 1.0),
+		Color(0.18, 0.74, 1.0, 0.92),
+		Color(0.45, 0.95, 1.0),
+		true,
+		[
+			Vector3(-16.1, 0.25, -5.8),
+			Vector3(-16.1, 0.25, -3.4),
+			Vector3(-16.1, -0.35, -1.2),
+			Vector3(-16.1, -0.35, 1.2),
+			Vector3(-16.1, 0.25, 3.4),
+			Vector3(-16.1, 0.25, 5.8)
+		],
+		0.56,
+		hull_number,
+		false,
+		[
+			Vector2(4.2, -2.6),
+			Vector2(4.2, 2.6),
+			Vector2(-3.2, -8.2),
+			Vector2(-3.2, 8.2)
+		],
+		false,
+		false,
+		0.88,
+		true,
+		90.0
+	)
+	if not glb_result.is_empty():
+		return glb_result
+	return build_republic_cruiser(hull_number)
+
+
+static func build_republic_battlecruiser(hull_number: String = "BC-04") -> Dictionary:
+	# RANS Aegis-class Battlecruiser (BC) — Split-prow broadside citadel + heavy quad-barrel PDS turrets
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/republic_battlecruiser.glb",
+		25.0,
+		Color(0.88, 0.98, 1.0, 1.0),
+		Color(0.18, 0.74, 1.0, 0.92),
+		Color(0.45, 0.95, 1.0),
+		true,
+		[
+			Vector3(-11.7, 0.22, -3.6),
+			Vector3(-11.7, -0.30, -2.2),
+			Vector3(-11.7, -0.30, 2.2),
+			Vector3(-11.7, 0.22, 3.6)
+		],
+		0.46,
+		hull_number,
+		false,
+		[
+			Vector2(3.6, -2.2),
+			Vector2(3.6, 2.2),
+			Vector2(-1.4, -3.1),
+			Vector2(-1.4, 3.1)
+		],
+		false,
+		false,
+		0.72,
+		true,
+		90.0
+	)
+	if not glb_result.is_empty():
+		return glb_result
+	return build_republic_cruiser(hull_number)
+
+
 static func build_republic_cruiser(hull_number: String = "CL-14") -> Dictionary:
 	var glb_result: Dictionary = _try_load_glb_ship(
 		"res://assets/models/warspite.glb",
@@ -647,6 +719,77 @@ static func set_qship_containers_open(ship_dict: Dictionary, is_open: bool) -> v
 			tn.visible = is_open
 
 
+static func build_vaelor_battleship() -> Dictionary:
+	# VHN Tyrant-class Ironclad Dreadnought (BB) — Wall-of-Battle flagship + heavy quad-barrel VHN PDS turrets
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/vaelor_battleship.glb",
+		35.0,
+		Color(1.0, 0.92, 0.72, 1.0),
+		Color(1.0, 0.34, 0.12, 0.95),
+		Color(1.0, 0.42, 0.22),
+		true,
+		[
+			Vector3(-16.4, 1.4, -3.2),
+			Vector3(-16.4, 1.4, 0.0),
+			Vector3(-16.4, 1.4, 3.2),
+			Vector3(-16.4, -0.8, -3.2),
+			Vector3(-16.4, -0.8, 0.0),
+			Vector3(-16.4, -0.8, 3.2)
+		],
+		0.62,
+		"",
+		false,
+		[
+			Vector2(6.5, 0.0),
+			Vector2(2.4, 0.0),
+			Vector2(-6.2, -3.2),
+			Vector2(-6.2, 3.2)
+		],
+		false,
+		false,
+		0.92,
+		true,
+		180.0
+	)
+	if not glb_result.is_empty():
+		return glb_result
+	return build_raider_cruiser()
+
+
+static func build_vaelor_battlecruiser() -> Dictionary:
+	# VHN Hammerfall-class Heavy Battlecruiser (BC) — Armored anvil brawler + heavy quad-barrel VHN PDS turrets
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/vaelor_battlecruiser.glb",
+		25.5,
+		Color(1.0, 0.92, 0.72, 1.0),
+		Color(1.0, 0.34, 0.12, 0.95),
+		Color(1.0, 0.42, 0.22),
+		true,
+		[
+			Vector3(-11.9, 0.35, -3.2),
+			Vector3(-11.9, 0.35, -1.2),
+			Vector3(-11.9, 0.35, 1.2),
+			Vector3(-11.9, 0.35, 3.2)
+		],
+		0.48,
+		"",
+		false,
+		[
+			Vector2(4.4, 0.0),
+			Vector2(0.8, -2.4),
+			Vector2(0.8, 2.4)
+		],
+		false,
+		false,
+		0.76,
+		true,
+		0.0
+	)
+	if not glb_result.is_empty():
+		return glb_result
+	return build_raider_cruiser()
+
+
 static func build_raider_cruiser() -> Dictionary:
 	var glb_result: Dictionary = _try_load_glb_ship(
 		"res://assets/models/raider_cruiser.glb",
@@ -1167,7 +1310,9 @@ static func _try_load_glb_ship(
 	custom_pd_xz: Array = [],
 	skip_pd_turrets: bool = false,
 	skip_plumes: bool = false,
-	turret_scale_override: float = 0.0
+	turret_scale_override: float = 0.0,
+	use_heavy_pd_turrets: bool = false,
+	yaw_override_deg: float = -999.0
 ) -> Dictionary:
 	var model_3d: Node3D = null
 	var aabb: AABB = AABB()
@@ -1204,7 +1349,9 @@ static func _try_load_glb_ship(
 			var sf_t: float = target_length / max_axis_t
 			template_3d.scale = Vector3(sf_t, sf_t, sf_t)
 			var yaw_t: float = 180.0
-			if aabb.size.z > aabb.size.x * 1.15:
+			if yaw_override_deg > -900.0:
+				yaw_t = yaw_override_deg
+			elif aabb.size.z > aabb.size.x * 1.15:
 				yaw_t = -90.0
 			template_3d.rotation_degrees = Vector3(0.0, yaw_t, 0.0)
 			var rot_c: Vector3 = Basis(Vector3.UP, deg_to_rad(yaw_t)) * (aabb.get_center() * sf_t)
@@ -1284,7 +1431,7 @@ static func _try_load_glb_ship(
 		for xz in xz_mounts:
 			var top_y: float = _sample_hull_top_y(hull_verts, xz.x, xz.y, half_h * 0.35, sample_rad)
 			var seat_pos: Vector3 = Vector3(xz.x, top_y - 0.14 * turret_scale, xz.y)
-			pd_turrets.append(_create_glb_pd_turret(root, seat_pos, pd_color, is_raider, turret_scale))
+			pd_turrets.append(_create_glb_pd_turret(root, seat_pos, pd_color, is_raider, turret_scale, use_heavy_pd_turrets))
 
 	if not hull_number.is_empty():
 		_apply_republic_glb_decals(root, hull_number, is_cruiser)
@@ -1472,15 +1619,18 @@ static func _sample_hull_top_y(
 	return top_ys[int(top_ys.size() * 0.72)]
 
 
-static func _load_glb_turret_template(is_raider: bool) -> Node3D:
-	var cache_key: String = "RAIDER" if is_raider else "REPUBLIC"
+static func _load_glb_turret_template(is_raider: bool, is_heavy: bool = false) -> Node3D:
+	var cache_key: String = (
+		("RAIDER_HEAVY" if is_raider else "REPUBLIC_HEAVY") if is_heavy
+		else ("RAIDER" if is_raider else "REPUBLIC")
+	)
 	if _turret_glb_cache.has(cache_key):
 		var cached = _turret_glb_cache[cache_key]
 		if cached != null and is_instance_valid(cached):
 			return (cached as Node3D).duplicate()
 	var res_path: String = (
-		"res://assets/models/pd_turret_raider.glb" if is_raider
-		else "res://assets/models/pd_turret_republic.glb"
+		("res://assets/models/pd_turret_vaelor_heavy.glb" if is_raider else "res://assets/models/pd_turret_republic_heavy.glb") if is_heavy
+		else ("res://assets/models/pd_turret_raider.glb" if is_raider else "res://assets/models/pd_turret_republic.glb")
 	)
 	var model_instance: Node = null
 	if ResourceLoader.exists(res_path):
@@ -1508,10 +1658,14 @@ static func _create_glb_pd_turret(
 	mount_pos: Vector3,
 	accent_color: Color,
 	is_raider: bool,
-	turret_scale: float = 0.85
+	turret_scale: float = 0.85,
+	is_heavy: bool = false
 ) -> Node3D:
-	# High-detail Meshy PBR twin-railgun turret that slews in yaw, pitches slightly, recoils, and fires from exact barrel tips!
-	var model_3d: Node3D = _load_glb_turret_template(is_raider)
+	# High-detail Meshy PBR twin/quad-railgun turret that slews in yaw, pitches slightly, recoils, and fires from exact barrel tips!
+	var model_3d: Node3D = _load_glb_turret_template(is_raider, is_heavy)
+	if model_3d == null and is_heavy:
+		model_3d = _load_glb_turret_template(is_raider, false)
+		is_heavy = false
 	if model_3d == null:
 		return _create_articulated_pd_turret(parent, mount_pos, accent_color, is_raider, turret_scale)
 
@@ -1526,17 +1680,29 @@ static func _create_glb_pd_turret(
 	pitch_pivot.name = "PitchPivot"
 	yaw_pivot.add_child(pitch_pivot)
 
-	# Meshy turret GLB has twin barrels pointing -X and bottom ring at y=-0.34;
-	# rotate 180° around Y so barrels point +X, seat ring flush at y=0, and center pivot over the circular barbette!
-	model_3d.rotation_degrees = Vector3(0.0, 180.0, 0.0)
-	model_3d.scale = Vector3(turret_scale, turret_scale, turret_scale)
-	model_3d.position = Vector3(0.18 * turret_scale, 0.34 * turret_scale, 0.0)
+	if is_heavy:
+		# Heavy capital quad-barrel turret GLBs are unit-length (1.0 along +Z barrels);
+		# normalize to 1.90 units at scale 1.0, rotate +90° around Y so barrels point +X, and seat ring flush at y=0.
+		var h_sf: float = turret_scale * 1.90
+		var y_lift: float = (0.339 if is_raider else 0.246) * h_sf
+		model_3d.rotation_degrees = Vector3(0.0, 90.0, 0.0)
+		model_3d.scale = Vector3(h_sf, h_sf, h_sf)
+		model_3d.position = Vector3(0.12 * turret_scale, y_lift, 0.0)
+	else:
+		# Standard Meshy turret GLB has twin barrels pointing -X and bottom ring at y=-0.34;
+		# rotate 180° around Y so barrels point +X, seat ring flush at y=0, and center pivot over the circular barbette!
+		model_3d.rotation_degrees = Vector3(0.0, 180.0, 0.0)
+		model_3d.scale = Vector3(turret_scale, turret_scale, turret_scale)
+		model_3d.position = Vector3(0.18 * turret_scale, 0.34 * turret_scale, 0.0)
 	pitch_pivot.add_child(model_3d)
 
-	# Exact muzzle tip anchor at the front of the twin Meshy railgun barrels
+	# Exact muzzle tip anchor at the front of the railgun barrels
 	var muzzle: Node3D = Node3D.new()
 	muzzle.name = "MuzzlePoint"
-	muzzle.position = Vector3(1.12 * turret_scale, (0.48 if is_raider else 0.42) * turret_scale, 0.0)
+	if is_heavy:
+		muzzle.position = Vector3(1.08 * turret_scale, (0.56 if is_raider else 0.44) * turret_scale, 0.0)
+	else:
+		muzzle.position = Vector3(1.12 * turret_scale, (0.48 if is_raider else 0.42) * turret_scale, 0.0)
 	pitch_pivot.add_child(muzzle)
 
 	var flash: MeshInstance3D = MeshInstance3D.new()
@@ -1883,23 +2049,71 @@ static func build_3d_missile(variant: String = "RAIDER") -> Node3D:
 	return root
 
 
+static func missile_id_to_3d_variant(missile_id: String, stage: int = 1) -> String:
+	match missile_id:
+		"vhn_scythe":
+			return "VAELOR_SCYTHE_STAGE2" if stage >= 2 else "VAELOR_SCYTHE"
+		"rans_glaive":
+			return "REPUBLIC_GLAIVE_STAGE2" if stage >= 2 else "REPUBLIC_GLAIVE"
+		"vhn_iron_pike":
+			return "RAIDER"
+		"vhn_talon_cm":
+			return "RAIDER_CM"
+		"rans_sparrow_cm":
+			return "COUNTER_MISSILE"
+		_:
+			return "REPUBLIC_STRIKE"
+
+
 static func _try_load_glb_missile(variant: String) -> Node3D:
 	var is_cm: bool = (variant == "COUNTER_MISSILE" or variant == "RAIDER_CM")
 	var is_raider_cm: bool = (variant == "RAIDER_CM")
-	var is_raider: bool = (variant == "RAIDER")
-	var res_path: String = (
-		"res://assets/models/missile_raider_cm.glb" if is_raider_cm
-		else (
-			"res://assets/models/missile_raider.glb" if is_raider
-			else (
-				"res://assets/models/missile_republic_cm.glb" if is_cm
-				else "res://assets/models/missile_republic_strike.glb"
-			)
-		)
-	)
-	var target_len: float = 0.64 if is_cm else 0.92
-	var plume_len: float = 1.25 if is_cm else 1.75
-	var plume_rad: float = 0.048 if is_cm else 0.068
+	var is_scythe: bool = (variant == "VAELOR_SCYTHE")
+	var is_scythe_s2: bool = (variant == "VAELOR_SCYTHE_STAGE2")
+	var is_glaive: bool = (variant == "REPUBLIC_GLAIVE")
+	var is_glaive_s2: bool = (variant == "REPUBLIC_GLAIVE_STAGE2")
+	var is_raider: bool = (variant == "RAIDER" or is_scythe or is_scythe_s2)
+	var res_path: String = "res://assets/models/missile_republic_strike.glb"
+	var target_len: float = 0.92
+	var plume_len: float = 1.75
+	var plume_rad: float = 0.068
+	var yaw_deg: float = 180.0
+	if is_raider_cm:
+		res_path = "res://assets/models/missile_raider_cm.glb"
+		target_len = 0.64
+		plume_len = 1.25
+		plume_rad = 0.048
+	elif is_scythe:
+		res_path = "res://assets/models/missile_vaelor_scythe.glb"
+		target_len = 1.32
+		plume_len = 2.35
+		plume_rad = 0.088
+		yaw_deg = 0.0
+	elif is_scythe_s2:
+		res_path = "res://assets/models/missile_vaelor_scythe_stage2.glb"
+		target_len = 0.88
+		plume_len = 1.95
+		plume_rad = 0.068
+		yaw_deg = 0.0
+	elif is_glaive:
+		res_path = "res://assets/models/missile_republic_glaive.glb"
+		target_len = 1.32
+		plume_len = 2.35
+		plume_rad = 0.085
+		yaw_deg = 180.0
+	elif is_glaive_s2:
+		res_path = "res://assets/models/missile_republic_glaive_stage2.glb"
+		target_len = 0.88
+		plume_len = 1.95
+		plume_rad = 0.066
+		yaw_deg = 180.0
+	elif variant == "RAIDER":
+		res_path = "res://assets/models/missile_raider.glb"
+	elif is_cm:
+		res_path = "res://assets/models/missile_republic_cm.glb"
+		target_len = 0.64
+		plume_len = 1.25
+		plume_rad = 0.048
 
 	var template: Node3D = _missile_glb_cache.get(res_path, null)
 	if template == null or not is_instance_valid(template):
@@ -1925,9 +2139,8 @@ static func _try_load_glb_missile(variant: String) -> Node3D:
 		if max_axis > 1.0e-4:
 			var sf: float = target_len / max_axis
 			template.scale = Vector3(sf, sf, sf)
-			# Meshy missiles align nose at -X; rotate 180 deg so nose points +X and thruster bell sits at -X
-			template.rotation_degrees = Vector3(0.0, 180.0, 0.0)
-			var rot_center: Vector3 = Basis(Vector3.UP, PI) * (aabb.get_center() * sf)
+			template.rotation_degrees = Vector3(0.0, yaw_deg, 0.0)
+			var rot_center: Vector3 = Basis(Vector3.UP, deg_to_rad(yaw_deg)) * (aabb.get_center() * sf)
 			template.position = -rot_center
 		_missile_glb_cache[res_path] = template
 

@@ -340,7 +340,8 @@ enum DirectorScene {
 	PD_ENGAGEMENT,
 	MISSILES_IN_FLIGHT,
 	ORBITAL_APPROACH,
-	MARINE_BOARDING
+	MARINE_BOARDING,
+	CAPITAL_SHOWCASE
 }
 
 var _mission_state
@@ -354,6 +355,7 @@ var _hud_angle_button: Button
 var _hud_trigger_button: Button
 var _showcase_energy_timer: float = 0.0
 var _showcase_burn_timer: float = 0.0
+var _capital_showcase_group: Node3D = null
 
 var _warspite_node: Node3D
 var _spitfire_node: Node3D
@@ -538,10 +540,16 @@ func _rebuild_engine_3d_fleet() -> void:
 		var built: Dictionary = {}
 		var pos_3d: Vector3 = Vector3.ZERO
 		var rot_y_deg: float = 0.0
-		var is_cap: bool = hc in ["CL", "CA", "BC", "DN", "STATION", "Q-SHIP"]
+		var is_cap: bool = hc in ["CL", "CA", "BC", "BB", "DN", "SD", "STATION", "Q-SHIP"]
 
 		if is_friendly:
-			if u.is_flagship or hc == "CL":
+			if hc in ["BB", "DN", "SD"]:
+				built = ShipMeshBuilder.build_republic_battleship("BB-01")
+				pos_3d = Vector3.ZERO if u.is_flagship else Vector3(-8.0, 0.0, -14.0)
+			elif hc == "BC":
+				built = ShipMeshBuilder.build_republic_battlecruiser("BC-04")
+				pos_3d = Vector3.ZERO if u.is_flagship else Vector3(-6.0, 0.0, 12.0)
+			elif u.is_flagship or hc == "CL":
 				built = ShipMeshBuilder.build_republic_cruiser("CL-14")
 				pos_3d = Vector3.ZERO
 			elif hc == "FF":
@@ -570,7 +578,17 @@ func _rebuild_engine_3d_fleet() -> void:
 			built = ShipMeshBuilder.build_talos_freighter()
 			pos_3d = Vector3(170.0, 3.0, 28.0 + float(neutral_idx) * 14.0)
 			neutral_idx += 1
-		elif hc in ["BC", "CA", "CL", "DN"]:
+		elif hc in ["BB", "DN", "SD"]:
+			built = ShipMeshBuilder.build_vaelor_battleship()
+			pos_3d = Vector3(260.0 + float(hostile_idx) * 16.0, 1.5 * float(hostile_idx % 2), -16.0 + float(hostile_idx) * 22.0)
+			rot_y_deg = 180.0
+			hostile_idx += 1
+		elif hc == "CA" or (hc == "BC" and (str(u.unit_id).to_lower().find("hammerfall") >= 0 or str(u.display_name).to_lower().find("hammerfall") >= 0)):
+			built = ShipMeshBuilder.build_vaelor_battlecruiser()
+			pos_3d = Vector3(260.0 + float(hostile_idx) * 14.0, 1.5 * float(hostile_idx % 2), -14.0 + float(hostile_idx) * 20.0)
+			rot_y_deg = 180.0
+			hostile_idx += 1
+		elif hc in ["BC", "CL"]:
 			built = ShipMeshBuilder.build_raider_cruiser()
 			pos_3d = Vector3(260.0 + float(hostile_idx) * 12.0, 1.5 * float(hostile_idx % 2), -14.0 + float(hostile_idx) * 18.0)
 			rot_y_deg = 180.0
@@ -867,6 +885,8 @@ func _reset_event_trackers() -> void:
 		_marine_dock_light.visible = false
 	if is_instance_valid(_warspite_node):
 		_warspite_node.visible = true
+	if is_instance_valid(_capital_showcase_group):
+		_capital_showcase_group.visible = false
 	for n in _enemy_dd_nodes:
 		if is_instance_valid(n):
 			n.visible = true
@@ -1332,6 +1352,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				trigger_showcase_scene(DirectorScene.ORBITAL_APPROACH)
 			KEY_EQUAL, KEY_M:
 				trigger_showcase_scene(DirectorScene.MARINE_BOARDING)
+			KEY_B:
+				trigger_showcase_scene(DirectorScene.CAPITAL_SHOWCASE)
 
 
 func trigger_showcase_scene(
@@ -1360,6 +1382,8 @@ func trigger_showcase_scene(
 	# Restore all ships visible so scenes can be replayed cleanly
 	if is_instance_valid(_warspite_node):
 		_warspite_node.visible = true
+	if is_instance_valid(_capital_showcase_group):
+		_capital_showcase_group.visible = (scene_id == DirectorScene.CAPITAL_SHOWCASE)
 	for n in _enemy_dd_nodes:
 		if is_instance_valid(n):
 			n.visible = true
@@ -1452,6 +1476,48 @@ func trigger_showcase_scene(
 			if is_instance_valid(_marine_shuttle_node):
 				_marine_shuttle_node.visible = true
 				_marine_shuttle_node.position = Vector3(-28.0, 9.0, -34.0)
+		DirectorScene.CAPITAL_SHOWCASE:
+			_ensure_capital_showcase_built()
+			if is_instance_valid(_capital_showcase_group):
+				_capital_showcase_group.visible = true
+			var base_pos: Vector3 = Vector3(0.0, 0.0, -420.0)
+			# Live exchange of RANS-M3 Glaive (Stage 1+2 & Stage 2) and VHN-M2 Scythe (Stage 1+2 & Stage 2)!
+			_spawn_3d_missiles(base_pos + Vector3(-24.0, 2.2, -3.5), base_pos + Vector3(36.0, 0.5, 0.0), "REPUBLIC_GLAIVE", 4, false, 58.0, "HULL_HIT")
+			_spawn_3d_missiles(base_pos + Vector3(-16.0, 4.0, -18.0), base_pos + Vector3(44.0, -2.5, 20.0), "REPUBLIC_GLAIVE_STAGE2", 3, false, 64.0, "HULL_HIT")
+			_spawn_3d_missiles(base_pos + Vector3(24.0, 1.8, 3.5), base_pos + Vector3(-36.0, 0.5, 0.0), "VAELOR_SCYTHE", 4, false, 58.0, "HULL_HIT")
+			_spawn_3d_missiles(base_pos + Vector3(16.0, -2.5, 18.0), base_pos + Vector3(-44.0, 3.5, -20.0), "VAELOR_SCYTHE_STAGE2", 3, false, 64.0, "HULL_HIT")
+			_add_camera_shake(0.22)
+
+
+func _ensure_capital_showcase_built() -> void:
+	if is_instance_valid(_capital_showcase_group):
+		return
+	_capital_showcase_group = Node3D.new()
+	_capital_showcase_group.name = "CapitalShowcaseGroup"
+	_capital_showcase_group.position = Vector3(0.0, 0.0, -420.0)
+	_scene_root.add_child(_capital_showcase_group)
+
+	var tempest: Dictionary = ShipMeshBuilder.build_republic_battleship("BB-01")
+	var tempest_root: Node3D = tempest["root"]
+	tempest_root.position = Vector3(-38.0, 0.0, 0.0)
+	_capital_showcase_group.add_child(tempest_root)
+
+	var aegis: Dictionary = ShipMeshBuilder.build_republic_battlecruiser("BC-04")
+	var aegis_root: Node3D = aegis["root"]
+	aegis_root.position = Vector3(-48.0, 4.5, -24.0)
+	_capital_showcase_group.add_child(aegis_root)
+
+	var tyrant: Dictionary = ShipMeshBuilder.build_vaelor_battleship()
+	var tyrant_root: Node3D = tyrant["root"]
+	tyrant_root.position = Vector3(38.0, 0.0, 0.0)
+	tyrant_root.rotation_degrees = Vector3(0.0, 180.0, 0.0)
+	_capital_showcase_group.add_child(tyrant_root)
+
+	var hammerfall: Dictionary = ShipMeshBuilder.build_vaelor_battlecruiser()
+	var hammerfall_root: Node3D = hammerfall["root"]
+	hammerfall_root.position = Vector3(48.0, -3.5, 24.0)
+	hammerfall_root.rotation_degrees = Vector3(0.0, 180.0, 0.0)
+	_capital_showcase_group.add_child(hammerfall_root)
 
 
 func _cycle_manual_camera() -> void:
@@ -3818,6 +3884,33 @@ func _update_camera(delta: float) -> void:
 					_shot_label = "AIRLOCK HARD DOCK"
 					target_pos = shuttle_world.lerp(dock_world, 0.5)
 					desired_cam = dock_world + Vector3(-9.5 + sin(_camera_orbit_angle * 0.5) * 2.5, 2.6, -6.2)
+		DirectorScene.CAPITAL_SHOWCASE:
+			var c_base: Vector3 = Vector3(0.0, 0.0, -420.0)
+			var ang: float = _camera_orbit_angle * 0.45
+			match _shot_variant:
+				0:
+					_shot_label = "RANS TEMPEST & AEGIS HERO ORBIT"
+					target_pos = c_base + Vector3(-40.0, 1.5, -6.0)
+					desired_cam = target_pos + Vector3(cos(ang) * 38.0, 14.0, sin(ang) * 38.0)
+					desired_fov = 42.0
+					desired_roll = 0.03
+				1:
+					_shot_label = "VHN TYRANT & HAMMERFALL HERO ORBIT"
+					target_pos = c_base + Vector3(40.0, -1.0, 6.0)
+					desired_cam = target_pos + Vector3(cos(ang + 1.8) * 40.0, 15.0, sin(ang + 1.8) * 40.0)
+					desired_fov = 42.0
+					desired_roll = -0.03
+				2:
+					_shot_label = "WALL OF BATTLE — GLAIVE vs. SCYTHE"
+					target_pos = c_base + Vector3(0.0, 0.0, 0.0)
+					desired_cam = c_base + Vector3(sin(ang * 0.6) * 24.0, 26.0, 74.0)
+					desired_fov = 48.0
+				_:
+					_shot_label = "HEAVY QUAD-PDS DECK SWEEP"
+					target_pos = c_base + Vector3(-34.0, 2.5, 0.0)
+					desired_cam = c_base + Vector3(-22.0 - t_pan * 1.6, 8.5, 16.0)
+					desired_fov = 36.0
+					desired_roll = -0.05
 
 	_camera.far = 1200.0 if _current_scene == DirectorScene.ORBITAL_APPROACH else 900.0
 	_camera.fov = lerpf(_camera.fov, desired_fov, minf(1.0, delta * 4.5))
@@ -3927,6 +4020,9 @@ func _update_hud_labels() -> void:
 			else:
 				_hud_scene_label.text = "MARINE BOARDING — RANS TALON-1 INBOUND"
 				_hud_detail_label.text = "Republic Marine assault shuttle approaching the surrendered hostile battlecruiser."
+		DirectorScene.CAPITAL_SHOWCASE:
+			_hud_scene_label.text = "WALL OF BATTLE — TEMPEST & AEGIS vs. TYRANT & HAMMERFALL"
+			_hud_detail_label.text = "Capital dreadnoughts with heavy quad-barrel PDS turrets exchanging RANS-M3 Glaive & VHN-M2 Scythe multi-stage salvos."
 
 
 # ---------------------------------------------------------------------------
@@ -3946,6 +4042,8 @@ func _engine_class_word(uid: String) -> String:
 	if u == null:
 		return "VESSEL"
 	match str(u.hull_class):
+		"BB", "DN", "SD":
+			return "BATTLESHIP"
 		"BC":
 			return "BATTLECRUISER"
 		"CA", "CL":

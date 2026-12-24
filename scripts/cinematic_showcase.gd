@@ -70,7 +70,8 @@ func _build_ui() -> void:
 		{"label": "0 · Close-Range Laser/Graser Duel", "scene": CinematicActionWindow.DirectorScene.STRIKE_IMPACT, "energy": true, "cruisers": true},
 		{"label": "Missiles In Flight Chase", "scene": CinematicActionWindow.DirectorScene.MISSILES_IN_FLIGHT, "energy": false, "cruisers": true},
 		{"label": "O · Caledon Prime Orbital Approach", "scene": CinematicActionWindow.DirectorScene.ORBITAL_APPROACH, "energy": false, "cruisers": true},
-		{"label": "M · Marine Boarding & Airlock Dock", "scene": CinematicActionWindow.DirectorScene.MARINE_BOARDING, "energy": false, "cruisers": true}
+		{"label": "M · Marine Boarding & Airlock Dock", "scene": CinematicActionWindow.DirectorScene.MARINE_BOARDING, "energy": false, "cruisers": true},
+		{"label": "B · Capital Wall-of-Battle (Tempest vs Tyrant)", "scene": CinematicActionWindow.DirectorScene.CAPITAL_SHOWCASE, "energy": false, "cruisers": true}
 	]
 
 	for spec in buttons:

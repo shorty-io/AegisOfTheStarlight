@@ -69,6 +69,24 @@ static func create_catalog() -> Dictionary:
 			"max_lateral_acceleration_mps2": 440000.0,
 			"salvo_size": 6
 		}),
+		"rans_glaive": create({
+			"missile_id": "rans_glaive",
+			"display_name": "RANS-M3 Glaive (Emergency 2-Stage)",
+			"faction_id": "RANS",
+			"drive_stages": 2,
+			"speed_c": 0.58,
+			"max_range_lm": 10.2,
+			"burn_duration_s": 285.0,
+			"acceleration_g": 50000.0,
+			"tracking_eccm": 0.90,
+			"base_hit_probability": 0.92,
+			"warhead_damage": 62.0,
+			"armor_penetration": 0.60,
+			"pd_evasion": 0.20,
+			"pn_navigation_constant": 3.6,
+			"max_lateral_acceleration_mps2": 500000.0,
+			"salvo_size": 6
+		}),
 		"rans_sparrow_cm": create({
 			"missile_id": "rans_sparrow_cm",
 			"display_name": "Mk-9 Sparrow Counter-Missile",
@@ -102,6 +120,24 @@ static func create_catalog() -> Dictionary:
 			"pd_evasion": 0.04,
 			"pn_navigation_constant": 2.7,
 			"max_lateral_acceleration_mps2": 320000.0,
+			"salvo_size": 8
+		}),
+		"vhn_scythe": create({
+			"missile_id": "vhn_scythe",
+			"display_name": "VHN-M2 Scythe (2-Stage)",
+			"faction_id": "VHN",
+			"drive_stages": 2,
+			"speed_c": 0.50,
+			"max_range_lm": 9.4,
+			"burn_duration_s": 265.0,
+			"acceleration_g": 44000.0,
+			"tracking_eccm": 0.72,
+			"base_hit_probability": 0.85,
+			"warhead_damage": 52.0,
+			"armor_penetration": 0.52,
+			"pd_evasion": 0.15,
+			"pn_navigation_constant": 3.3,
+			"max_lateral_acceleration_mps2": 430000.0,
 			"salvo_size": 8
 		}),
 		"vhn_talon_cm": create({
