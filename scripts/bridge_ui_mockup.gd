@@ -2680,6 +2680,11 @@ func _refresh_combat_engine_ui() -> void:
 				var b_ref: Button = _tactical_option_widgets[o["id"]]["button"]
 				b_ref.text = str(o["btn"])
 				b_ref.disabled = not bool(o["enabled"])
+		# Hide legacy static ToT button/status in CombatEngine mode (replaced by dynamic engine_tot option above)
+		if _tot_salvo_button != null:
+			_tot_salvo_button.visible = false
+		if _tot_salvo_status != null:
+			_tot_salvo_status.visible = false
 
 	var cm_rem_total: int = 0
 	var cm_max_total: int = 0
@@ -3789,7 +3794,7 @@ func _build_header(parent: VBoxContainer) -> void:
 	parent.add_child(header_panel)
 
 	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 14)
+	row.add_theme_constant_override("separation", 8)
 	header_panel.add_child(row)
 
 	var camp_hdr: Node = get_node_or_null("/root/CampaignState")
@@ -3814,59 +3819,65 @@ func _build_header(parent: VBoxContainer) -> void:
 
 	var mission_column: VBoxContainer = VBoxContainer.new()
 	mission_column.add_theme_constant_override("separation", 2)
+	mission_column.custom_minimum_size.x = 220.0
 	mission_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(mission_column)
 	var cmdr_tag: String = ("  ·  %s (%s)" % [cmdr_prof.get_short_title(), cmdr_prof.get_style_title()]) if cmdr_prof != null else ""
-	mission_column.add_child(_make_label("TASK GROUP 14.2  /  RANS WARSPITE" + cmdr_tag, 14, COLOR_TEXT))
+	var hdr_title: Label = _make_label("TASK GROUP 14.2  /  RANS WARSPITE" + cmdr_tag, 13, COLOR_TEXT)
+	hdr_title.clip_text = true
+	hdr_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	mission_column.add_child(hdr_title)
 	_mission_title_label = _make_label(_mission_state.mission_data.title, 11, COLOR_MUTED)
+	_mission_title_label.clip_text = true
+	_mission_title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	mission_column.add_child(_mission_title_label)
 
 	_alert_button = _make_button(_alert_state, COLOR_ALERT)
-	_alert_button.custom_minimum_size = Vector2(190.0, 38.0)
+	_alert_button.custom_minimum_size = Vector2(162.0, 36.0)
 	_alert_button.pressed.connect(_toggle_alert)
 	row.add_child(_alert_button)
 
 	var clock_column: VBoxContainer = VBoxContainer.new()
 	clock_column.add_theme_constant_override("separation", 2)
-	clock_column.custom_minimum_size.x = 225.0
+	clock_column.custom_minimum_size.x = 165.0
 	clock_column.add_child(_make_label("MISSION CLOCK", 10, COLOR_MUTED))
 	_mission_clock_label = _make_label("T+00:00", 13, COLOR_TEXT)
 	clock_column.add_child(_mission_clock_label)
 	_next_event_label = _make_label("", 10, COLOR_MUTED)
-	_next_event_label.custom_minimum_size.x = 225.0
+	_next_event_label.custom_minimum_size.x = 165.0
 	_next_event_label.clip_text = true
 	_next_event_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	clock_column.add_child(_next_event_label)
 	row.add_child(clock_column)
 
 	_pause_button = _make_button("PAUSE", COLOR_PREDICTION)
-	_pause_button.custom_minimum_size = Vector2(70.0, 34.0)
+	_pause_button.custom_minimum_size = Vector2(62.0, 34.0)
 	_pause_button.pressed.connect(_toggle_pause)
 	row.add_child(_pause_button)
 
 	_action_cam_button = _make_button("3D CAM: ON", COLOR_GHOST)
-	_action_cam_button.custom_minimum_size = Vector2(96.0, 34.0)
+	_action_cam_button.custom_minimum_size = Vector2(86.0, 34.0)
 	_action_cam_button.tooltip_text = "Open or close the separate 3D Optical / Drone Action Window (draggable to a second monitor)."
 	_action_cam_button.pressed.connect(_toggle_action_window)
 	row.add_child(_action_cam_button)
 
 	_sfx_button = _make_button("SFX: ON", COLOR_GHOST)
-	_sfx_button.custom_minimum_size = Vector2(78.0, 34.0)
+	_sfx_button.custom_minimum_size = Vector2(70.0, 34.0)
 	_sfx_button.tooltip_text = "Toggle bridge audio alerts (klaxon, comms chimes, tactical pings & ambient reactor hum)."
 	_sfx_button.pressed.connect(_toggle_sfx_mute)
 	row.add_child(_sfx_button)
 
 	_debrief_header_button = _make_button("DEBRIEF", COLOR_FRIENDLY)
-	_debrief_header_button.custom_minimum_size = Vector2(78.0, 34.0)
+	_debrief_header_button.custom_minimum_size = Vector2(70.0, 34.0)
 	_debrief_header_button.visible = false
 	_debrief_header_button.pressed.connect(_show_debriefing)
 	row.add_child(_debrief_header_button)
 
 	var time_controls: HBoxContainer = HBoxContainer.new()
-	time_controls.add_theme_constant_override("separation", 4)
+	time_controls.add_theme_constant_override("separation", 3)
 	for speed in ["1x", "4x", "10x", "20x", "50x", "100x"]:
 		var speed_button: Button = _make_button(speed, COLOR_FRIENDLY)
-		speed_button.custom_minimum_size = Vector2(46.0, 34.0) if speed == "100x" else Vector2(42.0, 34.0)
+		speed_button.custom_minimum_size = Vector2(42.0, 34.0) if speed == "100x" else Vector2(36.0, 34.0)
 		speed_button.pressed.connect(_set_speed.bind(speed))
 		time_controls.add_child(speed_button)
 		_speed_buttons[speed] = speed_button

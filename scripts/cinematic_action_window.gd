@@ -661,7 +661,11 @@ func _sync_engine_3d_fleet(delta: float) -> void:
 			continue
 		var is_friendly: bool = bool(rec["is_friendly"])
 		var is_surrendered: bool = (u.get_status_name() == "SURRENDERED")
-		var alive_vis: bool = (u.is_alive() or is_surrendered or _engine_disintegrating_ids.has(uid)) and (is_friendly or u.visible_on_sensors)
+		var alive_vis: bool = (
+			(u.is_alive() and (is_friendly or u.visible_on_sensors))
+			or is_surrendered
+			or _engine_disintegrating_ids.has(uid)
+		)
 		if solo_hostile_scene and not is_friendly:
 			node.visible = alive_vis and (uid == _engine_focus_unit_id)
 		else:
@@ -670,16 +674,83 @@ func _sync_engine_3d_fleet(delta: float) -> void:
 		if str(rec["hull_class"]) == "Q-SHIP":
 			ShipMeshBuilder.set_qship_containers_open(rec["raw_dict"], bool(u.unmasked))
 
-		if node.visible and _combat_engine.units.has(uid):
+		if _combat_engine.units.has(uid):
 			var st: Dictionary = _combat_engine.get_unit_state(uid)
 			var acc: PackedFloat64Array = st["acceleration"]
 			var acc_mag: float = sqrt(acc[0] * acc[0] + acc[1] * acc[1])
-			var burning: bool = acc_mag > 500.0
+			var drive_online: bool = (not is_surrendered) and u.is_alive() and (int(u.drive_state) != 0)
+			var burning: bool = drive_online and acc_mag > 500.0
 			var plen: float = (1.55 + 0.14 * sin(_fx_pulse_time * 20.0)) if burning else 0.45
 			for p in rec["plumes"]:
 				if is_instance_valid(p):
-					p.visible = (str(rec["hull_class"]) != "STATION")
+					p.visible = drive_online and (str(rec["hull_class"]) != "STATION")
 					p.scale = Vector3(plen, 1.1 if burning else 0.72, 1.1 if burning else 0.72)
+
+	# Animate Marine assault shuttle docking onto the surrendered ship in CombatEngine mode
+	if is_instance_valid(_marine_shuttle_node):
+		var b_tid: String = str(_combat_engine.active_boarding_target_id)
+		var show_eng_shuttle: bool = (
+			_current_scene == DirectorScene.MARINE_BOARDING
+			or not b_tid.is_empty()
+		)
+		if show_eng_shuttle:
+			if _marine_shuttle_node.get_parent() != _scene_root and is_instance_valid(_scene_root):
+				_marine_shuttle_node.reparent(_scene_root, false)
+			if is_instance_valid(_marine_dock_light) and _marine_dock_light.get_parent() != _scene_root and is_instance_valid(_scene_root):
+				_marine_dock_light.reparent(_scene_root, false)
+			var focus_tid: String = b_tid if not b_tid.is_empty() else _engine_focus_unit_id
+			var tgt_origin: Vector3 = Vector3(260.0, 0.0, 0.0)
+			if _engine_unit_nodes.has(focus_tid) and is_instance_valid(_engine_unit_nodes[focus_tid]["root"]):
+				tgt_origin = (_engine_unit_nodes[focus_tid]["root"] as Node3D).global_position
+			_marine_shuttle_node.visible = true
+			if is_instance_valid(_marine_dock_light):
+				_marine_dock_light.visible = true
+				_marine_dock_light.global_position = tgt_origin + Vector3(0.0, 1.2, -3.4)
+			_marine_cam_timer += delta
+			var prog_e: float = 0.0
+			if not b_tid.is_empty():
+				var dur_e: float = maxf(1.0, _combat_engine.active_boarding_end_time - _combat_engine.active_boarding_start_time)
+				prog_e = clampf((_combat_engine.sim_time - _combat_engine.active_boarding_start_time) / dur_e, 0.0, 1.0)
+			else:
+				prog_e = fmod(_marine_cam_timer * 0.085, 1.0)
+			var approach_t: float = clampf(prog_e / 0.70, 0.0, 1.0)
+			var start_pt: Vector3 = tgt_origin + Vector3(-24.0, 7.0, -24.0)
+			var stage_pt: Vector3 = tgt_origin + Vector3(-2.5, 1.8, -11.0)
+			var dock_pt: Vector3 = tgt_origin + Vector3(0.0, 0.6, -4.2)
+			var airlock_hull: Vector3 = tgt_origin + Vector3(0.0, 0.6, -2.0)
+			var target_pos_s: Vector3
+			if approach_t < 0.55:
+				var u_t: float = approach_t / 0.55
+				target_pos_s = start_pt.lerp(stage_pt, u_t * u_t * (3.0 - 2.0 * u_t))
+			else:
+				var v_t: float = (approach_t - 0.55) / 0.45
+				target_pos_s = stage_pt.lerp(dock_pt, v_t * v_t * (3.0 - 2.0 * v_t))
+			if _marine_shuttle_node.global_position.distance_to(target_pos_s) > 40.0:
+				_marine_shuttle_node.global_position = target_pos_s
+			else:
+				_marine_shuttle_node.global_position = _marine_shuttle_node.global_position.lerp(target_pos_s, minf(1.0, delta * 3.5))
+			var aim_world: Vector3 = stage_pt if approach_t < 0.45 else airlock_hull
+			if _marine_shuttle_node.global_position.distance_to(aim_world) > 0.35:
+				_marine_shuttle_node.look_at_from_position(_marine_shuttle_node.global_position, aim_world, Vector3.UP)
+				_marine_shuttle_node.rotate_object_local(Vector3.UP, PI * 0.5)
+			var docked_e: bool = approach_t >= 0.96
+			if docked_e and not _marine_dock_sparks_fired:
+				_marine_dock_sparks_fired = true
+				_spawn_pd_hit_sparks(tgt_origin + Vector3(0.0, 0.6, -2.8))
+			elif not docked_e:
+				_marine_dock_sparks_fired = false
+			for sp in _marine_shuttle_plumes:
+				if is_instance_valid(sp):
+					sp.visible = not docked_e
+					sp.scale = Vector3(0.45 if approach_t > 0.55 else 1.15, 0.85, 0.85)
+			if is_instance_valid(_marine_dock_light):
+				var pulse_e: float = 0.5 + 0.5 * sin(_fx_pulse_time * (8.0 if docked_e else 4.0))
+				_marine_dock_light.light_color = Color(0.25, 0.96, 0.85) if docked_e else Color(1.0, 0.68, 0.22)
+				_marine_dock_light.light_energy = 2.5 + 5.5 * pulse_e
+		else:
+			_marine_shuttle_node.visible = false
+			if is_instance_valid(_marine_dock_light):
+				_marine_dock_light.visible = false
 
 	if is_instance_valid(_caledon_planet_node):
 		var show_planet: bool = (
@@ -1990,6 +2061,13 @@ func consume_combat_cues(cues: Array) -> int:
 				handled += 1
 			"HOSTILE_STRIKE_LAUNCH":
 				var hlid: String = str(raw_cue.get("launcher_id", ""))
+				if _combat_engine != null:
+					var hu_chk = _combat_engine.get_unit(hlid)
+					if hu_chk == null or not hu_chk.is_alive():
+						# Light-delayed salvo report from an already-destroyed ship: don't resurrect it on camera
+						show_salvo_in_flight(false, cnt)
+						handled += 1
+						continue
 				_engine_focus_unit_id = hlid
 				_trigger_director_scene(DirectorScene.CRUISER_LAUNCH, 4.0, 6)
 				var enemy_ships: Array[Node3D] = []
@@ -2126,6 +2204,18 @@ func consume_combat_cues(cues: Array) -> int:
 				_scene_hold_timer = 0.0
 				_current_scene = DirectorScene.TASK_FORCE_CRUISE
 				_pick_next_shot_variant(true)
+				handled += 1
+			"MARINE_BOARDING":
+				var b_tid: String = str(raw_cue.get("target_id", ""))
+				if not b_tid.is_empty():
+					_engine_focus_unit_id = b_tid
+					if _combat_engine != null and _engine_unit_nodes.has(b_tid):
+						var bn: Node3D = _engine_unit_nodes[b_tid]["root"]
+						if is_instance_valid(bn):
+							bn.visible = true
+				_marine_cam_timer = 0.0
+				_marine_dock_sparks_fired = false
+				_trigger_director_scene(DirectorScene.MARINE_BOARDING, 6.5, 10)
 				handled += 1
 			"ORBITAL_APPROACH":
 				_engine_focus_unit_id = ""
@@ -3855,8 +3945,17 @@ func _update_camera(delta: float) -> void:
 			# Spectacular 4-angle movie choreography showing the Valkyrie from all angles & side-airlock hard dock!
 			var dock_world: Vector3 = _enemy_cruiser_group.position + (Vector3(1.4, 0.2, -3.2) if _is_ghost_trail else Vector3(-0.8, 2.1, -14.6))
 			var cruiser_world: Vector3 = _enemy_cruiser_group.position + (Vector3(2.0, 0.2, 0.0) if _is_ghost_trail else Vector3(0.0, 2.2, -10.5))
-			var shuttle_world: Vector3 = _marine_shuttle_node.global_position if is_instance_valid(_marine_shuttle_node) else dock_world
 			var prog_b: float = _mission_state.get_boarding_progress()
+			if _combat_engine != null:
+				var b_tid_c: String = str(_combat_engine.active_boarding_target_id)
+				var focus_c: String = b_tid_c if not b_tid_c.is_empty() else _engine_focus_unit_id
+				if _engine_unit_nodes.has(focus_c) and is_instance_valid(_engine_unit_nodes[focus_c]["root"]):
+					cruiser_world = (_engine_unit_nodes[focus_c]["root"] as Node3D).global_position
+					dock_world = cruiser_world + Vector3(0.0, 0.6, -4.2)
+				if not b_tid_c.is_empty():
+					var dur_c: float = maxf(1.0, _combat_engine.active_boarding_end_time - _combat_engine.active_boarding_start_time)
+					prog_b = clampf((_combat_engine.sim_time - _combat_engine.active_boarding_start_time) / dur_c, 0.0, 1.0)
+			var shuttle_world: Vector3 = _marine_shuttle_node.global_position if is_instance_valid(_marine_shuttle_node) else dock_world
 			var near_dock: bool = (prog_b >= 0.48) or (_marine_dock_sparks_fired)
 			var shot_idx: int = 3 if near_dock else (int(floor(_marine_cam_timer / 3.6)) % 4)
 			desired_fov = 38.0
