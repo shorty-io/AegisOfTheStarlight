@@ -2469,6 +2469,9 @@ func attach_combat_controller(controller) -> void:
 	_engine_cic_seen = 0
 	if _combat_controller == null:
 		return
+	var camp_node: Node = get_node_or_null("/root/CampaignState")
+	if camp_node != null and camp_node.has_method("get_commander") and _combat_controller.has_method("apply_commander_profile"):
+		_combat_controller.apply_commander_profile(camp_node.get_commander())
 	if _action_window != null and _action_window.has_method("bind_combat_engine"):
 		_action_window.bind_combat_engine(_combat_controller.engine)
 	var pic: Dictionary = _combat_controller.get_bridge_tactical_picture()
@@ -3786,14 +3789,35 @@ func _build_header(parent: VBoxContainer) -> void:
 	parent.add_child(header_panel)
 
 	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
+	row.add_theme_constant_override("separation", 14)
 	header_panel.add_child(row)
+
+	var camp_hdr: Node = get_node_or_null("/root/CampaignState")
+	var cmdr_prof = camp_hdr.get_commander() if (camp_hdr != null and camp_hdr.has_method("get_commander")) else null
+	if cmdr_prof != null:
+		var cmdr_frame: PanelContainer = PanelContainer.new()
+		cmdr_frame.custom_minimum_size = Vector2(44.0, 44.0)
+		cmdr_frame.add_theme_stylebox_override("panel", _make_style(Color(0.015, 0.03, 0.05), cmdr_prof.get_style_accent(), 5, 2))
+		cmdr_frame.tooltip_text = "%s (%s)\nCommand Style: %s\nPerk: %s" % [
+			cmdr_prof.get_full_title(),
+			cmdr_prof.get_pronouns_label(),
+			cmdr_prof.get_style_title(),
+			cmdr_prof.get_style_perk_short()
+		]
+		var cmdr_tex: TextureRect = TextureRect.new()
+		cmdr_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		cmdr_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		cmdr_tex.custom_minimum_size = Vector2(38.0, 38.0)
+		cmdr_tex.texture = cmdr_prof.load_portrait_texture()
+		cmdr_frame.add_child(cmdr_tex)
+		row.add_child(cmdr_frame)
 
 	var mission_column: VBoxContainer = VBoxContainer.new()
 	mission_column.add_theme_constant_override("separation", 2)
 	mission_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(mission_column)
-	mission_column.add_child(_make_label("TASK GROUP 14.2  /  RANS WARSPITE", 15, COLOR_TEXT))
+	var cmdr_tag: String = ("  ·  %s (%s)" % [cmdr_prof.get_short_title(), cmdr_prof.get_style_title()]) if cmdr_prof != null else ""
+	mission_column.add_child(_make_label("TASK GROUP 14.2  /  RANS WARSPITE" + cmdr_tag, 14, COLOR_TEXT))
 	_mission_title_label = _make_label(_mission_state.mission_data.title, 11, COLOR_MUTED)
 	mission_column.add_child(_mission_title_label)
 
@@ -3956,7 +3980,7 @@ func _build_holotank_panel(parent: HBoxContainer) -> void:
 	heading.add_child(_map_mode_button)
 	_sector_map_button = _make_button("SECTOR MAP", COLOR_GHOST)
 	_sector_map_button.custom_minimum_size = Vector2(104.0, 24.0)
-	_sector_map_button.tooltip_text = "Open the Strategic Sector Atlas showing all 16 star systems, hyper-junction lanes, and faction stats."
+	_sector_map_button.tooltip_text = "Open the Strategic Sector Atlas showing all 17 star systems, hyper-junction lanes, and faction stats."
 	_sector_map_button.pressed.connect(_open_sector_map)
 	heading.add_child(_sector_map_button)
 
@@ -4562,6 +4586,20 @@ func _begin_mission() -> void:
 		var bm_raw: String = str(_combat_controller.mission_id)
 		m_tag = ("MISSION " + bm_raw.substr(1)) if bm_raw.begins_with("M") else bm_raw
 	_set_status("%s UNDERWAY  ·  Select Bridge Stations below to issue orders." % m_tag, COLOR_FRIENDLY)
+	var camp_b: Node = get_node_or_null("/root/CampaignState")
+	if camp_b != null and camp_b.has_method("get_commander"):
+		var prof = camp_b.get_commander()
+		if prof != null:
+			_show_officer_callout(
+				"XO",
+				"Bridge is yours, %s — %s on deck (%s: %s)." % [
+					prof.get_salutation(),
+					prof.get_full_title(),
+					prof.get_style_title(),
+					prof.get_style_perk_short()
+				],
+				prof.get_style_accent()
+			)
 
 
 func _show_debriefing() -> void:

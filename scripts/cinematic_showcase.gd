@@ -8,13 +8,17 @@ var _cam_window
 
 
 func _ready() -> void:
+	get_viewport().gui_embed_subwindows = false
 	_state = Mission01BridgeState.new()
 	_build_ui()
 
 	_cam_window = CinematicActionWindow.new()
+	_cam_window.close_requested.connect(func() -> void: _cam_window.visible = false)
 	add_child(_cam_window)
 	_cam_window.set_mission_state(_state)
-	_cam_window.visible = true
+	if DisplayServer.get_name().to_lower() != "headless":
+		_cam_window.show()
+		_cam_window.grab_focus()
 	_cam_window.trigger_showcase_scene(CinematicActionWindow.DirectorScene.STRIKE_IMPACT, false, true)
 
 
@@ -84,8 +88,9 @@ func _build_ui() -> void:
 		var is_c: bool = spec["cruisers"]
 		btn.pressed.connect(func() -> void:
 			if is_instance_valid(_cam_window):
-				_cam_window.visible = true
+				_cam_window.show()
 				_cam_window.trigger_showcase_scene(s_id, is_e, is_c)
+				_cam_window.grab_focus()
 		)
 		grid.add_child(btn)
 
@@ -107,7 +112,7 @@ func _build_ui() -> void:
 	show_win.custom_minimum_size = Vector2(220, 40)
 	show_win.pressed.connect(func() -> void:
 		if is_instance_valid(_cam_window):
-			_cam_window.visible = true
+			_cam_window.show()
 			_cam_window.grab_focus()
 	)
 	util_row.add_child(show_win)

@@ -148,9 +148,9 @@ To keep narrative branches tactically meaningful without breaking campaign balan
               /                         [CALEDON] (Neutral)     [KAGURA] (Neutral Enclave)
          /     \                  |
         /       \                 |
- [Solace]     [New Geneva]----[Oakhaven] (Vaelor Occupied)
-  (RANS)       (Talos)            |
-    |             |               |
+ [Solace]     [New Geneva]--[Veridian]--[Oakhaven] (Vaelor Occupied)
+  (RANS)       (Talos)      (Neutral/     |
+    |             |         RANS Mandate) |
     |             |  \      [Tarsis Reach]----[Khoros]----[VAELOR PRIME]
     |             |   \       (Vaelor)        (Vaelor)      (Vaelor Capital)
 [ALCYONE]-----[Vespera] \-----[Cinder]
@@ -252,7 +252,19 @@ Hyper-limit radii scale directly with primary stellar mass and luminosity—mean
   * **Hyper-Limit Radius:** `11.0 lm` (`1.32 AU`).
   * **Planetary Architecture:**
     1. **Oakhaven II (Verdant)** — Temperate river-valley agricultural world (`0.88 AU`, `0.96 g`); under *VHN* martial law, supplying rations and raw ores to the Vaelor war machine while hosting an active underground resistance.
-  * **Tactical & Visual Notes:** Flashpoint border system directly adjacent to neutral *Kagura* and *New Geneva*.
+  * **Tactical & Visual Notes:** Flashpoint border system directly adjacent to neutral *Kagura* and the Alcyone-guaranteed buffer republic of *Veridian*.
+
+#### Neutral Sovereignty Buffer (`VSDF` — Alcyone Mandate)
+* **Veridian (`VSDF` — Veridian Free Republic)**
+  * **Primary Star:** *Veridian* (G4V yellow main sequence, `0.97 M☉`).
+  * **Hyper-Limit Radius:** `12.2 lm` (`1.47 AU`).
+  * **Mandate & Stats:** Guaranteed by the **Veridian Charter** (Republic of Alcyone Sovereignty Mandate). *Industry: `4` · Economy: `6` · R&D Tier: `5` · Sensor/EW: `6` · Crew Quality: `6` · Political Will: `8`.*
+  * **Planetary Architecture & Defenses:**
+    1. *Veridian I (Silt)* — Dusty twilight-band inner rock (`0.44 AU`) with automated solar-mirror arrays.
+    2. **Veridian II (Linden)** — Lush archipelago-and-meadow world (`0.98 AU`, `0.99 g`), capital *Port Valen*, hosting **Charter Spire** (RANS treaty liaison station).
+    3. **Armistice Defense Line** — Stationary orbital defense fortresses **ODP Ironwatch** and **ODP Wardstone**, anchored along the *Oakhaven* hyper-limit approach and supported by a resident `RANS` picket detachment.
+    4. *Veridian III (Aureole)* — Ringed pale-gold gas giant (`3.80 AU`) with early-warning sensor buoys.
+  * **Tactical & Visual Notes:** Strategic cork between *New Geneva* and Vaelor-occupied *Oakhaven*; site of the **Mission 03 Opening 3D Event** (*Fall of the Armistice Line*).
 
 #### Talos Confederacy (`TDF`) & Frontier Wildcard Systems
 * **New Geneva (`TDF` — Northern Frontier)**
@@ -454,6 +466,16 @@ flowchart LR
 
 ---
 
+### Act II Opening 3D Event: *Fall of the Armistice Line* (Veridian — Prelude to Mission 03)
+* **Location:** **Veridian** (`G4V` star; `12.2 lm` hyper-limit radius; neutral buffer republic between *New Geneva* and Vaelor-occupied *Oakhaven*, guaranteed under the Alcyone *Veridian Charter*).
+* **Cinematic Premise (3D Real-Time Event):**
+  * A large **Vaelor Hegemony (`VHN`)** invasion fleet translates cleanly across the *Oakhaven* hyper-limit into *Veridian* space.
+  * Before the resident **Alcyone Mandate Picket Detachment** or Veridian's stationary Oakhaven-facing orbital defense fortresses (**ODP Ironwatch** and **ODP Wardstone**) can close to effective counter-range, the Hegemony unleashes massive waves of **two-stage Vaelor *Scythe* long-range strike missiles**.
+  * Outranged and saturated by the multi-stage alpha-strike, **ODP Ironwatch**, **ODP Wardstone**, and the Alcyone picket force are overrun and almost completely annihilated before they can mount a proper response.
+* **Strategic Impact:** Shatters the *Veridian Charter*, reveals Vaelor's operational deployment of multi-stage standoff strike missiles, and opens the stage for **Mission 03**.
+
+---
+
 ### 8.3 Alternate Mission 02B: *Ghost Trail* (No-Intel Branch)
 
 #### 1. Strategic Context & Briefing
@@ -496,3 +518,13 @@ flowchart LR
 * **Tactical Victory (Partial Intel):** Destroy *Convoy Gamma* and defeat the ambush wing; salvaged wreckage confirms Vaelor origin, though *Tarsis Reach* coordinates take longer to triangulate.
 * **Failed Interdiction:** *Convoy Gamma* escapes to *Oakhaven*, or Task Group 14.2 is forced to *Hyper Out* *(Vaelor launches a surprise offensive into Vespera in Mission 03)*.
 * **Defeat:** *RANS Warspite* is destroyed.
+
+---
+
+### Act II Opening 3D Event: *Fall of the Armistice Line* (Veridian — Prelude to Mission 03)
+* **Location:** **Veridian** (`G4V` star; `12.2 lm` hyper-limit radius; neutral buffer republic between *New Geneva* and Vaelor-occupied *Oakhaven*, guaranteed under the Alcyone *Veridian Charter*).
+* **Cinematic Premise (3D Real-Time Event):**
+  * A large **Vaelor Hegemony (`VHN`)** invasion fleet translates cleanly across the *Oakhaven* hyper-limit into *Veridian* space.
+  * Before the resident **Alcyone Mandate Picket Detachment** or Veridian's stationary Oakhaven-facing orbital defense fortresses (**ODP Ironwatch** and **ODP Wardstone**) can close to effective counter-range, the Hegemony unleashes massive waves of **two-stage Vaelor *Scythe* long-range strike missiles**.
+  * Outranged and saturated by the multi-stage alpha-strike, **ODP Ironwatch**, **ODP Wardstone**, and the Alcyone picket force are overrun and almost completely annihilated before they can mount a proper response.
+* **Strategic Impact:** Shatters the *Veridian Charter*, reveals Vaelor's operational deployment of multi-stage standoff strike missiles, and opens the stage for **Mission 03**.

@@ -459,22 +459,46 @@ func _build_ui() -> void:
 	hrow.add_theme_constant_override("separation", 12)
 	header.add_child(hrow)
 
+	var camp_h: Node = _get_campaign()
+	var cmdr_h = camp_h.get_commander() if (camp_h != null and camp_h.has_method("get_commander")) else null
+	if cmdr_h != null:
+		var pframe: PanelContainer = PanelContainer.new()
+		pframe.custom_minimum_size = Vector2(44.0, 44.0)
+		pframe.add_theme_stylebox_override("panel", _make_style(Color(0.015, 0.03, 0.05), cmdr_h.get_style_accent(), 5, 2))
+		pframe.tooltip_text = "%s (%s)\n%s  ·  %s" % [
+			cmdr_h.get_full_title(),
+			cmdr_h.get_pronouns_label(),
+			cmdr_h.get_style_title(),
+			cmdr_h.get_style_perk_short()
+		]
+		var ptex: TextureRect = TextureRect.new()
+		ptex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ptex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		ptex.custom_minimum_size = Vector2(38.0, 38.0)
+		ptex.texture = cmdr_h.load_portrait_texture()
+		pframe.add_child(ptex)
+		hrow.add_child(pframe)
+
 	var title_box: VBoxContainer = VBoxContainer.new()
 	title_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_box.add_theme_constant_override("separation", 2)
-	title_box.add_child(_make_label("STRATEGIC SECTOR ATLAS  /  CAMPAIGN COMMAND HUB", 15, COLOR_TEXT))
-	_campaign_status_label = _make_label("16 STAR SYSTEMS  ·  7 FACTIONS  ·  HYPER-JUNCTION NETWORK  (DRAG TO PAN · SCROLL TO ZOOM)", 10, COLOR_MUTED)
+	var cmdr_hdr_suffix: String = ("  ·  %s (%s)" % [cmdr_h.get_short_title(), cmdr_h.get_style_title()]) if cmdr_h != null else ""
+	title_box.add_child(_make_label("STRATEGIC SECTOR ATLAS  /  CAMPAIGN COMMAND HUB" + cmdr_hdr_suffix, 14, COLOR_TEXT))
+	_campaign_status_label = _make_label("17 STAR SYSTEMS  ·  8 FACTIONS  ·  HYPER-JUNCTION NETWORK  (DRAG TO PAN · SCROLL TO ZOOM)", 10, COLOR_MUTED)
 	title_box.add_child(_campaign_status_label)
 	hrow.add_child(title_box)
 
 	var reset_camp_btn: Button = _make_button("NEW CAMPAIGN", COLOR_ALERT)
 	reset_camp_btn.custom_minimum_size = Vector2(116.0, 32.0)
-	reset_camp_btn.tooltip_text = "Reset saved campaign progress, story modifiers, and unlocked branches back to Mission 01."
+	reset_camp_btn.tooltip_text = "Return to Officer Dossier to start a new campaign with a new Commander."
 	reset_camp_btn.pressed.connect(
 		func() -> void:
 			var camp: Node = _get_campaign()
 			if camp != null:
-				camp.reset_campaign()
+				camp.reset_campaign(false)
+			if not _overlay_mode:
+				get_tree().change_scene_to_file("res://scenes/title_screen.tscn")
+			else:
 				refresh_from_campaign(true)
 	)
 	hrow.add_child(reset_camp_btn)

@@ -558,7 +558,14 @@ func _build_ui() -> void:
 	var hdr_left: VBoxContainer = VBoxContainer.new()
 	hdr_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr_left.add_theme_constant_override("separation", 2)
-	hdr_left.add_child(_make_label("REPUBLIC OF ALCYONE NAVY  ·  HOME FLEET COMMAND", 11, COLOR_GHOST))
+	var camp_node: Node = get_node_or_null("/root/CampaignState")
+	var cmdr = camp_node.get_commander() if (camp_node != null and camp_node.has_method("get_commander")) else null
+	var recipient_line: String = (
+		"REPUBLIC OF ALCYONE NAVY  ·  EYES-ONLY FOR %s (%s)  ·  RANS WARSPITE" % [cmdr.get_short_title(), cmdr.get_style_title()]
+		if cmdr != null
+		else "REPUBLIC OF ALCYONE NAVY  ·  HOME FLEET COMMAND"
+	)
+	hdr_left.add_child(_make_label(recipient_line, 11, COLOR_GHOST))
 	hdr_left.add_child(_make_label(
 		"MISSION 02A: OPERATION STARFALL  —  EYES-ONLY BRIEFING"
 		if mission_id == "mission_02a"

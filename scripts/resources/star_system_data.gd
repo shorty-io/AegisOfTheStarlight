@@ -332,6 +332,91 @@ static func create_new_geneva_system() -> Resource:
 	return sys
 
 
+static func create_veridian_system() -> Resource:
+	# GDD §4.5 — Veridian (Neutral Sovereignty Buffer · Alcyone Mandate / Mission 03 Opening Event)
+	# G4V yellow main sequence star (0.97 M☉); 12.2 lm (1.47 AU) hyper-limit radius
+	var sys = new()
+	sys.system_name = "Veridian"
+	sys.faction_tag = "VSDF · Alcyone Sovereignty Mandate"
+	sys.star_name = "Veridian"
+	sys.spectral_class = "G4V Yellow Main Sequence"
+	sys.star_mass_solar = 0.97
+	sys.star_color = Color(1.0, 0.93, 0.72)
+	sys.hyper_limit_lm = 12.2
+	sys.hyper_limit_au = 1.47
+	# Geometry centered on the Armistice Defense Line facing the Oakhaven hyper-limit vector:
+	# - Distance(Star, Veridian II / Linden at (8.0, 0.0)) = 8.15 lm (0.98 AU)
+	# - Distance(Star, Oakhaven-facing Armistice Line origin at (0.0, 0.0)) = 11.40 lm (inside 12.2 lm Hyper-Limit)
+	sys.star_world_origin_lm = Vector2(7.65, -8.45)
+
+	var linden_angle: float = atan2(8.45, 0.35)
+	var aureole_angle: float = deg_to_rad(36.0)
+
+	sys.bodies = [
+		{
+			"id": "veridian_i",
+			"name": "VERIDIAN I (SILT)",
+			"short_name": "SILT",
+			"orbit_au": 0.44,
+			"orbit_lm": 3.66,
+			"angle_rad": deg_to_rad(-134.0),
+			"radius_px": 4.1,
+			"color": Color(0.76, 0.56, 0.38),
+			"has_rings": false,
+			"stations": [],
+			"trojans": [],
+			"notes": "Dusty twilight-band inner rock (0.44 AU) ringed by automated solar-mirror arrays."
+		},
+		{
+			"id": "veridian_ii",
+			"name": "VERIDIAN II (LINDEN)",
+			"short_name": "VERIDIAN II (LINDEN)",
+			"orbit_au": 0.98,
+			"orbit_lm": 8.15,
+			"angle_rad": linden_angle,
+			"radius_px": 7.6,
+			"color": Color(0.36, 0.78, 0.56),
+			"has_rings": false,
+			"stations": ["Charter Spire", "ODP Ironwatch", "ODP Wardstone"],
+			"trojans": [],
+			"notes": "Lush archipelago-and-meadow world (0.98 AU, 0.99 g); capital Port Valen. Protected on the Oakhaven vector by stationary orbital defense fortresses ODP Ironwatch & ODP Wardstone."
+		},
+		{
+			"id": "veridian_iii",
+			"name": "VERIDIAN III (AUREOLE)",
+			"short_name": "AUREOLE (GAS GIANT)",
+			"orbit_au": 3.80,
+			"orbit_lm": 31.60,
+			"angle_rad": aureole_angle,
+			"radius_px": 9.6,
+			"color": Color(0.88, 0.78, 0.54),
+			"has_rings": true,
+			"stations": [],
+			"trojans": [
+				{"label": "VSDF PICKET BUOY", "angle_rad": aureole_angle - PI / 3.0}
+			],
+			"notes": "Ringed pale-gold gas giant (3.80 AU) hosting Veridian early-warning sensor buoys."
+		}
+	]
+
+	sys.hyper_junctions = [
+		{
+			"destination": "NEW GENEVA",
+			"faction": "Talos · Charter Corridor",
+			"angle_rad": deg_to_rad(180.0),
+			"color": Color(0.95, 0.78, 0.34)
+		},
+		{
+			"destination": "OAKHAVEN",
+			"faction": "VHN Occupied · Armistice Line",
+			"angle_rad": deg_to_rad(0.0),
+			"color": Color(1.0, 0.36, 0.32)
+		}
+	]
+
+	return sys
+
+
 func get_body_world_lm(body: Dictionary) -> Vector2:
 	var r: float = float(body["orbit_lm"])
 	var a: float = float(body["angle_rad"])

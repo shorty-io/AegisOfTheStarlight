@@ -23,6 +23,8 @@ var eng_reactor_heat: float = 0.0
 var eng_sw_boost_ready_time: float = -1.0
 var eng_dc_active: bool = false
 var eng_overdrive_active: bool = false
+var eng_dc_speed_mult: float = 1.0
+var commander_perk_applied: bool = false
 
 var _consumed_event_idx: int = 0
 var _fired_trigger_ids: Dictionary = {}
@@ -111,6 +113,36 @@ func _escaped_suffix() -> String:
 	return (" (%d hostile vessel%s escaped via hyper translation.)" % [n_esc, "s" if n_esc != 1 else ""]) if n_esc > 0 else ""
 
 
+func apply_commander_profile(profile: Resource) -> void:
+	if profile == null or commander_perk_applied or engine == null:
+		return
+	commander_perk_applied = true
+	var ew_bonus: float = float(profile.get_ew_track_bonus()) if profile.has_method("get_ew_track_bonus") else 0.0
+	var reload_mult: float = float(profile.get_reload_speed_mult()) if profile.has_method("get_reload_speed_mult") else 1.0
+	var energy_mult: float = float(profile.get_energy_dps_mult()) if profile.has_method("get_energy_dps_mult") else 1.0
+	var sw_mult: float = float(profile.get_sidewall_hp_mult()) if profile.has_method("get_sidewall_hp_mult") else 1.0
+	var pd_bonus: float = float(profile.get_pd_bonus()) if profile.has_method("get_pd_bonus") else 0.0
+	eng_dc_speed_mult = float(profile.get_dc_speed_mult()) if profile.has_method("get_dc_speed_mult") else 1.0
+	for uid in engine.units:
+		var u = engine.units[uid]
+		if u.iff != CombatUnitRef.IFF.FRIENDLY:
+			continue
+		if ew_bonus > 0.0:
+			u.sensor_strength_passive *= (1.0 + ew_bonus * 2.0)
+			u.sensor_strength_active *= (1.0 + ew_bonus * 2.0)
+		if reload_mult < 0.999:
+			u.strike_reload_seconds *= reload_mult
+			u.cm_reload_seconds *= reload_mult
+		if energy_mult > 1.001:
+			u.energy_dps *= energy_mult
+		if sw_mult > 1.001:
+			u.max_sidewall_hp *= sw_mult
+			u.port_sidewall_hp *= sw_mult
+			u.starboard_sidewall_hp *= sw_mult
+		if pd_bonus > 0.0:
+			u.base_pd_probability = minf(0.85, u.base_pd_probability + pd_bonus)
+
+
 func _tick_engineering(sim_dt: float) -> void:
 	if sim_dt <= 0.0:
 		return
@@ -120,18 +152,19 @@ func _tick_engineering(sim_dt: float) -> void:
 	var heat_delta: float = -0.35 * sim_dt
 	if eng_dc_active:
 		heat_delta += 0.12 * sim_dt
+		var dc_dt: float = sim_dt * eng_dc_speed_mult
 		var max_patch: float = flag.max_hull_hp * 0.90
 		if flag.hull_hp < max_patch:
-			flag.hull_hp = minf(max_patch, flag.hull_hp + 0.55 * sim_dt)
-		flag.subsys_reactor_hp = minf(100.0, flag.subsys_reactor_hp + 0.5 * sim_dt)
-		flag.subsys_fire_control_hp = minf(100.0, flag.subsys_fire_control_hp + 0.5 * sim_dt)
+			flag.hull_hp = minf(max_patch, flag.hull_hp + 0.55 * dc_dt)
+		flag.subsys_reactor_hp = minf(100.0, flag.subsys_reactor_hp + 0.5 * dc_dt)
+		flag.subsys_fire_control_hp = minf(100.0, flag.subsys_fire_control_hp + 0.5 * dc_dt)
 		# Damage Control repairs blown sidewall emitter nodes up to 50% capacity (jump-starting collapsed 0 HP sidewalls)
 		var sw_repair_cap: float = flag.max_sidewall_hp * 0.50
 		if flag.is_drive_online():
 			if flag.port_sidewall_hp < sw_repair_cap:
-				flag.port_sidewall_hp = minf(sw_repair_cap, flag.port_sidewall_hp + 0.18 * sim_dt)
+				flag.port_sidewall_hp = minf(sw_repair_cap, flag.port_sidewall_hp + 0.18 * dc_dt)
 			if flag.starboard_sidewall_hp < sw_repair_cap:
-				flag.starboard_sidewall_hp = minf(sw_repair_cap, flag.starboard_sidewall_hp + 0.18 * sim_dt)
+				flag.starboard_sidewall_hp = minf(sw_repair_cap, flag.starboard_sidewall_hp + 0.18 * dc_dt)
 		if (
 			flag.hull_hp >= max_patch - 0.1
 			and flag.subsys_reactor_hp >= 99.5

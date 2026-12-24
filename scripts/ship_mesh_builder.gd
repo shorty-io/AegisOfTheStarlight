@@ -62,21 +62,21 @@ static func build_republic_battleship(hull_number: String = "BB-01") -> Dictiona
 		Color(0.45, 0.95, 1.0),
 		true,
 		[
-			Vector3(-16.1, 0.25, -5.8),
-			Vector3(-16.1, 0.25, -3.4),
-			Vector3(-16.1, -0.35, -1.2),
-			Vector3(-16.1, -0.35, 1.2),
-			Vector3(-16.1, 0.25, 3.4),
-			Vector3(-16.1, 0.25, 5.8)
+			Vector3(-16.8, 1.05, -2.6),
+			Vector3(-16.8, 1.05, 2.6),
+			Vector3(-16.8, -1.15, -2.6),
+			Vector3(-16.8, -1.15, 2.6),
+			Vector3(-16.8, -0.05, -3.7),
+			Vector3(-16.8, -0.05, 3.7)
 		],
-		0.56,
+		0.52,
 		hull_number,
 		false,
 		[
-			Vector2(4.2, -2.6),
-			Vector2(4.2, 2.6),
-			Vector2(-3.2, -8.2),
-			Vector2(-3.2, 8.2)
+			Vector2(4.0, -2.5),
+			Vector2(4.0, 2.5),
+			Vector2(-6.2, -6.5),
+			Vector2(-6.2, 6.5)
 		],
 		false,
 		false,
@@ -99,19 +99,21 @@ static func build_republic_battlecruiser(hull_number: String = "BC-04") -> Dicti
 		Color(0.45, 0.95, 1.0),
 		true,
 		[
-			Vector3(-11.7, 0.22, -3.6),
-			Vector3(-11.7, -0.30, -2.2),
-			Vector3(-11.7, -0.30, 2.2),
-			Vector3(-11.7, 0.22, 3.6)
+			Vector3(-11.3, 0.05, -4.15),
+			Vector3(-11.3, 0.05, 4.15),
+			Vector3(-12.2, 0.55, -1.45),
+			Vector3(-12.2, 0.55, 1.45),
+			Vector3(-12.2, -0.55, -1.45),
+			Vector3(-12.2, -0.55, 1.45)
 		],
-		0.46,
+		0.44,
 		hull_number,
 		false,
 		[
-			Vector2(3.6, -2.2),
-			Vector2(3.6, 2.2),
-			Vector2(-1.4, -3.1),
-			Vector2(-1.4, 3.1)
+			Vector2(5.6, -2.05),
+			Vector2(5.6, 2.05),
+			Vector2(0.85, -2.10),
+			Vector2(0.85, 2.10)
 		],
 		false,
 		false,
@@ -120,6 +122,17 @@ static func build_republic_battlecruiser(hull_number: String = "BC-04") -> Dicti
 		90.0
 	)
 	if not glb_result.is_empty():
+		# Seal hollow dorsal ribcage & flanking bridge-bay cutouts (x=-4, z=±2) with a recessed armored inner bulkhead core
+		var root_bc: Node3D = glb_result["root"] as Node3D
+		if root_bc != null:
+			var core_mat: StandardMaterial3D = _make_metal_mat(Color(0.11, 0.14, 0.19), 0.72, 0.42)
+			var inner_core: MeshInstance3D = MeshInstance3D.new()
+			var core_box: BoxMesh = BoxMesh.new()
+			core_box.size = Vector3(8.6, 1.40, 4.8)
+			core_box.material = core_mat
+			inner_core.mesh = core_box
+			inner_core.position = Vector3(-6.1, 0.25, 0.0)
+			root_bc.add_child(inner_core)
 		return glb_result
 	return build_republic_cruiser(hull_number)
 
@@ -729,21 +742,23 @@ static func build_vaelor_battleship() -> Dictionary:
 		Color(1.0, 0.42, 0.22),
 		true,
 		[
-			Vector3(-16.4, 1.4, -3.2),
-			Vector3(-16.4, 1.4, 0.0),
-			Vector3(-16.4, 1.4, 3.2),
-			Vector3(-16.4, -0.8, -3.2),
-			Vector3(-16.4, -0.8, 0.0),
-			Vector3(-16.4, -0.8, 3.2)
+			Vector3(-17.2, 0.75, -1.4),
+			Vector3(-17.2, 0.75, 1.4),
+			Vector3(-17.2, -3.45, -1.4),
+			Vector3(-17.2, -3.45, 1.4),
+			Vector3(-17.4, -0.30, -4.2),
+			Vector3(-17.4, -0.30, 4.2),
+			Vector3(-17.4, -2.40, -4.2),
+			Vector3(-17.4, -2.40, 4.2)
 		],
 		0.62,
 		"",
 		false,
 		[
-			Vector2(6.5, 0.0),
-			Vector2(2.4, 0.0),
-			Vector2(-6.2, -3.2),
-			Vector2(-6.2, 3.2)
+			Vector3(7.0, 0.0, 0.28),
+			Vector3(3.5, 0.0, 0.28),
+			Vector2(-4.25, -3.95),
+			Vector2(-4.25, 3.95)
 		],
 		false,
 		false,
@@ -766,18 +781,20 @@ static func build_vaelor_battlecruiser() -> Dictionary:
 		Color(1.0, 0.42, 0.22),
 		true,
 		[
-			Vector3(-11.9, 0.35, -3.2),
-			Vector3(-11.9, 0.35, -1.2),
-			Vector3(-11.9, 0.35, 1.2),
-			Vector3(-11.9, 0.35, 3.2)
+			Vector3(-12.6, -0.80, -3.4),
+			Vector3(-12.6, -0.80, 3.4),
+			Vector3(-12.2, -0.80, -1.1),
+			Vector3(-12.2, -0.80, 1.1)
 		],
 		0.48,
 		"",
 		false,
 		[
-			Vector2(4.4, 0.0),
-			Vector2(0.8, -2.4),
-			Vector2(0.8, 2.4)
+			Vector2(7.0, 0.0),
+			Vector2(3.25, -2.5),
+			Vector2(3.25, 2.5),
+			Vector2(-7.25, -3.55),
+			Vector2(-7.25, 3.55)
 		],
 		false,
 		false,
@@ -1193,13 +1210,16 @@ static func _create_hull_marking_texture(hull_number: String) -> ImageTexture:
 			if inside_shield and (star_dist <= 9.0 or cross_spike):
 				img.set_pixel(x, y, star_col)
 
-	# 2. Draw crisp naval hull pennant ID (e.g. "CL-14", "DD-42", "DD-47")
+	# 2. Draw crisp naval hull pennant ID (e.g. "BB-01", "BC-04", "CL-14", "DD-42", "FF-19")
 	var glyphs: Dictionary = {
+		"A": ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
+		"B": ["11110", "10001", "10001", "11110", "10001", "10001", "11110"],
 		"C": ["01110", "10001", "10000", "10000", "10000", "10001", "01110"],
 		"D": ["11110", "10001", "10001", "10001", "10001", "10001", "11110"],
 		"F": ["11111", "10000", "10000", "11110", "10000", "10000", "10000"],
 		"K": ["10001", "10010", "10100", "11000", "10100", "10010", "10001"],
 		"L": ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
+		"R": ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
 		"S": ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
 		"V": ["10001", "10001", "10001", "10001", "10001", "01010", "00100"],
 		"-": ["00000", "00000", "00000", "11111", "00000", "00000", "00000"],
@@ -1217,7 +1237,28 @@ static func _create_hull_marking_texture(hull_number: String) -> ImageTexture:
 	var cursor_x: int = 96
 	var start_y: int = 24
 	var scale: int = 7
-	var text_col: Color = Color(0.92, 0.96, 1.0, 0.96)
+	var text_col: Color = Color(0.95, 0.98, 1.0, 1.0)
+	var outline_col: Color = Color(0.03, 0.09, 0.16, 0.94)
+	# Pass 1: crisp dark-navy outline behind glyphs so light-silver hulls (Tempest/Aegis) stay 100% readable
+	var o_cursor: int = cursor_x
+	for idx in range(hull_number.length()):
+		var ch: String = hull_number.substr(idx, 1).to_upper()
+		if not glyphs.has(ch):
+			o_cursor += 4 * scale
+			continue
+		var rows: Array = glyphs[ch]
+		for r in range(rows.size()):
+			var row_str: String = rows[r]
+			for c in range(row_str.length()):
+				if row_str.substr(c, 1) == "1":
+					for sx in range(-3, scale + 3):
+						for sy in range(-3, scale + 3):
+							var px: int = o_cursor + c * scale + sx
+							var py: int = start_y + r * scale + sy
+							if px >= 0 and px < w and py >= 0 and py < h:
+								img.set_pixel(px, py, outline_col)
+		o_cursor += 6 * scale
+	# Pass 2: crisp bright stencil lettering
 	for idx in range(hull_number.length()):
 		var ch: String = hull_number.substr(idx, 1).to_upper()
 		if not glyphs.has(ch):
@@ -1406,7 +1447,10 @@ static func _try_load_glb_ship(
 				)
 			)
 
-	# Flush-seated Meshy PBR articulated PD railgun turrets snapped directly to the GLB dorsal hull surface!
+	# Flush-seated Meshy PBR articulated PD railgun turrets snapped directly to the exact GLB dorsal triangle surface!
+	var hull_tris: Array = []
+	if not skip_pd_turrets or not hull_number.is_empty():
+		_collect_mesh_triangles(model_3d, model_3d.transform, hull_tris)
 	var pd_turrets: Array[Node3D] = []
 	if not skip_pd_turrets:
 		var is_raider: bool = (pd_color.r > pd_color.b)
@@ -1428,13 +1472,25 @@ static func _try_load_glb_ship(
 		)
 		var turret_scale: float = turret_scale_override if turret_scale_override > 0.0 else ((0.54 if is_raider else 0.52) if is_cruiser else 0.28)
 		var sample_rad: float = 0.26 if is_cruiser else 0.16
+		var footprint_r: float = 0.22 * turret_scale
 		for xz in xz_mounts:
-			var top_y: float = _sample_hull_top_y(hull_verts, xz.x, xz.y, half_h * 0.35, sample_rad)
-			var seat_pos: Vector3 = Vector3(xz.x, top_y - 0.14 * turret_scale, xz.y)
+			var mx: float = xz.x
+			var mz: float = xz.y
+			var y_lift: float = xz.z if xz is Vector3 else 0.0
+			var top_y: float = _sample_hull_surface_y(
+				hull_tris,
+				hull_verts,
+				mx,
+				mz,
+				half_h * 0.35,
+				footprint_r,
+				sample_rad
+			)
+			var seat_pos: Vector3 = Vector3(mx, top_y - 0.06 * turret_scale + y_lift, mz)
 			pd_turrets.append(_create_glb_pd_turret(root, seat_pos, pd_color, is_raider, turret_scale, use_heavy_pd_turrets))
 
 	if not hull_number.is_empty():
-		_apply_republic_glb_decals(root, hull_number, is_cruiser)
+		_apply_republic_glb_decals(root, hull_number, is_cruiser, target_length, hull_tris, hull_verts)
 
 	return {
 		"root": root,
@@ -1447,7 +1503,10 @@ static func _try_load_glb_ship(
 static func _apply_republic_glb_decals(
 	root: Node3D,
 	hull_number: String,
-	is_cruiser: bool
+	is_cruiser: bool,
+	target_length: float = 18.5,
+	hull_tris: Array = [],
+	hull_verts: PackedVector3Array = PackedVector3Array()
 ) -> void:
 	var tex: ImageTexture = _create_hull_marking_texture(hull_number)
 
@@ -1455,11 +1514,21 @@ static func _apply_republic_glb_decals(
 	var dorsal: Decal = Decal.new()
 	dorsal.texture_albedo = tex
 	dorsal.texture_emission = tex
-	dorsal.emission_energy = 0.75
+	dorsal.emission_energy = 0.85
 	dorsal.upper_fade = 0.12
 	dorsal.lower_fade = 0.12
-	dorsal.normal_fade = 0.55
-	if is_cruiser:
+	dorsal.normal_fade = 0.72
+	if target_length >= 30.0:
+		# RANS Tempest-class Battleship (BB-01): dead-flat forward armor deck
+		var sy: float = _sample_hull_surface_y(hull_tris, hull_verts, 6.5, 0.0, 1.17, 0.2, 0.5)
+		dorsal.size = Vector3(6.2, 2.8, 1.85)
+		dorsal.position = Vector3(6.5, sy, 0.0)
+	elif target_length >= 22.0:
+		# RANS Aegis-class Battlecruiser (BC-04): flat forward dorsal deck
+		var sy: float = _sample_hull_surface_y(hull_tris, hull_verts, 2.5, 0.0, 1.61, 0.2, 0.4)
+		dorsal.size = Vector3(4.5, 2.6, 1.35)
+		dorsal.position = Vector3(2.5, sy, 0.0)
+	elif is_cruiser:
 		dorsal.size = Vector3(3.4, 2.4, 1.05)
 		dorsal.position = Vector3(3.4, 0.65, 0.0)
 	else:
@@ -1592,6 +1661,103 @@ static func _collect_mesh_vertices(node: Node, xform: Transform3D, out: PackedVe
 			_collect_mesh_vertices(child, xform * (child as Node3D).transform, out)
 		else:
 			_collect_mesh_vertices(child, xform, out)
+
+
+static func _collect_mesh_triangles(node: Node, xform: Transform3D, out: Array) -> void:
+	if node is MeshInstance3D:
+		var mi: MeshInstance3D = node as MeshInstance3D
+		if mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var arr: Array = mi.mesh.surface_get_arrays(s)
+				if arr.size() <= Mesh.ARRAY_VERTEX or not (arr[Mesh.ARRAY_VERTEX] is PackedVector3Array):
+					continue
+				var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+				var indices: Variant = arr[Mesh.ARRAY_INDEX] if arr.size() > Mesh.ARRAY_INDEX else null
+				if indices is PackedInt32Array and (indices as PackedInt32Array).size() >= 3:
+					var idx_arr: PackedInt32Array = indices as PackedInt32Array
+					var i: int = 0
+					while i + 2 < idx_arr.size():
+						out.append(xform * verts[idx_arr[i]])
+						out.append(xform * verts[idx_arr[i + 1]])
+						out.append(xform * verts[idx_arr[i + 2]])
+						i += 3
+				else:
+					var i: int = 0
+					while i + 2 < verts.size():
+						out.append(xform * verts[i])
+						out.append(xform * verts[i + 1])
+						out.append(xform * verts[i + 2])
+						i += 3
+	for child in node.get_children():
+		if child is Node3D:
+			_collect_mesh_triangles(child, xform * (child as Node3D).transform, out)
+		else:
+			_collect_mesh_triangles(child, xform, out)
+
+
+static func _raycast_triangles_top_y(tris: Array, x: float, z: float) -> float:
+	var best_y: float = -1e9
+	var i: int = 0
+	var n_verts: int = tris.size()
+	while i + 2 < n_verts:
+		var a: Vector3 = tris[i]
+		var b: Vector3 = tris[i + 1]
+		var c: Vector3 = tris[i + 2]
+		i += 3
+		if x < minf(a.x, minf(b.x, c.x)) or x > maxf(a.x, maxf(b.x, c.x)):
+			continue
+		if z < minf(a.z, minf(b.z, c.z)) or z > maxf(a.z, maxf(b.z, c.z)):
+			continue
+		var v0x: float = c.x - a.x
+		var v0z: float = c.z - a.z
+		var v1x: float = b.x - a.x
+		var v1z: float = b.z - a.z
+		var v2x: float = x - a.x
+		var v2z: float = z - a.z
+		var dot00: float = v0x * v0x + v0z * v0z
+		var dot01: float = v0x * v1x + v0z * v1z
+		var dot02: float = v0x * v2x + v0z * v2z
+		var dot11: float = v1x * v1x + v1z * v1z
+		var dot12: float = v1x * v2x + v1z * v2z
+		var denom: float = dot00 * dot11 - dot01 * dot01
+		if absf(denom) < 1e-8:
+			continue
+		var inv_d: float = 1.0 / denom
+		var u: float = (dot11 * dot02 - dot01 * dot12) * inv_d
+		var v: float = (dot00 * dot12 - dot01 * dot02) * inv_d
+		if u >= -0.001 and v >= -0.001 and (u + v) <= 1.001:
+			var y_hit: float = a.y + u * (c.y - a.y) + v * (b.y - a.y)
+			if y_hit > best_y:
+				best_y = y_hit
+	return best_y
+
+
+static func _sample_hull_surface_y(
+	tris: Array,
+	verts: PackedVector3Array,
+	x: float,
+	z: float,
+	fallback_y: float,
+	footprint_radius: float = 0.18,
+	vertex_sample_radius: float = 0.26
+) -> float:
+	if not tris.is_empty():
+		var center_y: float = _raycast_triangles_top_y(tris, x, z)
+		if center_y > -1e8:
+			# Check turret barbette footprint perimeter and seat to the lower side so turrets never overhang air on sloped plates
+			var seat_y: float = center_y
+			if footprint_radius > 0.02:
+				for off in [
+					Vector2(footprint_radius, 0.0),
+					Vector2(-footprint_radius, 0.0),
+					Vector2(0.0, footprint_radius),
+					Vector2(0.0, -footprint_radius)
+				]:
+					var ny: float = _raycast_triangles_top_y(tris, x + off.x, z + off.y)
+					if ny > -1e8 and absf(ny - center_y) < 0.45:
+						seat_y = minf(seat_y, ny)
+			return seat_y
+	return _sample_hull_top_y(verts, x, z, fallback_y, vertex_sample_radius)
 
 
 static func _sample_hull_top_y(

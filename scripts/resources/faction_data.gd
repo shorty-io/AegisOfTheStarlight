@@ -123,6 +123,21 @@ static func create_default_factions() -> Dictionary:
 	tdf.political_will = 3
 	out["TDF"] = tdf
 
+	var vsdf = new()
+	vsdf.id = "VSDF"
+	vsdf.display_name = "Veridian Free Republic"
+	vsdf.navy_prefix = "VSDF"
+	vsdf.alignment_role = "Neutral Buffer Republic — Alcyone Sovereignty Mandate"
+	vsdf.color = Color(0.42, 0.88, 0.56)
+	vsdf.description = "Sovereign neutral republic lying directly between New Geneva and Vaelor-occupied Oakhaven. Guaranteed by the Alcyone Veridian Charter and guarded by Oakhaven-facing orbital defense fortresses."
+	vsdf.industry = 4
+	vsdf.economy = 6
+	vsdf.rd_tier = 5
+	vsdf.sensor_ew = 6
+	vsdf.crew_quality = 6
+	vsdf.political_will = 8
+	out["VSDF"] = vsdf
+
 	var ashari = new()
 	ashari.id = "ASHARI"
 	ashari.display_name = "Ashari Syndicate"

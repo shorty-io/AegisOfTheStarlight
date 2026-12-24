@@ -2,9 +2,14 @@ extends Node
 
 signal campaign_updated
 
+const CommanderProfileRef = preload("res://scripts/resources/commander_profile.gd")
+
 const SAVE_PATH: String = "user://campaign_save.json"
 
 var save_enabled: bool = true
+var has_saved_campaign: bool = false
+var has_commander_profile: bool = false
+var commander_profile: Resource = null
 var active_mission_id: String = "mission_01"
 var completed_missions: Dictionary = {}
 var unlocked_missions: Array[String] = ["mission_01"]
@@ -46,10 +51,42 @@ const MISSION_CATALOG: Dictionary = {
 
 
 func _ready() -> void:
+	commander_profile = CommanderProfileRef.from_preset(0)
 	if DisplayServer.get_name().to_lower().contains("headless"):
 		save_enabled = false
 		return
 	load_campaign()
+
+
+func get_commander() -> Resource:
+	if commander_profile == null:
+		commander_profile = CommanderProfileRef.from_preset(0)
+	return commander_profile
+
+
+func set_commander_profile(profile: Resource, reset_progress: bool = false) -> void:
+	if reset_progress:
+		active_mission_id = "mission_01"
+		completed_missions.clear()
+		unlocked_missions = ["mission_01"]
+		m01_intel_captured = false
+		vaelor_unmasked = false
+		ew_bonus_vs_vaelor = 0.0
+		faction_modifiers.clear()
+		campaign_log.clear()
+	commander_profile = profile if profile != null else CommanderProfileRef.from_preset(0)
+	has_commander_profile = true
+	has_saved_campaign = true
+	var will_bonus: int = int(commander_profile.get_starting_political_will()) if commander_profile.has_method("get_starting_political_will") else 0
+	if reset_progress and will_bonus != 0:
+		set_faction_modifier("RANS", "political_will", will_bonus)
+	if reset_progress:
+		_add_log("%s (%s) assumed command of Task Group 14.2 aboard RANS Warspite." % [
+			commander_profile.get_full_title(),
+			commander_profile.get_style_title()
+		])
+	save_campaign()
+	campaign_updated.emit()
 
 
 func get_mission_definition(mission_id: String) -> Dictionary:
@@ -236,7 +273,7 @@ func _add_log(entry: String) -> void:
 			campaign_log.pop_front()
 
 
-func reset_campaign() -> void:
+func reset_campaign(keep_commander: bool = false) -> void:
 	active_mission_id = "mission_01"
 	completed_missions.clear()
 	unlocked_missions = ["mission_01"]
@@ -245,13 +282,26 @@ func reset_campaign() -> void:
 	ew_bonus_vs_vaelor = 0.0
 	faction_modifiers.clear()
 	campaign_log.clear()
+	if not keep_commander:
+		has_commander_profile = false
+		has_saved_campaign = false
+		commander_profile = CommanderProfileRef.from_preset(0)
+	else:
+		var prof = get_commander()
+		var will_bonus: int = int(prof.get_starting_political_will()) if prof.has_method("get_starting_political_will") else 0
+		if will_bonus != 0:
+			set_faction_modifier("RANS", "political_will", will_bonus)
+		has_saved_campaign = true
 	save_campaign()
 	campaign_updated.emit()
 
 
 func to_dict() -> Dictionary:
+	var prof = get_commander()
 	return {
-		"version": 1,
+		"version": 2,
+		"has_commander_profile": has_commander_profile,
+		"commander_profile": prof.to_dict() if prof != null and prof.has_method("to_dict") else {},
 		"active_mission_id": active_mission_id,
 		"completed_missions": completed_missions,
 		"unlocked_missions": unlocked_missions,
@@ -264,6 +314,12 @@ func to_dict() -> Dictionary:
 
 
 func from_dict(data: Dictionary) -> void:
+	has_commander_profile = bool(data.get("has_commander_profile", false))
+	var prof_dict: Variant = data.get("commander_profile", {})
+	if prof_dict is Dictionary and not (prof_dict as Dictionary).is_empty():
+		commander_profile = CommanderProfileRef.from_dict(prof_dict)
+	else:
+		commander_profile = CommanderProfileRef.from_preset(0)
 	active_mission_id = str(data.get("active_mission_id", "mission_01"))
 	completed_missions = data.get("completed_missions", {}).duplicate(true)
 	unlocked_missions.clear()
@@ -306,6 +362,7 @@ func load_campaign() -> bool:
 	var parsed: Variant = JSON.parse_string(txt)
 	if parsed is Dictionary:
 		from_dict(parsed)
+		has_saved_campaign = has_commander_profile or not completed_missions.is_empty()
 		campaign_updated.emit()
 		return true
 	return false

@@ -157,8 +157,29 @@ static func create_default_sector() -> Resource:
 			"planets": [
 				"New Geneva II — Cool highland-lake world (0.81 AU, 0.94 g); seat of the fractious Talos Confederate Assembly & diplomatic backchannel."
 			],
-			"tactical_notes": "Weak orbital defenses; strategically caught between Caledon, Oakhaven, and Republic space.",
+			"tactical_notes": "Weak orbital defenses; strategically caught between Caledon, Veridian, and Republic space.",
 			"mission_tag": ""
+		},
+		{
+			"id": "veridian",
+			"name": "Veridian",
+			"faction_id": "VSDF",
+			"is_capital": true,
+			"status_tag": "Neutral Buffer · Alcyone Sovereignty Mandate",
+			"map_pos": Vector2(0.50, 0.50),
+			"star_name": "Veridian",
+			"spectral_class": "G4V Yellow Main Sequence (0.97 M☉)",
+			"star_color": Color(1.0, 0.93, 0.72),
+			"hyper_limit_lm": 12.2,
+			"hyper_limit_au": 1.47,
+			"planets": [
+				"Veridian I (Silt) — Dusty twilight-band inner rock (0.44 AU) with automated solar-mirror arrays.",
+				"Veridian II (Linden) — Lush archipelago-and-meadow world (0.98 AU, 0.99 g); capital Port Valen & orbital Charter Spire (RANS treaty liaison).",
+				"Armistice Defense Line — Stationary orbital defense fortresses ODP Ironwatch & ODP Wardstone guarding the Oakhaven hyper-limit vector.",
+				"Veridian III (Aureole) — Ringed pale-gold gas giant (3.8 AU) with early-warning picket buoys."
+			],
+			"tactical_notes": "Alcyone Sovereignty Mandate buffer between New Geneva and Vaelor-occupied Oakhaven. Stationary defense fortresses & RANS picket detachment guard the Oakhaven approach.",
+			"mission_tag": "FLASHPOINT: VERIDIAN CHARTER MANDATE"
 		},
 		{
 			"id": "oakhaven",
@@ -358,7 +379,8 @@ static func create_default_sector() -> Resource:
 		{"from": "caledon", "to": "solace", "label": "Republic Link", "type": "STANDARD"},
 		{"from": "caledon", "to": "new_geneva", "label": "Frontier Corridor", "type": "STANDARD"},
 		{"from": "kagura", "to": "oakhaven", "label": "Eastern Trade Lane", "type": "STANDARD"},
-		{"from": "new_geneva", "to": "oakhaven", "label": "Border Crossing", "type": "STANDARD"},
+		{"from": "new_geneva", "to": "veridian", "label": "Charter Corridor", "type": "STANDARD"},
+		{"from": "veridian", "to": "oakhaven", "label": "Armistice Line", "type": "CONTESTED"},
 		{"from": "solace", "to": "alcyone", "label": "Alcyone Spine", "type": "STANDARD"},
 		{"from": "alcyone", "to": "vespera", "label": "Republic Frontier", "type": "STANDARD"},
 		{"from": "new_geneva", "to": "vespera", "label": "Talos Approach", "type": "STANDARD"},
