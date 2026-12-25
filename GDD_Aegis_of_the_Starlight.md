@@ -301,6 +301,7 @@ Hyper-limit radii scale directly with primary stellar mass and luminosity—mean
 | **Special Envoy Elena Rostova** | Republic of Alcyone (`RANS`) | Senior Republic Diplomatic Envoy | Travels covertly aboard *RANS Warspite* to negotiate the Caledon Mutual Defense & Sensor-Sharing Accord (*Mission 01*). |
 | **Station Master Fiona MacAllister** | Caledon (`CSDF`) | Station Master, *Highwatch Orbital Control* *(Caledon Prime)* | Commands Caledon Prime's orbital traffic and customs defense grid; welcomes *TG 14.2* into parking orbit (*Mission 01 Victory*). |
 | **Ambassador Duncan Haldane** | Caledon (`CSDF` / Parliament) | Senior Diplomatic Envoy, Caledon Parliament | Condemns the raider assault (filing an official protest with the `USFN` if *The Vaelor Hegemony* is unmasked) and champions a formal Republic–Caledon partnership (*Mission 01 Victory*). |
+| **High Admiral Viktor Kaelen** | Vaelor Hegemony (`VHN`) | Commander, Vaelor 1st Assault Fleet | Cold, calculating aristocratic architect of the Veridian mid-system pincer and *Scythe* standoff ambush; broadcasts the surrender ultimatum to Linden (*Act II Opening Event: The Fall of the Armistice Line*). Primary RNI Person of Interest for Act II. |
 
 ---
 
@@ -466,16 +467,6 @@ flowchart LR
 
 ---
 
-### Act II Opening 3D Event: *Fall of the Armistice Line* (Veridian — Prelude to Mission 03)
-* **Location:** **Veridian** (`G4V` star; `12.2 lm` hyper-limit radius; neutral buffer republic between *New Geneva* and Vaelor-occupied *Oakhaven*, guaranteed under the Alcyone *Veridian Charter*).
-* **Cinematic Premise (3D Real-Time Event):**
-  * A large **Vaelor Hegemony (`VHN`)** invasion fleet translates cleanly across the *Oakhaven* hyper-limit into *Veridian* space.
-  * Before the resident **Alcyone Mandate Picket Detachment** or Veridian's stationary Oakhaven-facing orbital defense fortresses (**ODP Ironwatch** and **ODP Wardstone**) can close to effective counter-range, the Hegemony unleashes massive waves of **two-stage Vaelor *Scythe* long-range strike missiles**.
-  * Outranged and saturated by the multi-stage alpha-strike, **ODP Ironwatch**, **ODP Wardstone**, and the Alcyone picket force are overrun and almost completely annihilated before they can mount a proper response.
-* **Strategic Impact:** Shatters the *Veridian Charter*, reveals Vaelor's operational deployment of multi-stage standoff strike missiles, and opens the stage for **Mission 03**.
-
----
-
 ### 8.3 Alternate Mission 02B: *Ghost Trail* (No-Intel Branch)
 
 #### 1. Strategic Context & Briefing
@@ -521,10 +512,16 @@ flowchart LR
 
 ---
 
-### Act II Opening 3D Event: *Fall of the Armistice Line* (Veridian — Prelude to Mission 03)
+### 8.4 Act II Opening Story Event: *The Fall of the Armistice Line* (Veridian — Prelude to Mission 03)
 * **Location:** **Veridian** (`G4V` star; `12.2 lm` hyper-limit radius; neutral buffer republic between *New Geneva* and Vaelor-occupied *Oakhaven*, guaranteed under the Alcyone *Veridian Charter*).
-* **Cinematic Premise (3D Real-Time Event):**
-  * A large **Vaelor Hegemony (`VHN`)** invasion fleet translates cleanly across the *Oakhaven* hyper-limit into *Veridian* space.
-  * Before the resident **Alcyone Mandate Picket Detachment** or Veridian's stationary Oakhaven-facing orbital defense fortresses (**ODP Ironwatch** and **ODP Wardstone**) can close to effective counter-range, the Hegemony unleashes massive waves of **two-stage Vaelor *Scythe* long-range strike missiles**.
-  * Outranged and saturated by the multi-stage alpha-strike, **ODP Ironwatch**, **ODP Wardstone**, and the Alcyone picket force are overrun and almost completely annihilated before they can mount a proper response.
-* **Strategic Impact:** Shatters the *Veridian Charter*, reveals Vaelor's operational deployment of multi-stage standoff strike missiles, and opens the stage for **Mission 03**.
+* **Trigger & Presentation (`scenes/story_event_veridian.tscn`):** Triggers automatically upon completing **Mission 02A: *Operation Starfall*** (unlocking **Mission 03** and flipping Veridian to *VHN Occupied* on the Sector Map; remains replayable from Veridian). Framed as an **RNI Tactical Playback** compiled from the escaping courier destroyer's black-box, synchronizing an animated **Veridian System Holotank**, a **3D Optical Recon Feed** (featuring the custom Aegis Star-Fort **ODS Ironwatch**), and **14 voiced radio transmissions** (`veridian_01..14.mp3`).
+* **Plot & 6-Act Sequence:**
+  1. **Act I — Routine Picket Duty:** Two Republic of Alcyone picket task forces—**TF-Alpha** stationed near **ODS Ironwatch** and **TF-Beta** patrolling near the **New Geneva jump gate**—maintain standard rotation. Each task force comprises `1` Battlecruiser, `4` Light Battlecruisers, and `8` Destroyers.
+  2. **Act II — Mid-System Pincer & Courier Breakout:** Massive gravitic spikes erupt in the **northern and southern middle** of the system as two Vaelor Hegemony battle fleets hyper in, bypassing both jump gates to launch a pincer against Veridian's homeworld **Linden**. Each Hegemony force matches `2` Battleships, `4` Battlecruisers, `4` Light Battlecruisers, and `12` Destroyers, tailed by `8` unmatched heavy signatures (initially assessed as possible supply ships). The southern force vectors on **ODS Ironwatch** and **TF-Alpha**; the northern force drives directly toward **Linden**. While Ironwatch and TF-Alpha brace against overwhelming odds, **TF-Beta** plots a desperate intercept against the northern pincer to inflict maximum damage while detaching one courier destroyer (*RANS Vanguard*) at max burn for the New Geneva jump gate to warn Alcyone.
+  3. **Act III — The Standoff Missile Shock:** Long before either Hegemony task force enters Republic or Ironwatch maximum missile range, both enemy fleets unleash massive waves of **two-stage Vaelor *Scythe* standoff missiles**. Caught completely out of counter-fire reach, the defenders watch second-stage ignitions streak toward them across the void.
+  4. **Act IV — Desperate PDS Defense & Fighting Withdrawal:** Both Republic task forces and ODS Ironwatch fight for survival with counter-missiles and blazing PDS railgun screens without being able to land a single return strike:
+     * *Ironwatch Front:* Reduced to only `1` Battlecruiser and `3` Destroyers with **ODS Ironwatch** crippled and its missile batteries knocked offline, TF-Alpha's commander orders emergency **Hyper Out** to save remaining crews.
+     * *New Geneva Intercept Front:* After losing its Battlecruiser, `2` Light Cruisers, and `4` Destroyers before even closing to firing range, TF-Beta also opts to **Hyper Out** to avoid further senseless losses. Meanwhile, *RANS Vanguard* clears the New Geneva jump gate with the telemetry black-box.
+  5. **Act V — The Ultimatum & Capitulation:** With orbital defenses silenced and Republic escorts driven off, Vaelor battleships converge over **Linden** and broadcast an open-channel ultimatum: unconditional surrender, or the complete destruction of all orbital installations and orbital bombardment of military sites on Linden. Left with no options, Port Valen capitulates and stands down.
+  6. **Act VI — Occupation:** The `8` unmatched trailing signatures unmask as **Vaelor *Dominion*-class LHA Assault Carriers**, launching waves of assault landing shuttles to occupy **Linden** and the Oakhaven-facing orbital defense station.
+* **Strategic Impact:** Shatters the *Veridian Charter*, exposes Vaelor's operational deployment of two-stage standoff *Scythe* missiles and LHA planetary assault fleets, flips Veridian to **VHN Occupied**, and opens **Mission 03**.

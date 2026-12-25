@@ -169,7 +169,7 @@ const STORY_BEATS: Array[Dictionary] = [
 		"speaker": "ODP IRONWATCH CONTROL",
 		"faction": "VSDF",
 		"text": "Veridian Control to Task Force Alpha and Task Force Beta. Armistice Line sensors clear. Oakhaven jump vector quiet. Maintain standard picket rotation.",
-		"fallback_dur": 12.6,
+		"fallback_dur": 11.7,
 		"post_hold": 1.0,
 		"sfx": "comms"
 	},
@@ -182,7 +182,7 @@ const STORY_BEATS: Array[Dictionary] = [
 		"speaker": "TF-ALPHA SENSORS (IRONWATCH)",
 		"faction": "RANS",
 		"text": "Wait—gravitic shear! Multiple massive hyper-translations in the northern and southern mid-system! They bypassed the jump gates completely!",
-		"fallback_dur": 9.8,
+		"fallback_dur": 8.2,
 		"post_hold": 1.2,
 		"sfx": "klaxon"
 	},
@@ -195,7 +195,7 @@ const STORY_BEATS: Array[Dictionary] = [
 		"speaker": "TF-BETA COMMANDER (NEW GENEVA)",
 		"faction": "RANS",
 		"text": "Reading two Vaelor Hegemony battle fleets: 2 battleships, 4 battlecruisers, 4 light cruisers, 12 destroyers each—plus 8 unidentified heavy hulls trailing behind. Possibly supply ships.",
-		"fallback_dur": 12.0,
+		"fallback_dur": 14.0,
 		"post_hold": 1.0,
 		"sfx": "none"
 	},
@@ -208,7 +208,7 @@ const STORY_BEATS: Array[Dictionary] = [
 		"speaker": "ODP IRONWATCH CONTROL",
 		"faction": "VSDF",
 		"text": "Southern Hegemony force is vectoring straight on Ironwatch and Task Force Alpha! Northern force is burning directly for Linden! All batteries, General Quarters!",
-		"fallback_dur": 10.8,
+		"fallback_dur": 8.7,
 		"post_hold": 1.2,
 		"sfx": "battle_stations"
 	},
@@ -221,7 +221,7 @@ const STORY_BEATS: Array[Dictionary] = [
 		"speaker": "TF-BETA COMMANDER (NEW GENEVA)",
 		"faction": "RANS",
 		"text": "Task Force Alpha, hold the station as long as you can. We are plotting an intercept against their northern pincer to inflict maximum damage. Destroyer Vanguard—break formation, max burn for the New Geneva gate. Get word to Alcyone!",
-		"fallback_dur": 15.8,
+		"fallback_dur": 12.8,
 		"post_hold": 0.9,
 		"sfx": "comms"
 	},
@@ -234,7 +234,7 @@ const STORY_BEATS: Array[Dictionary] = [
 		"speaker": "RANS VANGUARD (COURIER DD)",
 		"faction": "RANS",
 		"text": "Copy, Task Force Beta! Burning hard for the New Geneva jump gate. Black-box recorder active. Godspeed, Admiral!",
-		"fallback_dur": 10.3,
+		"fallback_dur": 7.7,
 		"post_hold": 1.0,
 		"sfx": "none"
 	},
@@ -247,7 +247,7 @@ const STORY_BEATS: Array[Dictionary] = [
 		"speaker": "TF-ALPHA SENSORS (IRONWATCH)",
 		"faction": "RANS",
 		"text": "Vampires! Vampires! Massive missile waves from the southern Hegemony fleet! Wait—that's impossible! They're far outside our maximum missile range!",
-		"fallback_dur": 12.0,
+		"fallback_dur": 8.9,
 		"post_hold": 2.4,
 		"sfx": "klaxon"
 	},
@@ -260,7 +260,7 @@ const STORY_BEATS: Array[Dictionary] = [
 		"speaker": "TF-BETA SENSORS (NEW GENEVA)",
 		"faction": "RANS",
 		"text": "Second-stage ignition confirmed! The northern fleet just opened fire before we even closed to range—those aren't Iron Pikes! Counter-missile batteries, engage at will!",
-		"fallback_dur": 12.0,
+		"fallback_dur": 9.5,
 		"post_hold": 3.0,
 		"sfx": "klaxon"
 	},
@@ -273,7 +273,7 @@ const STORY_BEATS: Array[Dictionary] = [
 		"speaker": "TF-ALPHA COMMANDER (IRONWATCH)",
 		"faction": "RANS",
 		"text": "We're being torn apart—we can't even reach them to return fire! Only the battlecruiser and three destroyers left, and Ironwatch's missile batteries are crippled! Surviving ships—execute emergency Hyper Out! Save the crews!",
-		"fallback_dur": 15.5,
+		"fallback_dur": 15.9,
 		"post_hold": 3.2,
 		"sfx": "impact"
 	},
@@ -286,7 +286,7 @@ const STORY_BEATS: Array[Dictionary] = [
 		"speaker": "TF-BETA COMMANDER (NEW GENEVA)",
 		"faction": "RANS",
 		"text": "We've lost the battlecruiser, two light cruisers, and four destroyers before even reaching firing range! Remaining units, break off and Hyper Out now! Avoid further senseless losses!",
-		"fallback_dur": 11.8,
+		"fallback_dur": 13.0,
 		"post_hold": 2.8,
 		"sfx": "impact"
 	},
@@ -299,7 +299,7 @@ const STORY_BEATS: Array[Dictionary] = [
 		"speaker": "RANS VANGUARD (COURIER DD)",
 		"faction": "RANS",
 		"text": "New Geneva jump gate ahead! Telemetry black-box locked—translating now! Alcyone will know what happened here!",
-		"fallback_dur": 8.8,
+		"fallback_dur": 7.9,
 		"post_hold": 1.6,
 		"sfx": "comms"
 	},
@@ -308,11 +308,12 @@ const STORY_BEATS: Array[Dictionary] = [
 		"act": 5,
 		"act_title": "ACT V — THE HEGEMONY ULTIMATUM",
 		"cam_stage": "ORBITAL_ULTIMATUM",
-		"cam_label": "ORBITAL FEED // VHN BATTLESHIPS LOOMING OVER LINDEN",
-		"speaker": "VHN FLEET COMMANDER (OPEN GUARD)",
+		"cam_label": "INTERCEPTED BROADCAST // HIGH ADMIRAL VIKTOR KAELEN (VHN 1ST FLEET)",
+		"video_path": "res://assets/video/veridian_ultimatum.ogv",
+		"speaker": "HIGH ADMIRAL VIKTOR KAELEN (VHN 1ST FLEET)",
 		"faction": "VHN",
 		"text": "People of Veridian. Your Alcyone protectors have fled and your orbital defense station is silenced. Broadcast unconditional surrender now, or we will destroy all orbital installations and commence orbital bombardment of military targets on Linden.",
-		"fallback_dur": 17.0,
+		"fallback_dur": 15.1,
 		"post_hold": 1.4,
 		"sfx": "comms"
 	},
@@ -325,7 +326,7 @@ const STORY_BEATS: Array[Dictionary] = [
 		"speaker": "VERIDIAN DEFENSE COUNCIL (PORT VALEN)",
 		"faction": "VSDF",
 		"text": "This is Port Valen... we have no options left. To spare Linden from orbital bombardment... Veridian surrenders. Standing down all remaining forces.",
-		"fallback_dur": 13.3,
+		"fallback_dur": 17.4,
 		"post_hold": 1.6,
 		"sfx": "none"
 	},
@@ -338,7 +339,7 @@ const STORY_BEATS: Array[Dictionary] = [
 		"speaker": "CMDR. CLARA THORNE (RNI ANALYSIS)",
 		"faction": "RANS",
 		"text": "Those eight trailing signatures weren't supply ships. They are Vaelor Dominion-class assault carriers—launching landing shuttles to occupy Linden and the Oakhaven orbital defense station. The Armistice Line has fallen.",
-		"fallback_dur": 14.4,
+		"fallback_dur": 15.6,
 		"post_hold": 4.2,
 		"sfx": "comms"
 	}
@@ -365,6 +366,8 @@ var _speed_btn: Button
 var _mute_btn: Button
 var _continue_btn: Button
 var _cam_caption_label: Label
+var _video_player: VideoStreamPlayer
+var _active_box: PanelContainer
 var _active_speaker_label: Label
 var _active_line_label: Label
 var _transcript_box: VBoxContainer
@@ -781,6 +784,13 @@ func _build_ui() -> void:
 	_viewport_3d.msaa_3d = Viewport.MSAA_2X
 	vpc.add_child(_viewport_3d)
 
+	_video_player = VideoStreamPlayer.new()
+	_video_player.expand = true
+	_video_player.visible = false
+	_video_player.volume_db = -80.0 # Audio is routed through CIC_VOX _voice_player for crisp naval radio sync
+	_video_player.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cam_stack.add_child(_video_player)
+
 	var cam_overlay: PanelContainer = PanelContainer.new()
 	cam_overlay.position = Vector2(10.0, 8.0)
 	cam_overlay.add_theme_stylebox_override("panel", _make_style(Color(0.015, 0.028, 0.048, 0.80), COLOR_EDGE, 4, 5))
@@ -801,13 +811,13 @@ func _build_ui() -> void:
 
 	comms_col.add_child(_make_label("INTERCEPTED RADIO & SUBSPACE TRANSMISSIONS", 10, COLOR_MUTED))
 
-	var active_box: PanelContainer = PanelContainer.new()
-	active_box.add_theme_stylebox_override("panel", _make_style(Color(0.022, 0.042, 0.072, 0.96), COLOR_RANS, 5, 8))
-	comms_col.add_child(active_box)
+	_active_box = PanelContainer.new()
+	_active_box.add_theme_stylebox_override("panel", _make_style(Color(0.022, 0.042, 0.072, 0.96), COLOR_RANS, 5, 8))
+	comms_col.add_child(_active_box)
 
 	var active_v: VBoxContainer = VBoxContainer.new()
 	active_v.add_theme_constant_override("separation", 3)
-	active_box.add_child(active_v)
+	_active_box.add_child(active_v)
 
 	_active_speaker_label = _make_label("", 11, COLOR_RANS)
 	active_v.add_child(_active_speaker_label)
@@ -1123,25 +1133,25 @@ func _switch_3d_stage(stage_id: String) -> void:
 
 	match stage_id:
 		"PICKET":
-			var linden: MeshInstance3D = _make_linden_planet(125.0)
-			linden.position = Vector3(-92.0, -48.0, -235.0)
+			var linden: MeshInstance3D = _make_linden_planet(185.0)
+			linden.position = Vector3(-165.0, -72.0, -360.0)
 			_stage_root.add_child(linden)
 			var iron: Dictionary = ShipMeshBuilder.build_ods_ironwatch()
 			var iron_root: Node3D = iron["root"]
-			iron_root.position = Vector3(-16.0, 3.0, -22.0)
-			iron_root.scale = Vector3.ONE * 1.15
+			iron_root.position = Vector3(-58.0, 8.0, -72.0)
+			iron_root.scale = Vector3.ONE
 			_stage_root.add_child(iron_root)
 			var bc: Node3D = ShipMeshBuilder.build_republic_battlecruiser("BC-11")["root"]
-			bc.position = Vector3(12.0, -2.0, 6.0)
+			bc.position = Vector3(24.0, -4.0, 22.0)
 			_stage_root.add_child(bc)
 			var cl: Node3D = ShipMeshBuilder.build_republic_cruiser("CL-24")["root"]
-			cl.position = Vector3(2.0, -8.0, 22.0)
+			cl.position = Vector3(12.0, -10.0, 40.0)
 			_stage_root.add_child(cl)
 			var dd1: Node3D = ShipMeshBuilder.build_republic_destroyer("DD-81")["root"]
-			dd1.position = Vector3(24.0, 5.0, -8.0)
+			dd1.position = Vector3(42.0, 4.0, 8.0)
 			_stage_root.add_child(dd1)
 			var dd2: Node3D = ShipMeshBuilder.build_republic_destroyer("DD-84")["root"]
-			dd2.position = Vector3(-4.0, 9.0, 14.0)
+			dd2.position = Vector3(6.0, 9.0, 30.0)
 			_stage_root.add_child(dd2)
 			_stage_actors["ships"] = [bc, cl, dd1, dd2]
 
@@ -1224,54 +1234,54 @@ func _switch_3d_stage(stage_id: String) -> void:
 			_stage_actors["pairs"] = pairs
 
 		"DEFENSE_ALPHA":
-			# Zoomed-in desperate PDS battle: TF-Alpha (BC + 2 CL + 2 DD) & ODP Ironwatch fighting waves of Stage-2 Scythes!
+			# Zoomed-in desperate PDS battle: TF-Alpha (BC + 2 CL + 2 DD) screening the colossal 105-unit ODP Ironwatch!
 			var iron_d: Dictionary = ShipMeshBuilder.build_ods_ironwatch()
 			var iron: Node3D = iron_d["root"]
-			iron.position = Vector3(-22.0, 4.0, -18.0)
-			iron.scale = Vector3.ONE * 1.15
+			iron.position = Vector3(-68.0, 10.0, -56.0)
+			iron.scale = Vector3.ONE
 			_stage_root.add_child(iron)
 			_register_pd_turrets(iron_d)
 
 			var bc_d: Dictionary = ShipMeshBuilder.build_republic_battlecruiser("BC-11")
 			var bc: Node3D = bc_d["root"]
-			bc.position = Vector3(4.0, 0.0, 4.0)
+			bc.position = Vector3(14.0, -2.0, 14.0)
 			_stage_root.add_child(bc)
 			_register_pd_turrets(bc_d)
 			_attach_sidewall(bc, Vector3(0.0, 0.2, 6.4))
 
 			var cl_d: Dictionary = ShipMeshBuilder.build_republic_cruiser("CL-24")
 			var cl: Node3D = cl_d["root"]
-			cl.position = Vector3(-4.0, -7.0, 18.0)
+			cl.position = Vector3(4.0, -9.0, 28.0)
 			_stage_root.add_child(cl)
 			_register_pd_turrets(cl_d)
 			_attach_sidewall(cl, Vector3(0.0, 0.1, 4.8))
 
 			var dd1_d: Dictionary = ShipMeshBuilder.build_republic_destroyer("DD-81")
 			var dd1: Node3D = dd1_d["root"]
-			dd1.position = Vector3(16.0, 6.0, -6.0)
+			dd1.position = Vector3(28.0, 6.0, 2.0)
 			_stage_root.add_child(dd1)
 			_register_pd_turrets(dd1_d)
 
 			var dd2_d: Dictionary = ShipMeshBuilder.build_republic_destroyer("DD-84")
 			var dd2: Node3D = dd2_d["root"]
-			dd2.position = Vector3(14.0, -5.0, 14.0)
+			dd2.position = Vector3(24.0, -6.0, 22.0)
 			_stage_root.add_child(dd2)
 			_register_pd_turrets(dd2_d)
 
 			var incoming: Array = []
 			for i in range(18):
 				var m: Node3D = ShipMeshBuilder.build_3d_missile("VAELOR_SCYTHE_STAGE2")
-				m.scale = Vector3.ONE * 1.45
+				m.scale = Vector3.ONE * 1.65
 				m.rotation_degrees = Vector3(0.0, 180.0, 0.0)
-				m.position = Vector3(48.0 + float(i) * 6.5, _vfx_rng.randf_range(-10.0, 10.0), _vfx_rng.randf_range(-16.0, 18.0))
+				m.position = Vector3(68.0 + float(i) * 7.5, _vfx_rng.randf_range(-14.0, 14.0), _vfx_rng.randf_range(-24.0, 28.0))
 				_stage_root.add_child(m)
 				incoming.append(m)
 
 			var cms: Array = []
 			for j in range(10):
 				var cm: Node3D = ShipMeshBuilder.build_3d_missile("COUNTER_MISSILE")
-				cm.scale = Vector3.ONE * 1.35
-				cm.position = Vector3(8.0 + float(j % 4) * 4.0, _vfx_rng.randf_range(-6.0, 6.0), _vfx_rng.randf_range(-10.0, 14.0))
+				cm.scale = Vector3.ONE * 1.45
+				cm.position = Vector3(14.0 + float(j % 4) * 5.0, _vfx_rng.randf_range(-8.0, 8.0), _vfx_rng.randf_range(-8.0, 24.0))
 				_stage_root.add_child(cm)
 				cms.append(cm)
 
@@ -1409,10 +1419,10 @@ func _update_3d_stage(dt: float) -> void:
 
 	match _current_cam_stage:
 		"PICKET":
-			var ang: float = 0.25 + t * 0.075
+			var ang: float = 0.35 + t * 0.065
 			_apply_camera_with_shake(
-				Vector3(cos(ang) * 52.0, 12.0 + sin(t * 0.25) * 3.0, sin(ang) * 52.0),
-				Vector3(0.0, -2.0, -6.0),
+				Vector3(-12.0 + cos(ang) * 118.0, 26.0 + sin(t * 0.25) * 5.0, -18.0 + sin(ang) * 118.0),
+				Vector3(-18.0, 2.0, -24.0),
 				dt
 			)
 			for ship in _stage_actors.get("ships", []):
@@ -1506,11 +1516,12 @@ func _update_3d_stage(dt: float) -> void:
 				)
 
 		"DEFENSE_ALPHA", "DEFENSE_BETA":
-			# Smooth 360-degree circling camera orbiting right around the defending task force as PDS turrets blaze!
-			var focus_pt: Vector3 = Vector3(-2.0, 1.0, -2.0) if _current_cam_stage == "DEFENSE_ALPHA" else Vector3(-2.0, 0.5, 0.0)
-			var orbit_ang: float = 0.55 + t * 0.36
-			var orbit_r: float = 31.0 + sin(t * 0.42) * 4.5
-			var cam_y: float = 8.5 + sin(t * 0.55) * 4.2
+			# Smooth 360-degree circling camera orbiting around the defending task force (pulled back in Alpha to frame colossal Ironwatch!)
+			var is_alpha: bool = (_current_cam_stage == "DEFENSE_ALPHA")
+			var focus_pt: Vector3 = Vector3(-16.0, 4.0, -14.0) if is_alpha else Vector3(-2.0, 0.5, 0.0)
+			var orbit_ang: float = (0.38 if is_alpha else 0.55) + t * (0.24 if is_alpha else 0.36)
+			var orbit_r: float = (84.0 if is_alpha else 31.0) + sin(t * 0.42) * (6.0 if is_alpha else 4.5)
+			var cam_y: float = (22.0 if is_alpha else 8.5) + sin(t * 0.55) * (5.5 if is_alpha else 4.2)
 			_apply_camera_with_shake(
 				focus_pt + Vector3(cos(orbit_ang) * orbit_r, cam_y, sin(orbit_ang) * orbit_r),
 				focus_pt,
@@ -1551,10 +1562,12 @@ func _update_3d_stage(dt: float) -> void:
 			_explosion_timer -= dt
 			if _explosion_timer <= 0.0:
 				_explosion_timer = _vfx_rng.randf_range(1.1, 2.0)
-				var hit_center: Vector3 = Vector3(-16.0, 3.5, -14.0) if _current_cam_stage == "DEFENSE_ALPHA" else Vector3(-4.0, 1.0, 0.0)
-				hit_center += Vector3(_vfx_rng.randf_range(-5.0, 5.0), _vfx_rng.randf_range(-3.0, 3.0), _vfx_rng.randf_range(-5.0, 5.0))
-				_spawn_fireball(hit_center, _vfx_rng.randf_range(7.5, 11.5), 1.25, false)
-				_spawn_shockwave(hit_center, _vfx_rng.randf_range(14.0, 22.0), Color(1.0, 0.52, 0.16, 1.0), 0.95)
+				var hit_center: Vector3 = (Vector3(-48.0, 10.0, -38.0) if _vfx_rng.randf() < 0.6 else Vector3(14.0, -2.0, 14.0)) if _current_cam_stage == "DEFENSE_ALPHA" else Vector3(-4.0, 1.0, 0.0)
+				var spread_xy: float = 16.0 if (_current_cam_stage == "DEFENSE_ALPHA" and hit_center.x < 0.0) else 5.0
+				hit_center += Vector3(_vfx_rng.randf_range(-spread_xy, spread_xy), _vfx_rng.randf_range(-spread_xy * 0.5, spread_xy * 0.5), _vfx_rng.randf_range(-spread_xy, spread_xy))
+				var blast_r: float = _vfx_rng.randf_range(11.0, 17.0) if (_current_cam_stage == "DEFENSE_ALPHA" and hit_center.x < 0.0) else _vfx_rng.randf_range(7.5, 11.5)
+				_spawn_fireball(hit_center, blast_r, 1.25, false)
+				_spawn_shockwave(hit_center, blast_r * 1.9, Color(1.0, 0.52, 0.16, 1.0), 0.95)
 				_cam_shake = maxf(_cam_shake, 0.95)
 
 			# In DEFENSE_BETA, surviving ships flash into cyan-white Hyper-Out jump on Beat 11!
@@ -1602,11 +1615,28 @@ func _process(delta: float) -> void:
 	_total_time += dt
 	_beat_elapsed += dt
 
+	var cur_act: int = int(STORY_BEATS[clampi(_beat_index, 0, STORY_BEATS.size() - 1)]["act"])
 	if _holotank != null:
 		_holotank.beat_index = maxi(0, _beat_index)
 		_holotank.beat_elapsed = _beat_elapsed
 		_holotank.total_time = _total_time
-		_holotank.act = int(STORY_BEATS[clampi(_beat_index, 0, STORY_BEATS.size() - 1)]["act"])
+		_holotank.act = cur_act
+
+	if _audio != null and _audio.has_method("set_tension_level"):
+		var target_tension: float = 0.0
+		match cur_act:
+			1: target_tension = 0.0
+			2: target_tension = 0.58
+			3: target_tension = 0.85
+			4: target_tension = 1.0
+			5: target_tension = 0.42
+			6: target_tension = 0.68
+		_audio.set_tension_level(target_tension, dt)
+
+	if _active_box != null and cur_act >= 2 and cur_act <= 4:
+		var pulse: float = 0.5 + 0.5 * sin(_total_time * (7.5 if cur_act == 4 else 4.5))
+		var border_col: Color = COLOR_VHN.lerp(COLOR_AMBER, 0.35 * (1.0 - pulse))
+		_active_box.add_theme_stylebox_override("panel", _make_style(Color(0.055 * pulse + 0.02, 0.022, 0.036, 0.96), border_col, 5, 8))
 
 	_update_3d_stage(dt)
 
@@ -1645,11 +1675,31 @@ func _advance_to_beat(next_idx: int) -> void:
 	_active_speaker_label.text = "● LIVE  ·  %s" % str(beat["speaker"])
 	_active_speaker_label.add_theme_color_override("font_color", col)
 	_active_line_label.text = "\"%s\"" % str(beat["text"])
+	if _active_box != null:
+		_active_box.add_theme_stylebox_override("panel", _make_style(Color(0.022, 0.042, 0.072, 0.96), col, 5, 8))
 
 	_append_transcript_entry(str(beat["speaker"]), str(beat["text"]), col)
 	_switch_3d_stage(str(beat["cam_stage"]))
+	_update_beat_video(str(beat.get("video_path", "")))
 	_play_beat_sfx(str(beat.get("sfx", "none")))
 	_play_beat_voice(str(beat["voice_id"]))
+
+
+func _update_beat_video(video_path: String) -> void:
+	if _video_player == null:
+		return
+	_video_player.stop()
+	_video_player.visible = false
+	if video_path.is_empty() or DisplayServer.get_name().to_lower().contains("headless"):
+		return
+	var stream: VideoStream = null
+	if ResourceLoader.exists(video_path):
+		stream = ResourceLoader.load(video_path) as VideoStream
+	if stream != null:
+		_video_player.stream = stream
+		_video_player.visible = true
+		_video_player.paused = _paused
+		_video_player.play()
 
 
 func _append_transcript_entry(speaker: String, line_text: String, col: Color) -> void:
@@ -1695,7 +1745,9 @@ func _play_beat_voice(voice_id: String) -> void:
 				stream = mp3
 	if stream != null:
 		_voice_player.stream = stream
-		_voice_player.pitch_scale = 1.0 if _speed <= 1.1 else 1.25
+		# Lock 1.0x pitch during video transmissions so Kaelen's lip-sync stays frame-accurate
+		var has_video: bool = _video_player != null and _video_player.visible
+		_voice_player.pitch_scale = 1.0 if (has_video or _speed <= 1.1) else 1.25
 		_voice_player.play()
 
 
@@ -1720,13 +1772,16 @@ func _toggle_pause() -> void:
 	_pause_btn.text = "RESUME" if _paused else "PAUSE"
 	if _voice_player != null:
 		_voice_player.stream_paused = _paused
+	if _video_player != null and _video_player.visible:
+		_video_player.paused = _paused
 
 
 func _toggle_speed() -> void:
 	_speed = 2.0 if _speed < 1.5 else 1.0
 	_speed_btn.text = "%.0fx" % _speed
 	if _voice_player != null:
-		_voice_player.pitch_scale = 1.0 if _speed <= 1.1 else 1.25
+		var has_video: bool = _video_player != null and _video_player.visible
+		_voice_player.pitch_scale = 1.0 if (has_video or _speed <= 1.1) else 1.25
 
 
 func _skip_current_beat() -> void:
@@ -1749,6 +1804,8 @@ func _toggle_mute() -> void:
 func _complete_and_exit() -> void:
 	if _voice_player != null:
 		_voice_player.stop()
+	if _video_player != null:
+		_video_player.stop()
 	var camp: Node = get_node_or_null("/root/CampaignState") if is_inside_tree() else null
 	if camp != null and camp.has_method("mark_veridian_event_seen"):
 		camp.mark_veridian_event_seen()
