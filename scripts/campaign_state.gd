@@ -16,6 +16,10 @@ var unlocked_missions: Array[String] = ["mission_01"]
 var m01_intel_captured: bool = false
 var vaelor_unmasked: bool = false
 var ew_bonus_vs_vaelor: float = 0.0
+var m02b_escaped_warning: bool = false
+var m02a_depot_intact: bool = false
+var m02a_hammerfall_intact: bool = true
+var m03_glaive_salvo_allocation: int = 6
 var veridian_event_pending: bool = false
 var veridian_event_seen: bool = false
 var faction_modifiers: Dictionary = {}
@@ -93,6 +97,10 @@ func set_commander_profile(profile: Resource, reset_progress: bool = false) -> v
 		m01_intel_captured = false
 		vaelor_unmasked = false
 		ew_bonus_vs_vaelor = 0.0
+		m02b_escaped_warning = false
+		m02a_depot_intact = false
+		m02a_hammerfall_intact = true
+		m03_glaive_salvo_allocation = 6
 		veridian_event_pending = false
 		veridian_event_seen = false
 		faction_modifiers.clear()
@@ -235,11 +243,19 @@ func record_mission_02a_result(
 	}
 	if outcome == "VICTORY" and anvil_destroyed:
 		# GDD §8.1: Destroying Anvil Station inflicts -2 Industry and -1 Economy on Vaelor Hegemony
+		m02a_depot_intact = false
+		m02a_hammerfall_intact = not hammerfall_crippled
+		m03_glaive_salvo_allocation = 6
 		set_faction_modifier("VHN", "industry", -2)
 		set_faction_modifier("VHN", "economy", -1)
-		_add_log("M02A DECISIVE VICTORY: Depot 09 (Anvil Station) destroyed in Tarsis Reach! -2 VHN Industry, -1 VHN Economy.")
+		_add_log("M02A DECISIVE VICTORY: Depot 09 (Anvil Station) destroyed in Tarsis Reach! -2 VHN Industry, -1 VHN Economy. R&D buys time for full Glaive prototype batch (6 salvos).")
 	else:
-		_add_log("M02A ABORTED RAID: Task Group 14.2 extracted from Tarsis Reach before destroying Anvil Station.")
+		m02a_depot_intact = true
+		m02a_hammerfall_intact = not hammerfall_crippled
+		m03_glaive_salvo_allocation = 2
+		add_faction_modifier("VHN", "political_will", 1)
+		add_faction_modifier("RANS", "political_will", -1)
+		_add_log("M02A TACTICAL WITHDRAWAL: Depot 09 survived intact (+1 VHN Will, -1 RANS Will). Vaelor accelerates Veridian offensive — prototype Glaive allocation cut to 2 salvos in Mission 03.")
 
 	if not veridian_event_seen:
 		veridian_event_pending = true
@@ -285,6 +301,7 @@ func record_mission_02b_result(
 	if neutral_incident:
 		set_faction_modifier("RANS", "political_will", -1)
 	if outcome == "VICTORY":
+		m02b_escaped_warning = false
 		vaelor_unmasked = true
 		m01_intel_captured = gamma_boarded
 		set_faction_modifier("VHN", "political_will", 1)
@@ -296,10 +313,57 @@ func record_mission_02b_result(
 		else:
 			_add_log("M02B TACTICAL VICTORY: Convoy Gamma destroyed; salvaged wreckage traces supply route to Tarsis Reach (+1 VHN Will).")
 	else:
-		_add_log("M02B FAILED INTERDICTION: Blockade runner escaped to Oakhaven — Vaelor prepares Vespera offensive.")
+		# Non-lethal withdrawal / failed interdiction: Q-Ship escapes and warns Tarsis Reach; RNI traces its hyper-footprint days later
+		m02b_escaped_warning = true
+		vaelor_unmasked = true
+		ew_bonus_vs_vaelor = 0.0
+		add_faction_modifier("VHN", "political_will", 1)
+		add_faction_modifier("RANS", "political_will", -1)
+		_unlock_mission("mission_02a")
+		active_mission_id = "mission_02a"
+		_add_log("M02B TACTICAL WITHDRAWAL: Q-Ship escaped and warned Tarsis Reach (+1 VHN Will, -1 RANS Will). Operation Starfall proceeds WITHOUT surprise (Hammerfall warm, active pickets, no EW bonus).")
 
 	save_campaign()
 	campaign_updated.emit()
+
+
+func get_mission_consequence_lines(mission_id: String, outcome: String) -> Array[String]:
+	var mid: String = mission_id.to_lower()
+	if mid == "m02b" or mid == "mission_02b":
+		if outcome == "VICTORY" or outcome == "PARTIAL_VICTORY":
+			return [
+				"• Vaelor Hegemony unmasked — Operation Starfall authorized in Tarsis Reach.",
+				"• Element of surprise preserved: VHN Hammerfall remains cold-docked (150s spin-up).",
+				"• %s" % ("Captured nav-cores grant +10% EW/ECCM bonus against Vaelor." if ew_bonus_vs_vaelor > 0.0 else "Wreckage trace only — no captured Vaelor EW codes.")
+			]
+		return [
+			"• WARNING: Escaped Q-Ship alerted Tarsis Reach before RNI traced its hyper-footprint.",
+			"• Operation Starfall Penalty: VHN Hammerfall starts warm (60s spin-up) & picket DDs run active radar.",
+			"• No captured Vaelor EW codes (0% EW bonus); Strategic shift: +1 VHN Political Will, -1 RANS Political Will."
+		]
+	elif mid == "m02a" or mid == "mission_02a":
+		if (outcome == "VICTORY" or outcome == "PARTIAL_VICTORY") and not m02a_depot_intact:
+			return [
+				"• Depot 09 (Anvil Station) destroyed: -2 VHN Industry, -1 VHN Economy.",
+				"• Republic R&D buys critical trial time: Warspite deploys to Mission 03 with full Glaive prototype batch (6 salvos).",
+				"• %s" % ("VHN Hammerfall crippled/destroyed — removed from Vespera order of battle." if not m02a_hammerfall_intact else "VHN Hammerfall survived intact and may reappear in Act II.")
+			]
+		return [
+			"• WARNING: Depot 09 survived intact — Vaelor accelerates the Veridian offensive at full logistical strength.",
+			"• Rushed Prototype Penalty: Warspite receives only an emergency Glaive batch (%d salvos) in Mission 03." % m03_glaive_salvo_allocation,
+			"• VHN Hammerfall remains operational for Act II; Strategic shift: +1 VHN Political Will, -1 RANS Political Will."
+		]
+	elif mid == "m01" or mid == "mission_01":
+		if m01_intel_captured:
+			return [
+				"• Vaelor Hegemony unmasked via Marine boarding (+10% EW bonus vs Vaelor).",
+				"• Direct strike authorized: Operation Starfall unlocked in Tarsis Reach."
+			]
+		return [
+			"• Raiders remain unidentified — no Vaelor EW bonus.",
+			"• Recon required: Ghost Trail unlocked in New Geneva to unmask the raiders."
+		]
+	return []
 
 
 func _unlock_mission(mission_id: String) -> void:
@@ -321,6 +385,10 @@ func reset_campaign(keep_commander: bool = false) -> void:
 	m01_intel_captured = false
 	vaelor_unmasked = false
 	ew_bonus_vs_vaelor = 0.0
+	m02b_escaped_warning = false
+	m02a_depot_intact = false
+	m02a_hammerfall_intact = true
+	m03_glaive_salvo_allocation = 6
 	veridian_event_pending = false
 	veridian_event_seen = false
 	faction_modifiers.clear()
@@ -351,6 +419,10 @@ func to_dict() -> Dictionary:
 		"m01_intel_captured": m01_intel_captured,
 		"vaelor_unmasked": vaelor_unmasked,
 		"ew_bonus_vs_vaelor": ew_bonus_vs_vaelor,
+		"m02b_escaped_warning": m02b_escaped_warning,
+		"m02a_depot_intact": m02a_depot_intact,
+		"m02a_hammerfall_intact": m02a_hammerfall_intact,
+		"m03_glaive_salvo_allocation": m03_glaive_salvo_allocation,
 		"veridian_event_pending": veridian_event_pending,
 		"veridian_event_seen": veridian_event_seen,
 		"faction_modifiers": faction_modifiers,
@@ -379,6 +451,10 @@ func from_dict(data: Dictionary) -> void:
 	m01_intel_captured = bool(data.get("m01_intel_captured", false))
 	vaelor_unmasked = bool(data.get("vaelor_unmasked", false))
 	ew_bonus_vs_vaelor = float(data.get("ew_bonus_vs_vaelor", 0.0))
+	m02b_escaped_warning = bool(data.get("m02b_escaped_warning", false))
+	m02a_depot_intact = bool(data.get("m02a_depot_intact", false))
+	m02a_hammerfall_intact = bool(data.get("m02a_hammerfall_intact", true))
+	m03_glaive_salvo_allocation = int(data.get("m03_glaive_salvo_allocation", 6))
 	veridian_event_pending = bool(data.get("veridian_event_pending", false))
 	veridian_event_seen = bool(data.get("veridian_event_seen", false))
 	if completed_missions.has("mission_02a"):

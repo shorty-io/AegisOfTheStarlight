@@ -186,10 +186,14 @@ static func create_mission_01():
 	return s
 
 
-static func create_mission_02a():
+static func create_mission_02a(heightened_alert: bool = false):
 	var s = new()
 	s.mission_id = "M02A"
-	s.mission_title = "MISSION 02A: OPERATION STARFALL"
+	s.mission_title = (
+		"MISSION 02A: OPERATION STARFALL [GARRISON ALERT]"
+		if heightened_alert
+		else "MISSION 02A: OPERATION STARFALL"
+	)
 	s.flagship_id = "warspite"
 	s.star_system_data = StarSystemData.create_tarsis_reach_system()
 	s.unit_specs = [
@@ -285,7 +289,7 @@ static func create_mission_02a():
 				"faction_id": "VHN",
 				"iff": CombatUnitRef.IFF.HOSTILE,
 				"ai_behavior": CombatUnitRef.AIBehavior.COLD_DOCKED,
-				"wedge_spinup_seconds": 150.0,
+				"wedge_spinup_seconds": 60.0 if heightened_alert else 150.0,
 				"port_sidewall_hp": 0.0,
 				"starboard_sidewall_hp": 0.0
 			}
@@ -298,7 +302,8 @@ static func create_mission_02a():
 			"config": {
 				"display_name": "VHN Picket DD-1",
 				"iff": CombatUnitRef.IFF.HOSTILE,
-				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER
+				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER,
+				"sensor_mode": CombatUnitRef.SensorMode.ACTIVE if heightened_alert else CombatUnitRef.SensorMode.PASSIVE
 			}
 		},
 		{
@@ -309,7 +314,8 @@ static func create_mission_02a():
 			"config": {
 				"display_name": "VHN Picket DD-2",
 				"iff": CombatUnitRef.IFF.HOSTILE,
-				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER
+				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER,
+				"sensor_mode": CombatUnitRef.SensorMode.ACTIVE if heightened_alert else CombatUnitRef.SensorMode.PASSIVE
 			}
 		}
 	]

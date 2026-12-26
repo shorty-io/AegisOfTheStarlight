@@ -2424,7 +2424,7 @@ func _create_active_scenario():
 	var MissionScenarioRef = preload("res://scripts/combat/mission_scenario.gd")
 	var camp: Node = get_node_or_null("/root/CampaignState")
 	if camp != null and camp.active_mission_id == "mission_02a":
-		return MissionScenarioRef.create_mission_02a()
+		return MissionScenarioRef.create_mission_02a(bool(camp.m02b_escaped_warning))
 	if camp != null and camp.active_mission_id == "mission_02b":
 		return MissionScenarioRef.create_mission_02b()
 	return MissionScenarioRef.create_mission_01()
@@ -4873,7 +4873,16 @@ func _show_debriefing() -> void:
 			var rec_out: String = "VICTORY" if (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY") else out_str
 			if _combat_controller.mission_id == "M02A":
 				var anv = _combat_controller.engine.get_unit("anvil_station")
-				camp_c.record_mission_02a_result(rec_out, anv != null and anv.get_status_name() == "DESTROYED", false, float(sim_s))
+				var hf = _combat_controller.engine.get_unit("hammerfall")
+				var hf_crippled: bool = (
+					hf != null
+					and (
+						hf.get_status_name() == "DESTROYED"
+						or hf.get_status_name() == "SURRENDERED"
+						or (hf.hull_hp / maxf(1.0, hf.max_hull_hp)) <= 0.50
+					)
+				)
+				camp_c.record_mission_02a_result(rec_out, anv != null and anv.get_status_name() == "DESTROYED", hf_crippled, float(sim_s))
 			elif _combat_controller.mission_id == "M02B":
 				var qs = _combat_controller.engine.get_unit("qship")
 				var rec_02b: String = "ESCAPED" if out_str == "FAILED" else rec_out
@@ -4886,6 +4895,9 @@ func _show_debriefing() -> void:
 			_debrief_title_label.add_theme_color_override("font_color", COLOR_FRIENDLY)
 		elif out_str == "PARTIAL_VICTORY":
 			_debrief_title_label.text = "%s — TACTICAL VICTORY (PARTIAL INTEL)" % _combat_controller.mission_title
+			_debrief_title_label.add_theme_color_override("font_color", COLOR_PREDICTION)
+		elif out_str == "ESCAPED":
+			_debrief_title_label.text = "%s — TACTICAL WITHDRAWAL (HYPERED OUT)" % _combat_controller.mission_title
 			_debrief_title_label.add_theme_color_override("font_color", COLOR_PREDICTION)
 		else:
 			_debrief_title_label.text = "%s — MISSION FAILED" % _combat_controller.mission_title
@@ -4903,6 +4915,13 @@ func _show_debriefing() -> void:
 			var u = _combat_controller.engine.units[uid]
 			var uh: float = (u.hull_hp / maxf(1.0, u.max_hull_hp)) * 100.0
 			lines.append("• %s [%s]: %s (Hull %.0f%%)" % [u.display_name, u.get_iff_name(), u.get_status_name(), uh])
+		if camp_c != null and camp_c.has_method("get_mission_consequence_lines"):
+			var cons_lines: Array[String] = camp_c.get_mission_consequence_lines(_combat_controller.mission_id, out_str)
+			if not cons_lines.is_empty():
+				lines.append("")
+				lines.append("CAMPAIGN CONSEQUENCES:")
+				for cl in cons_lines:
+					lines.append(cl)
 		var summary_txt: String = "\n".join(lines)
 		_debrief_body_label.text = summary_txt
 		var is_muted: bool = _audio != null and _audio.is_muted()

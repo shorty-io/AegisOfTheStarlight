@@ -235,6 +235,7 @@ static func from_ship_data(
 		u.port_sidewall_hp = 0.0
 		u.starboard_sidewall_hp = 0.0
 	u.detection_range_lm = float(config.get("detection_range_lm", 0.0))
+	u.sensor_mode = int(config.get("sensor_mode", SensorMode.PASSIVE))
 	u.has_transponder_scanner = bool(config.get("has_transponder_scanner", u.hull_class == "FF"))
 	u.follow_leader_id = str(config.get("follow_leader_id", ""))
 	if config.has("formation_offset_lm"):
