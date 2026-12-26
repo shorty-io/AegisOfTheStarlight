@@ -2423,6 +2423,11 @@ func _create_active_mission_state():
 func _create_active_scenario():
 	var MissionScenarioRef = preload("res://scripts/combat/mission_scenario.gd")
 	var camp: Node = get_node_or_null("/root/CampaignState")
+	if camp != null and camp.active_mission_id == "mission_03":
+		return MissionScenarioRef.create_mission_03(
+			int(camp.m03_glaive_salvo_allocation),
+			bool(camp.m02a_hammerfall_intact)
+		)
 	if camp != null and camp.active_mission_id == "mission_02a":
 		return MissionScenarioRef.create_mission_02a(bool(camp.m02b_escaped_warning))
 	if camp != null and camp.active_mission_id == "mission_02b":
@@ -2566,6 +2571,12 @@ func attach_combat_controller(controller) -> void:
 	_engine_cic_seen = 0
 	if _combat_controller == null:
 		return
+	_debrief_shown = false
+	if _debrief_header_button != null:
+		_debrief_header_button.visible = false
+	if _pause_button != null:
+		_pause_button.disabled = false
+		_pause_button.text = "RESUME" if _paused else "PAUSE"
 	var camp_node: Node = get_node_or_null("/root/CampaignState")
 	if camp_node != null and camp_node.has_method("get_commander") and _combat_controller.has_method("apply_commander_profile"):
 		_combat_controller.apply_commander_profile(camp_node.get_commander())
@@ -2628,7 +2639,8 @@ func _refresh_combat_engine_ui() -> void:
 		_debrief_shown = true
 		_paused = true
 		if _pause_button != null:
-			_pause_button.text = "RESUME"
+			_pause_button.disabled = true
+			_pause_button.text = "ENDED"
 		_set_status("%s — %s" % [outcome_str, str(pic.get("outcome_reason", ""))], COLOR_FRIENDLY if outcome_str != "DEFEAT" else COLOR_ALERT)
 		_show_debriefing()
 
@@ -3104,6 +3116,9 @@ func _refresh_combat_engine_ui() -> void:
 				"HYPER_SPOOLING",
 				"UNIT_HYPERED_OUT",
 				"ORBIT_OBJECTIVE_READY",
+				"HYPER_OUT_READY",
+				"REINFORCEMENTS_WARNING",
+				"REINFORCEMENTS_ARRIVED",
 				"CONTACT_DETECTED",
 				"WEDGE_DETECTED",
 				"MISSILE_TUBES_DAMAGED",
@@ -3265,6 +3280,25 @@ func _handle_combat_engine_alerts(fresh_events: Array[Dictionary]) -> void:
 			var b_hint: String = " (or board surrendered vessel in FLAG COMMS first!)" if bool(d2.get("has_surrendered", false)) else ""
 			_show_officer_callout("ASTROGATOR", "SPACE CLEAR — CLICK %s ON HOLOTANK OR PLOT ORBIT TO COMPLETE MISSION!%s" % [ob_n, b_hint.to_upper()], COLOR_FRIENDLY)
 			_set_status("SPACE CLEAR · Click %s or Plot Orbit in Astrogator%s" % [ob_n, b_hint], COLOR_FRIENDLY)
+		elif et2 == "HYPER_OUT_READY":
+			if _audio != null:
+				_audio.play_option_ready()
+			var ht_n: String = str(d2.get("target_name", "GATE BASTION")).to_upper()
+			_show_officer_callout("ASTROGATOR", "%s DESTROYED — PLOT HYPER OUT TO EXTRACT BEFORE MAIN FLEET INTERCEPTS!" % ht_n, COLOR_FRIENDLY)
+			_set_status("PRIMARY TARGET DESTROYED · Plot HYPER OUT in Astrogator when ready to extract!", COLOR_FRIENDLY)
+		elif et2 == "REINFORCEMENTS_WARNING":
+			if _audio != null:
+				_audio.play_klaxon()
+				_audio.play_voice("sensors_new_contact", true)
+			var rw_rem: int = int(float(d2.get("eta_remaining_s", 300.0)))
+			_show_officer_callout("SENSORS", "OVERWHELMING VHN MAIN FLEET INBOUND — INTERCEPT IN %02d:%02d! EXTRACT NOW!" % [rw_rem / 60, rw_rem % 60], COLOR_ALERT)
+			_set_status("WARNING · VHN MAIN FLEET INBOUND (%02d:%02d) — HYPER OUT!" % [rw_rem / 60, rw_rem % 60], COLOR_ALERT)
+		elif et2 == "REINFORCEMENTS_ARRIVED":
+			if _audio != null:
+				_audio.play_klaxon()
+				_audio.play_voice("sensors_cruisers", true)
+			_show_officer_callout("SENSORS", "VHN MAIN FLEET VANGUARD ENTERED RANGE — HYPER OUT IMMEDIATELY!", COLOR_ALERT)
+			_set_status("CRITICAL · VHN BATTLESHIP & BATTLECRUISER ON INTERCEPT — HYPER OUT!", COLOR_ALERT)
 		elif et2 == "STRIKE_SALVO_RESOLVED":
 			var imp_c: int = int(d2.get("impacted", 0))
 			var pd_c: int = int(d2.get("pd_killed", 0))
@@ -3348,6 +3382,8 @@ func _process(delta: float) -> void:
 			var immediate_cues: Array[Dictionary] = _combat_controller.drain_cinematic_cues()
 			if not immediate_cues.is_empty():
 				_action_window.consume_combat_cues(immediate_cues)
+		if _is_mission_concluded():
+			_paused = true
 		if not _paused:
 			var eff_mul: float = _time_multiplier
 			var any_energy_battle: bool = not _combat_controller.engine.active_energy_beams.is_empty()
@@ -3917,6 +3953,7 @@ func _dev_trigger_victory(with_intel: bool) -> void:
 	_mission_state.mission_outcome = Mission01BridgeState.MissionOutcome.VICTORY
 	_debrief_shown = true
 	_paused = true
+	_pause_button.disabled = false
 	_pause_button.text = "RESUME"
 	_show_debriefing()
 
@@ -4093,8 +4130,8 @@ func _build_header(parent: VBoxContainer) -> void:
 	_sfx_button.pressed.connect(_toggle_sfx_mute)
 	row.add_child(_sfx_button)
 
-	_debrief_header_button = _make_button("DEBRIEF", COLOR_FRIENDLY)
-	_debrief_header_button.custom_minimum_size = Vector2(70.0, 34.0)
+	_debrief_header_button = _make_button("DEBRIEF / EXIT", COLOR_FRIENDLY)
+	_debrief_header_button.custom_minimum_size = Vector2(108.0, 34.0)
 	_debrief_header_button.visible = false
 	_debrief_header_button.pressed.connect(_show_debriefing)
 	row.add_child(_debrief_header_button)
@@ -4694,7 +4731,12 @@ const SubspaceBriefingScript = preload("res://scripts/subspace_briefing_modal.gd
 const CaledonVictoryScript = preload("res://scripts/caledon_victory_modal.gd")
 
 func _build_briefing_overlay() -> void:
-	var mid: String = _mission_state.get_mission_id() if _mission_state != null else "mission_01"
+	var camp_b: Node = get_node_or_null("/root/CampaignState")
+	var mid: String = (
+		str(camp_b.active_mission_id)
+		if (camp_b != null and not str(camp_b.active_mission_id).is_empty())
+		else (_mission_state.get_mission_id() if _mission_state != null else "mission_01")
+	)
 	var modal = SubspaceBriefingScript.new(mid)
 	_briefing_overlay = modal
 	add_child(_briefing_overlay)
@@ -4860,6 +4902,9 @@ func _show_debriefing() -> void:
 		elif _mission_state != null and _mission_state.is_ghost_trail():
 			dk_id = "MISSION 02B"
 		_debrief_kicker_label.text = "AFTER-ACTION DEBRIEFING  ·  " + dk_id
+	if _pause_button != null:
+		_pause_button.disabled = true
+		_pause_button.text = "ENDED"
 	if _combat_controller != null:
 		_debrief_header_button.visible = true
 		var out_str: String = _combat_controller.outcome
@@ -4871,7 +4916,15 @@ func _show_debriefing() -> void:
 		var camp_c: Node = get_node_or_null("/root/CampaignState")
 		if camp_c != null:
 			var rec_out: String = "VICTORY" if (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY") else out_str
-			if _combat_controller.mission_id == "M02A":
+			if _combat_controller.mission_id == "M03":
+				var gb = _combat_controller.engine.get_unit("gate_bastion")
+				var m03_kills: int = 0
+				for uid_m3 in _combat_controller.engine.units:
+					var um3 = _combat_controller.engine.units[uid_m3]
+					if um3.iff == 3 and uid_m3 != "gate_bastion" and um3.is_neutralized():
+						m03_kills += 1
+				camp_c.record_mission_03_result(rec_out, gb != null and gb.get_status_name() == "DESTROYED", m03_kills, float(sim_s))
+			elif _combat_controller.mission_id == "M02A":
 				var anv = _combat_controller.engine.get_unit("anvil_station")
 				var hf = _combat_controller.engine.get_unit("hammerfall")
 				var hf_crippled: bool = (
@@ -4925,14 +4978,17 @@ func _show_debriefing() -> void:
 		var summary_txt: String = "\n".join(lines)
 		_debrief_body_label.text = summary_txt
 		var is_muted: bool = _audio != null and _audio.is_muted()
-		if (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY") and is_instance_valid(_victory_comm_overlay):
-			if _combat_controller.mission_id == "M02B" and _victory_comm_overlay.has_method("start_ghost_trail_debrief_call"):
+		if (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY" or out_str == "ESCAPED") and is_instance_valid(_victory_comm_overlay):
+			if _combat_controller.mission_id == "M03" and _victory_comm_overlay.has_method("start_glaive_debrief_call"):
+				_victory_comm_overlay.start_glaive_debrief_call(out_str == "VICTORY", summary_txt, is_muted)
+				return
+			elif _combat_controller.mission_id == "M02B" and (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY") and _victory_comm_overlay.has_method("start_ghost_trail_debrief_call"):
 				_victory_comm_overlay.start_ghost_trail_debrief_call(out_str == "VICTORY", summary_txt, is_muted)
 				return
 			elif _combat_controller.mission_id == "M02A" and _victory_comm_overlay.has_method("start_starfall_debrief_call"):
 				_victory_comm_overlay.start_starfall_debrief_call(out_str == "VICTORY", summary_txt, is_muted)
 				return
-			elif _combat_controller.mission_id == "M01" and _victory_comm_overlay.has_method("start_victory_call"):
+			elif _combat_controller.mission_id == "M01" and (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY") and _victory_comm_overlay.has_method("start_victory_call"):
 				if _action_window != null and _action_window.has_method("consume_combat_cues"):
 					_action_window.consume_combat_cues([{"cue": "ORBITAL_APPROACH"}])
 				_victory_comm_overlay.start_victory_call(_combat_controller.engine.intel_captured, summary_txt, is_muted)
@@ -5163,6 +5219,7 @@ func _restart_mission() -> void:
 	_selected_speed = "1x"
 	_time_multiplier = 1.0
 	_paused = true
+	_pause_button.disabled = false
 	_pause_button.text = "RESUME"
 	var m_short: String = (
 		"MISSION 02A" if _mission_state.is_operation_starfall()
@@ -6774,7 +6831,25 @@ func _on_holotank_map_mode_changed(is_sys: bool) -> void:
 	)
 
 
+func _is_mission_concluded() -> bool:
+	if _debrief_shown:
+		return true
+	if _combat_controller != null and _combat_controller.outcome != "IN_PROGRESS":
+		return true
+	if _combat_controller == null and _mission_state != null and _mission_state.is_mission_over():
+		return true
+	return false
+
+
 func _toggle_pause() -> void:
+	if _is_mission_concluded():
+		_paused = true
+		if _pause_button != null:
+			_pause_button.disabled = true
+			_pause_button.text = "ENDED"
+		_set_status("MISSION CONCLUDED — OPEN DEBRIEFING OR RETURN TO SECTOR MAP", COLOR_FRIENDLY)
+		_show_debriefing()
+		return
 	_paused = not _paused
 	_pause_button.text = "RESUME" if _paused else "PAUSE"
 	_set_status("SIMULATION PAUSED" if _paused else "SIMULATION RESUMED", COLOR_PREDICTION)

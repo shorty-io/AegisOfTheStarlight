@@ -32,6 +32,9 @@ var _consumed_event_idx: int = 0
 var _fired_trigger_ids: Dictionary = {}
 var _dry_hint_given: bool = false
 var _orbit_ready_announced: bool = false
+var _hyper_ready_announced: bool = false
+var _reinf_warn_announced: bool = false
+var _reinf_spawned: bool = false
 var _pending_cues: Array[Dictionary] = []
 var _cic_log: Array[Dictionary] = []
 
@@ -315,7 +318,69 @@ func _evaluate_outcome() -> void:
 
 	var rules: Dictionary = scenario.victory_rules
 	var rtype: String = str(rules.get("type", ""))
+	# Universal Hyper-Out check when player plots HYPER_OUT and crosses outside the system's hyper-limit
+	if active_intercept_course == "HYPER_OUT" and flagship != null and flagship.is_alive():
+		var f_pos: Vector2 = engine.get_unit_position_lm(flagship_id)
+		var crossed_hl: bool = false
+		if star_system_data != null:
+			var star_dist: float = f_pos.distance_to(star_system_data.star_world_origin_lm)
+			crossed_hl = star_dist >= float(star_system_data.hyper_limit_lm)
+		else:
+			crossed_hl = f_pos.x <= -2.5
+		if crossed_hl:
+			if str(rules.get("type", "")) == "DESTROY_AND_HYPER_OUT":
+				var b_tgt = engine.get_unit(str(rules.get("target_unit_id", "")))
+				if b_tgt != null and b_tgt.status == CombatUnitRef.Status.DESTROYED:
+					var extra_kills: int = 0
+					for uid_k in engine.units:
+						var uk = engine.units[uid_k]
+						if uk.iff == CombatUnitRef.IFF.HOSTILE and uid_k != b_tgt.unit_id and uk.is_neutralized():
+							extra_kills += 1
+					outcome = "VICTORY"
+					outcome_reason = "%s destroyed and Task Force translated safely into hyper! %d/10 protecting Hegemony warships neutralized — Prototype Glaive mass production authorized!" % [b_tgt.display_name, extra_kills]
+				else:
+					outcome = "ESCAPED"
+					outcome_reason = "Task Force translated across the hyper-limit before destroying the primary target."
+			else:
+				outcome = "ESCAPED"
+				outcome_reason = "Task Group translated across the hyper-limit and withdrew from the system."
+			return
+
 	match rtype:
+		"DESTROY_AND_HYPER_OUT":
+			var d_tgt = engine.get_unit(str(rules.get("target_unit_id", "")))
+			if d_tgt != null and d_tgt.status == CombatUnitRef.Status.DESTROYED and not _hyper_ready_announced:
+				_hyper_ready_announced = true
+				engine.log_event("HYPER_OUT_READY", {
+					"target_id": d_tgt.unit_id,
+					"target_name": d_tgt.display_name
+				})
+			var warn_s: float = float(rules.get("reinforcement_warn_s", 0.0))
+			var eta_s: float = float(rules.get("reinforcement_eta_s", 0.0))
+			if warn_s > 0.0 and engine.sim_time >= warn_s and not _reinf_warn_announced:
+				_reinf_warn_announced = true
+				engine.log_event("REINFORCEMENTS_WARNING", {
+					"eta_remaining_s": maxf(0.0, eta_s - engine.sim_time)
+				})
+			if eta_s > 0.0 and engine.sim_time >= eta_s and not _reinf_spawned:
+				_reinf_spawned = true
+				var ships_r: Dictionary = preload("res://scripts/resources/ship_data.gd").create_catalog()
+				var flag_p: Vector2 = engine.get_unit_position_lm(flagship_id)
+				for ri in range(2):
+					var r_id: String = "vhn_main_fleet_%d" % (ri + 1)
+					if not engine.units.has(r_id):
+						var s_key: String = "vhn_tyrant_bb" if ri == 0 else "vhn_hammerfall_bc"
+						var r_u = CombatUnitRef.from_ship_data(r_id, ships_r.get(s_key, null), {
+							"display_name": "VHN Tyrant (BB) [MAIN FLEET]" if ri == 0 else "VHN Dreadspire (BC) [MAIN FLEET]",
+							"faction_id": "VHN",
+							"iff": CombatUnitRef.IFF.HOSTILE,
+							"ai_behavior": CombatUnitRef.AIBehavior.RAIDER_CRUISER
+						})
+						if engine._missile_catalog.has("vhn_scythe"):
+							r_u.strike_missile_data = engine._missile_catalog["vhn_scythe"]
+							r_u.strike_range_lm = float(r_u.strike_missile_data.max_range_lm)
+						engine.add_unit(r_u, flag_p + Vector2(6.5, -1.8 if ri == 0 else 1.8), Vector2(-0.015, 0.0))
+				engine.log_event("REINFORCEMENTS_ARRIVED", {"count": 2})
 		"DESTROY_TARGET":
 			var tgt = engine.get_unit(str(rules.get("target_unit_id", "")))
 			if tgt != null and tgt.status == CombatUnitRef.Status.DESTROYED:
@@ -1080,6 +1145,13 @@ func _event_to_cic_line(ev: Dictionary) -> String:
 			return "[INTEL] BOARDING COMPLETE: %s unmasked as %s — nav-cores secured!" % [d.get("true_name", ""), d.get("faction_id", "")]
 		"ORBIT_OBJECTIVE_READY":
 			return "[ASTROGATOR] Space clear — click %s on the Holotank or Plot Orbit in Astrogator to complete mission!" % d.get("body_name", "target planet")
+		"HYPER_OUT_READY":
+			return "[ASTROGATOR] %s DESTROYED! Plot HYPER OUT in Astrogator to extract before Veridian main fleet intercepts!" % d.get("target_name", "Primary target")
+		"REINFORCEMENTS_WARNING":
+			var rw_s: int = int(float(d.get("eta_remaining_s", 300.0)))
+			return "[SENSORS] OVERWHELMING VHN MAIN FLEET INBOUND FROM VERIDIAN II — INTERCEPT IN %02d:%02d! EXTRACT NOW!" % [rw_s / 60, rw_s % 60]
+		"REINFORCEMENTS_ARRIVED":
+			return "[SENSORS] VHN MAIN FLEET VANGUARD (BATTLESHIP + BATTLECRUISER) HAS ENTERED WEAPON RANGE — HYPER OUT IMMEDIATELY!"
 		"MISSILE_PD_KILLED":
 			return "[PD] Point-defense kill protecting %s" % d.get("target_id", "")
 		"MISSILE_IMPACTED":

@@ -36,6 +36,51 @@ const BRIEFING_SEGMENTS: Array[Dictionary] = [
 	}
 ]
 
+const BRIEFING_SEGMENTS_M03: Array[Dictionary] = [
+	{
+		"clip": "briefing_m03_01",
+		"portrait": "admiral_vance",
+		"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+		"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+		"sub": "[ADM. VANCE] \"Commander. We have taken heavy losses in Veridian, and Republic forces have been forced to abandon the system. Alcyone has filed a formal pledge for intervention with the United Star Federation over Vaelor's unlawful breach of the armistice.\""
+	},
+	{
+		"clip": "briefing_m03_02",
+		"portrait": "admiral_vance",
+		"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+		"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+		"sub": "[ADM. VANCE] \"Predictably, Vaelor claims to the USF that Alcyone abused its power in Veridian and forced them to intervene. Utter nonsense — but we all know how slowly the mills of the USF grind. No outside help is coming anytime soon.\""
+	},
+	{
+		"clip": "briefing_m03_03",
+		"portrait": "clara_thorne",
+		"speaker_1": "COMMANDER CLARA THORNE",
+		"speaker_2": "REPUBLIC NAVAL INTELLIGENCE  (RNI)",
+		"sub": "[CMDR. THORNE] \"Intelligence from Veridian survivors confirms the Hegemony has fielded a new two-stage strike missile that vastly outreaches our Starlances. Against our current armament, their battlecruisers are nearly invulnerable.\""
+	},
+	{
+		"clip": "briefing_m03_04",
+		"portrait": "dr_lindqvist",
+		"speaker_1": "DR. HENRIK LINDQVIST",
+		"speaker_2": "ALCYONE NAVY R&D DIRECTORATE  (BUWEAPS)",
+		"sub": "[DR. LINDQVIST] \"Navy R&D has been secretly working on a two-stage strike missile. Given the crisis, we cobbled everything together to build prototypes of the Glaive. At 10.2 lm, we believe it will match and edge out the Hegemony's new weapon.\""
+	},
+	{
+		"clip": "briefing_m03_05",
+		"portrait": "admiral_vance",
+		"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+		"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+		"sub": "[ADM. VANCE] \"We only produced enough Glaives for two light battlecruisers and four destroyers. Task Group 14.2 will join RANS Valiant, Defiant, and Halcyon in Vespera to load your prototypes.\""
+	},
+	{
+		"clip": "briefing_m03_06",
+		"portrait": "clara_thorne",
+		"speaker_1": "COMMANDER CLARA THORNE",
+		"speaker_2": "REPUBLIC NAVAL INTELLIGENCE  (RNI)",
+		"sub": "[CMDR. THORNE] \"Vaelor is building an orbital defense fortress at Veridian's New Geneva jump gate, guarded by a task force of unknown size. Infiltrate via hyperspace, destroy the construction, take out as many escorts as you can, and hyper out before the Veridian main fleet intercepts you.\""
+	}
+]
+
 const VIDEO_BRIEFING_PATH: String = "res://assets/video/briefing_m01.ogv"
 const VIDEO_BRIEFING_PATH_M02A: String = "res://assets/video/briefing_m02a.ogv"
 
@@ -64,6 +109,7 @@ var _tex_closed: Texture2D
 var _tex_mid: Texture2D
 var _tex_open: Texture2D
 var _tex_blink: Texture2D
+var _portrait_sets: Dictionary = {}
 var _feed_overlay: SubspaceFeedOverlay
 var _subtitle_label: Label
 var _status_label: Label
@@ -196,6 +242,8 @@ func _active_video_path() -> String:
 		return VIDEO_BRIEFING_PATH_M02A
 	if mission_id == "mission_02b":
 		return "res://assets/video/briefing_m02b.ogv"
+	if mission_id == "mission_03":
+		return "res://assets/video/briefing_m03.ogv"
 	return VIDEO_BRIEFING_PATH
 
 
@@ -206,6 +254,51 @@ func _active_subtitle_cues() -> Array[Dictionary]:
 		return [
 			{"t": 0.0, "sub": "[ADM. VANCE] \"Warspite, deploy to neutral New Geneva. Strict rules of engagement—do not fire on unverified civilian or Kagura ships.\""},
 			{"t": 6.5, "sub": "[CMDR. THORNE] \"Move Spectre within four light-minutes to scan each convoy, unmask the blockade runner, and force it to surrender with its nav-core intact.\""}
+		]
+	if mission_id == "mission_03":
+		return [
+			{
+				"t": 0.0,
+				"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+				"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+				"sub": "[ADM. VANCE] \"Commander, we took heavy losses in Veridian and had to abandon the system. Alcyone has filed a pledge for intervention with the United Star Federation over the Hegemony's unlawful breach of the armistice.\""
+			},
+			{
+				"t": 15.0,
+				"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+				"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+				"sub": "[ADM. VANCE] \"The Hegemony told the Federation that Alcyone abused its power in Veridian, forcing them to intervene. That is utter nonsense. Still, the mills of the Federation grind slowly.\""
+			},
+			{
+				"t": 28.6,
+				"speaker_1": "COMMANDER CLARA THORNE",
+				"speaker_2": "REPUBLIC NAVAL INTELLIGENCE  (RNI)",
+				"sub": "[CMDR. THORNE] \"Intelligence from Veridian survivors shows the Hegemony has a new strike missile that far outreaches ours—rendering them almost invulnerable to our current armament.\""
+			},
+			{
+				"t": 43.2,
+				"speaker_1": "DR. HENRIK LINDQVIST",
+				"speaker_2": "ALCYONE NAVY R&D DIRECTORATE  (BUWEAPS)",
+				"sub": "[DR. LINDQVIST] \"Dr. Henrik Lindqvist, Navy Research and Development. We were secretly building a two-stage strike missile. Given our dire situation, we cobbled everything together into prototypes called the Glaive.\""
+			},
+			{
+				"t": 57.5,
+				"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+				"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+				"sub": "[ADM. VANCE] \"We only built enough Glaives for two light battlecruisers and four destroyers. Meet Valiant, Halcyon, and Defiant in Vespera to arm your task force.\""
+			},
+			{
+				"t": 70.1,
+				"speaker_1": "COMMANDER CLARA THORNE",
+				"speaker_2": "REPUBLIC NAVAL INTELLIGENCE  (RNI)",
+				"sub": "[CMDR. THORNE] \"The Hegemony is constructing an orbital defense at the Veridian jump gate toward New Geneva, guarded by a task force of unknown size. Infiltrate via hyperspace and emerge close to the construction site.\""
+			},
+			{
+				"t": 85.1,
+				"speaker_1": "COMMANDER CLARA THORNE",
+				"speaker_2": "REPUBLIC NAVAL INTELLIGENCE  (RNI)",
+				"sub": "[CMDR. THORNE] \"Destroy the construction, take out as many of the protecting task force as you can, and hyper out before the overwhelming Veridian fleet intercepts you. Prove the multistage Glaive works so we can begin mass production.\""
+			}
 		]
 	return VIDEO_SUBTITLE_CUES
 
@@ -349,12 +442,16 @@ func _process(delta: float) -> void:
 	if video_playing:
 		var vt: float = _video_player.stream_position
 		var cues: Array[Dictionary] = _active_subtitle_cues()
-		var active_sub: String = cues[0]["sub"]
+		var active_cue: Dictionary = cues[0]
 		for cue in cues:
 			if vt >= float(cue["t"]):
-				active_sub = cue["sub"]
+				active_cue = cue
+		var active_sub: String = str(active_cue["sub"])
 		if _subtitle_label.text != active_sub:
 			_subtitle_label.text = active_sub
+		if _feed_overlay != null and active_cue.has("speaker_1"):
+			_feed_overlay.speaker_line_1 = str(active_cue["speaker_1"])
+			_feed_overlay.speaker_line_2 = str(active_cue.get("speaker_2", ""))
 
 	# Natural eye-blink cycle (every 3.0-5.0s, 0.14s blink)
 	if _blink_duration > 0.0:
@@ -399,7 +496,7 @@ func _process(delta: float) -> void:
 
 func _play_next_segment() -> void:
 	_segment_index += 1
-	if mission_id != "mission_01":
+	if mission_id != "mission_01" and mission_id != "mission_03":
 		var cues: Array[Dictionary] = _active_subtitle_cues()
 		if _segment_index >= cues.size():
 			_speaking = false
@@ -415,7 +512,8 @@ func _play_next_segment() -> void:
 		_segment_pause_timer = 6.0
 		return
 
-	if _segment_index >= BRIEFING_SEGMENTS.size():
+	var seg_list: Array[Dictionary] = BRIEFING_SEGMENTS_M03 if mission_id == "mission_03" else BRIEFING_SEGMENTS
+	if _segment_index >= seg_list.size():
 		_speaking = false
 		if _feed_overlay != null:
 			_feed_overlay.transmission_ended = true
@@ -423,9 +521,14 @@ func _play_next_segment() -> void:
 		_status_label.add_theme_color_override("font_color", COLOR_FRIENDLY)
 		return
 
-	var seg: Dictionary = BRIEFING_SEGMENTS[_segment_index]
+	var seg: Dictionary = seg_list[_segment_index]
+	if seg.has("portrait"):
+		_set_active_portrait_set(str(seg["portrait"]))
+	if _feed_overlay != null and seg.has("speaker_1"):
+		_feed_overlay.speaker_line_1 = str(seg["speaker_1"])
+		_feed_overlay.speaker_line_2 = str(seg.get("speaker_2", ""))
 	_subtitle_label.text = seg["sub"]
-	_status_label.text = "ENCRYPTED BRIEFING IN PROGRESS  (%d / %d)" % [_segment_index + 1, BRIEFING_SEGMENTS.size()]
+	_status_label.text = "ENCRYPTED BRIEFING IN PROGRESS  (%d / %d)" % [_segment_index + 1, seg_list.size()]
 	_status_label.add_theme_color_override("font_color", COLOR_GOLD)
 
 	if _muted or DisplayServer.get_name().to_lower().contains("headless"):
@@ -485,19 +588,37 @@ func _load_texture_variant(base_name: String) -> Texture2D:
 	return null
 
 
+func _set_active_portrait_set(base_name: String) -> void:
+	if not _portrait_sets.has(base_name):
+		var c_tex: Texture2D = _load_texture_variant(base_name)
+		var m_tex: Texture2D = _load_texture_variant(base_name + "_mid")
+		var o_tex: Texture2D = _load_texture_variant(base_name + "_open")
+		var b_tex: Texture2D = _load_texture_variant(base_name + "_blink")
+		_portrait_sets[base_name] = {
+			"closed": c_tex,
+			"mid": m_tex if m_tex != null else c_tex,
+			"open": o_tex if o_tex != null else (m_tex if m_tex != null else c_tex),
+			"blink": b_tex if b_tex != null else c_tex
+		}
+	var pset: Dictionary = _portrait_sets[base_name]
+	_tex_closed = pset["closed"]
+	_tex_mid = pset["mid"]
+	_tex_open = pset["open"]
+	_tex_blink = pset["blink"]
+	if is_instance_valid(_portrait_rect) and _tex_closed != null:
+		_portrait_rect.texture = _tex_closed
+
+
 func _load_portraits() -> void:
 	if mission_id == "mission_02a" or mission_id == "mission_02b":
 		_tex_closed = _load_texture_variant("starfall_briefing_duo")
 		_tex_mid = _tex_closed
 		_tex_open = _tex_closed
 		_tex_blink = _tex_closed
+		if is_instance_valid(_portrait_rect) and _tex_closed != null:
+			_portrait_rect.texture = _tex_closed
 	else:
-		_tex_closed = _load_texture_variant("admiral_vance")
-		_tex_mid = _load_texture_variant("admiral_vance_mid")
-		_tex_open = _load_texture_variant("admiral_vance_open")
-		_tex_blink = _load_texture_variant("admiral_vance_blink")
-	if is_instance_valid(_portrait_rect) and _tex_closed != null:
-		_portrait_rect.texture = _tex_closed
+		_set_active_portrait_set("admiral_vance")
 
 
 func _make_style(fill: Color, edge: Color, radius: int = 8, pad: int = 12) -> StyleBoxFlat:
@@ -567,12 +688,16 @@ func _build_ui() -> void:
 	)
 	hdr_left.add_child(_make_label(recipient_line, 11, COLOR_GHOST))
 	hdr_left.add_child(_make_label(
-		"MISSION 02A: OPERATION STARFALL  —  EYES-ONLY BRIEFING"
-		if mission_id == "mission_02a"
+		"MISSION 03: OPERATION GLAIVE  —  EYES-ONLY BRIEFING"
+		if mission_id == "mission_03"
 		else (
-			"MISSION 02B: GHOST TRAIL  —  EYES-ONLY BRIEFING"
-			if mission_id == "mission_02b"
-			else "MISSION 01: DIPLOMATIC IMMUNITY  —  EYES-ONLY BRIEFING"
+			"MISSION 02A: OPERATION STARFALL  —  EYES-ONLY BRIEFING"
+			if mission_id == "mission_02a"
+			else (
+				"MISSION 02B: GHOST TRAIL  —  EYES-ONLY BRIEFING"
+				if mission_id == "mission_02b"
+				else "MISSION 01: DIPLOMATIC IMMUNITY  —  EYES-ONLY BRIEFING"
+			)
 		),
 		18,
 		COLOR_TEXT
@@ -624,13 +749,20 @@ func _build_ui() -> void:
 	_portrait_rect.offset_bottom = 8.0
 	clip_box.add_child(_portrait_rect)
 
+	var video_aspect: AspectRatioContainer = AspectRatioContainer.new()
+	video_aspect.ratio = 16.0 / 9.0
+	video_aspect.stretch_mode = AspectRatioContainer.STRETCH_COVER
+	video_aspect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	clip_box.add_child(video_aspect)
+
 	_video_player = VideoStreamPlayer.new()
 	_video_player.expand = true
 	_video_player.buffering_msec = 500
 	_video_player.visible = false
-	_video_player.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_video_player.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_video_player.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_video_player.finished.connect(_on_video_finished)
-	clip_box.add_child(_video_player)
+	video_aspect.add_child(_video_player)
 
 	_feed_overlay = SubspaceFeedOverlay.new()
 	if mission_id == "mission_02a" or mission_id == "mission_02b":
@@ -657,7 +789,44 @@ func _build_ui() -> void:
 	rcol.add_theme_constant_override("separation", 10)
 	right_panel.add_child(rcol)
 
-	if mission_id == "mission_02a":
+	if mission_id == "mission_03":
+		rcol.add_child(_make_label("TACTICAL SUMMARY  ·  VERIDIAN SYSTEM (NEW GENEVA GATE)", 11, COLOR_GHOST))
+
+		rcol.add_child(_make_label("COMBINED GLAIVE TASK FORCE (VESPERA RENDEZVOUS)", 10, COLOR_MUTED))
+		rcol.add_child(_make_label(
+			"• RANS Warspite (CL-14) & RANS Valiant (BC-18)\n• RANS Spitfire (DD-42), Gallant (DD-47), Defiant (DD-51), Halcyon (DD-54)\n• All hulls outfitted with Prototype RANS-M3 Glaive (2-Stage, 10.2 lm)",
+			11,
+			COLOR_TEXT,
+			true
+		))
+
+		rcol.add_child(HSeparator.new())
+		rcol.add_child(_make_label("STRATEGIC CONTEXT  (POST-VERIDIAN)", 10, COLOR_ALERT))
+		rcol.add_child(_make_label(
+			"Veridian abandoned; USF intervention stalled by Vaelor disinformation. Hegemony is fortifying the New Geneva jump gate under guard by a task force of unknown size.",
+			11,
+			COLOR_GOLD,
+			true
+		))
+
+		rcol.add_child(HSeparator.new())
+		rcol.add_child(_make_label("PRIMARY OBJECTIVE", 10, COLOR_MUTED))
+		rcol.add_child(_make_label(
+			"Infiltrate via hyperspace, destroy the Gate Bastion orbital construction, inflict maximum losses on the guarding task force, and HYPER OUT before the Veridian main fleet intercepts you.",
+			11,
+			COLOR_FRIENDLY,
+			true
+		))
+
+		rcol.add_child(HSeparator.new())
+		rcol.add_child(_make_label("STANDING ORDERS", 10, COLOR_MUTED))
+		rcol.add_child(_make_label(
+			"• Exploit Glaive 10.2 lm standoff advantage vs Vaelor Scythes (9.4 lm)\n• Destroy Gate Bastion Construction (ODP-NG)\n• Plot HYPER OUT in Astrogator before Veridian main fleet arrives (T+25:00)",
+			11,
+			COLOR_MUTED,
+			true
+		))
+	elif mission_id == "mission_02a":
 		rcol.add_child(_make_label("TACTICAL SUMMARY  ·  TARSIS REACH", 11, COLOR_GHOST))
 
 		rcol.add_child(_make_label("TASK GROUP 14.2  (REINFORCED)", 10, COLOR_MUTED))

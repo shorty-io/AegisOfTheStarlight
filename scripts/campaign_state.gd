@@ -20,6 +20,8 @@ var m02b_escaped_warning: bool = false
 var m02a_depot_intact: bool = false
 var m02a_hammerfall_intact: bool = true
 var m03_glaive_salvo_allocation: int = 6
+var m03_bastion_survived: bool = false
+var m03_glaive_validated: bool = false
 var veridian_event_pending: bool = false
 var veridian_event_seen: bool = false
 var faction_modifiers: Dictionary = {}
@@ -65,12 +67,12 @@ const MISSION_CATALOG: Dictionary = {
 	},
 	"mission_03": {
 		"id": "mission_03",
-		"title": "MISSION 03: DEFENSE OF THE FRONTIER",
+		"title": "MISSION 03: OPERATION GLAIVE",
 		"system_id": "vespera",
-		"branch_label": "ACT II — OPEN WARFARE",
-		"summary": "With the Veridian Armistice Line shattered and Vaelor fielding two-stage standoff missiles, Task Group 14.2 deploys to Vespera to anchor the Republic frontier.",
-		"scene_path": "",
-		"playable": false
+		"branch_label": "ACT II — PROTOTYPE GLAIVE TRIAL",
+		"summary": "Infiltrate Veridian via hyperspace with the reinforced Vespera taskforce (2 CL/BC + 4 DD, prototype 2-stage Glaives). Destroy the Hegemony jump-gate fortress construction and hyper out before main fleet elements intercept.",
+		"scene_path": "res://scenes/bridge_ui_mockup.tscn",
+		"playable": true
 	}
 }
 
@@ -101,6 +103,8 @@ func set_commander_profile(profile: Resource, reset_progress: bool = false) -> v
 		m02a_depot_intact = false
 		m02a_hammerfall_intact = true
 		m03_glaive_salvo_allocation = 6
+		m03_bastion_survived = false
+		m03_glaive_validated = false
 		veridian_event_pending = false
 		veridian_event_seen = false
 		faction_modifiers.clear()
@@ -128,6 +132,11 @@ const ACT1_BRANCH_MISSIONS: Array[String] = ["mission_02a", "mission_02b"]
 
 
 func get_mission_for_system(system_id: String) -> Dictionary:
+	# Prioritize the currently active mission if it lives on this system (e.g. mission_03 over story_veridian on Veridian)
+	if unlocked_missions.has(active_mission_id):
+		var active_def: Dictionary = MISSION_CATALOG.get(active_mission_id, {})
+		if active_def.get("system_id", "") == system_id:
+			return active_def
 	for mid in unlocked_missions:
 		var mdef: Dictionary = MISSION_CATALOG.get(mid, {})
 		if mdef.get("system_id", "") == system_id:
@@ -246,6 +255,8 @@ func record_mission_02a_result(
 		m02a_depot_intact = false
 		m02a_hammerfall_intact = not hammerfall_crippled
 		m03_glaive_salvo_allocation = 6
+		m03_bastion_survived = false
+		m03_glaive_validated = false
 		set_faction_modifier("VHN", "industry", -2)
 		set_faction_modifier("VHN", "economy", -1)
 		_add_log("M02A DECISIVE VICTORY: Depot 09 (Anvil Station) destroyed in Tarsis Reach! -2 VHN Industry, -1 VHN Economy. R&D buys time for full Glaive prototype batch (6 salvos).")
@@ -275,6 +286,36 @@ func mark_veridian_event_seen() -> void:
 	_unlock_mission("mission_03")
 	if active_mission_id == "mission_02a" or active_mission_id == "story_veridian":
 		active_mission_id = "mission_03"
+	save_campaign()
+	campaign_updated.emit()
+
+
+func record_mission_03_result(
+	outcome: String,
+	bastion_destroyed: bool,
+	escorts_killed: int = 0,
+	sim_time_seconds: float = 0.0
+) -> void:
+	if outcome != "VICTORY" and outcome != "ESCAPED":
+		return
+	completed_missions["mission_03"] = {
+		"outcome": outcome,
+		"bastion_destroyed": bastion_destroyed,
+		"escorts_killed": escorts_killed,
+		"sim_time_seconds": sim_time_seconds
+	}
+	if outcome == "VICTORY" and bastion_destroyed:
+		m03_bastion_survived = false
+		m03_glaive_validated = true
+		add_faction_modifier("RANS", "political_will", 1)
+		add_faction_modifier("VHN", "industry", -1)
+		_add_log("M03 DECISIVE VICTORY: Gate Bastion destroyed in Veridian (%d/10 Hegemony escorts neutralized)! Prototype Glaive concept validated for mass production (+1 RANS Will, -1 VHN Industry)." % escorts_killed)
+	else:
+		m03_bastion_survived = true
+		m03_glaive_validated = false
+		add_faction_modifier("VHN", "political_will", 1)
+		add_faction_modifier("RANS", "political_will", -1)
+		_add_log("M03 TACTICAL WITHDRAWAL: Task Force extracted from Veridian before destroying Gate Bastion (+1 VHN Will, -1 RANS Will) — New Geneva jump gate fortified, Glaive fleet retrofit delayed.")
 	save_campaign()
 	campaign_updated.emit()
 
@@ -353,6 +394,18 @@ func get_mission_consequence_lines(mission_id: String, outcome: String) -> Array
 			"• Rushed Prototype Penalty: Warspite receives only an emergency Glaive batch (%d salvos) in Mission 03." % m03_glaive_salvo_allocation,
 			"• VHN Hammerfall remains operational for Act II; Strategic shift: +1 VHN Political Will, -1 RANS Political Will."
 		]
+	elif mid == "m03" or mid == "mission_03":
+		if outcome == "VICTORY":
+			return [
+				"• New Geneva jump-gate orbital fortress construction destroyed — Hegemony blockade denied.",
+				"• Prototype RANS-M3 Glaive two-stage standoff missile validated in live combat!",
+				"• Admiralty authorizes full-scale Glaive mass production and fleet-wide retrofit (+1 RANS Will, -1 VHN Industry)."
+			]
+		return [
+			"• WARNING: Gate Bastion construction survived — Hegemony completes fortification and seals the New Geneva jump gate.",
+			"• Prototype Glaive telemetry incomplete: full fleet-wide retrofit delayed (reduced Glaive availability in Mission 04).",
+			"• Strategic shift: +1 VHN Political Will, -1 RANS Political Will."
+		]
 	elif mid == "m01" or mid == "mission_01":
 		if m01_intel_captured:
 			return [
@@ -389,6 +442,8 @@ func reset_campaign(keep_commander: bool = false) -> void:
 	m02a_depot_intact = false
 	m02a_hammerfall_intact = true
 	m03_glaive_salvo_allocation = 6
+	m03_bastion_survived = false
+	m03_glaive_validated = false
 	veridian_event_pending = false
 	veridian_event_seen = false
 	faction_modifiers.clear()
@@ -423,6 +478,8 @@ func to_dict() -> Dictionary:
 		"m02a_depot_intact": m02a_depot_intact,
 		"m02a_hammerfall_intact": m02a_hammerfall_intact,
 		"m03_glaive_salvo_allocation": m03_glaive_salvo_allocation,
+		"m03_bastion_survived": m03_bastion_survived,
+		"m03_glaive_validated": m03_glaive_validated,
 		"veridian_event_pending": veridian_event_pending,
 		"veridian_event_seen": veridian_event_seen,
 		"faction_modifiers": faction_modifiers,
@@ -455,6 +512,8 @@ func from_dict(data: Dictionary) -> void:
 	m02a_depot_intact = bool(data.get("m02a_depot_intact", false))
 	m02a_hammerfall_intact = bool(data.get("m02a_hammerfall_intact", true))
 	m03_glaive_salvo_allocation = int(data.get("m03_glaive_salvo_allocation", 6))
+	m03_bastion_survived = bool(data.get("m03_bastion_survived", false))
+	m03_glaive_validated = bool(data.get("m03_glaive_validated", false))
 	veridian_event_pending = bool(data.get("veridian_event_pending", false))
 	veridian_event_seen = bool(data.get("veridian_event_seen", false))
 	if completed_missions.has("mission_02a"):

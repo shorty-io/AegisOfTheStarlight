@@ -473,10 +473,10 @@ static func build_ods_ironwatch() -> Dictionary:
 		"",
 		false,
 		[
-			Vector2(24.0, -24.0),
-			Vector2(24.0, 24.0),
-			Vector2(-24.0, -24.0),
-			Vector2(-24.0, 24.0),
+			Vector2(12.0, -12.0),
+			Vector2(12.0, 12.0),
+			Vector2(-12.0, -12.0),
+			Vector2(-12.0, 12.0),
 			Vector2(38.0, 0.0),
 			Vector2(-38.0, 0.0),
 			Vector2(0.0, 38.0),
@@ -497,6 +497,150 @@ static func build_ods_ironwatch() -> Dictionary:
 		st_root.add_child(beacon_light)
 		return glb_result
 	return build_anvil_station()
+
+
+static func build_gate_bastion_construction() -> Dictionary:
+	# Vaelor Hegemony Orbital Defense Fortress under construction at Veridian's New Geneva Jump Gate.
+	# Hybrid: PBR ods_ironwatch.glb core tinted for Vaelor + procedural construction trusses, gantries, hazard strobes & welding arcs.
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/ods_ironwatch.glb",
+		28.0,
+		Color(1.0, 0.58, 0.28, 1.0),
+		Color(1.0, 0.24, 0.10, 0.90),
+		Color(1.0, 0.38, 0.18),
+		true,
+		[],
+		0.0,
+		"",
+		false,
+		[
+			Vector2(11.0, 0.0),
+			Vector2(-11.0, 0.0),
+			Vector2(0.0, 11.0),
+			Vector2(0.0, -11.0),
+			Vector2(3.2, -3.2),
+			Vector2(3.2, 3.2),
+			Vector2(-3.2, -3.2),
+			Vector2(-3.2, 3.2)
+		],
+		false,
+		true,
+		0.72,
+		true
+	)
+	if glb_result.is_empty():
+		return build_anvil_station()
+
+	var st_root: Node3D = glb_result["root"] as Node3D
+	var rig: Node3D = Node3D.new()
+	rig.name = "ConstructionScaffolding"
+	st_root.add_child(rig)
+
+	# Dark industrial girder steel + hazard yellow-amber struts
+	var girder_mat: StandardMaterial3D = StandardMaterial3D.new()
+	girder_mat.albedo_color = Color(0.18, 0.20, 0.23)
+	girder_mat.metallic = 0.78
+	girder_mat.roughness = 0.42
+
+	var hazard_mat: StandardMaterial3D = StandardMaterial3D.new()
+	hazard_mat.albedo_color = Color(0.86, 0.56, 0.12)
+	hazard_mat.metallic = 0.35
+	hazard_mat.roughness = 0.45
+
+	var beacon_mat: StandardMaterial3D = StandardMaterial3D.new()
+	beacon_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	beacon_mat.albedo_color = Color(1.0, 0.62, 0.12)
+	beacon_mat.emission_enabled = true
+	beacon_mat.emission = Color(1.0, 0.55, 0.08)
+	beacon_mat.emission_energy_multiplier = 4.2
+
+	var weld_mat: StandardMaterial3D = StandardMaterial3D.new()
+	weld_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	weld_mat.albedo_color = Color(0.75, 0.94, 1.0)
+	weld_mat.emission_enabled = true
+	weld_mat.emission = Color(0.45, 0.85, 1.0)
+	weld_mat.emission_energy_multiplier = 7.5
+
+	# 1. Six radial construction gantry towers around the unfinished perimeter (with an open unbuilt gap on one side)
+	var tower_angles: Array[float] = [0.15, 1.15, 2.15, 3.25, 4.35, 5.25]
+	var ring_r: float = 13.8
+	var tower_mesh: BoxMesh = BoxMesh.new()
+	tower_mesh.size = Vector3(0.42, 13.5, 0.42)
+	tower_mesh.material = girder_mat
+	var strut_mesh: BoxMesh = BoxMesh.new()
+	strut_mesh.size = Vector3(0.24, 0.24, 5.4)
+	strut_mesh.material = hazard_mat
+	var beacon_mesh: SphereMesh = SphereMesh.new()
+	beacon_mesh.radius = 0.32
+	beacon_mesh.height = 0.64
+	beacon_mesh.material = beacon_mat
+
+	for ti in range(tower_angles.size()):
+		var ang: float = tower_angles[ti]
+		var tx: float = cos(ang) * ring_r
+		var tz: float = sin(ang) * ring_r
+		var t_node: MeshInstance3D = MeshInstance3D.new()
+		t_node.mesh = tower_mesh
+		t_node.position = Vector3(tx, 0.6, tz)
+		rig.add_child(t_node)
+
+		# Cantilevered crane boom reaching inward over the unfinished fortress deck
+		if ti % 2 == 0:
+			var boom: MeshInstance3D = MeshInstance3D.new()
+			boom.mesh = strut_mesh
+			boom.position = Vector3(tx * 0.82, 6.8, tz * 0.82)
+			boom.look_at_from_position(boom.position, Vector3(0.0, 6.8, 0.0), Vector3.UP)
+			rig.add_child(boom)
+
+		# Amber hazard beacon atop each gantry
+		var b_top: MeshInstance3D = MeshInstance3D.new()
+		b_top.mesh = beacon_mesh
+		b_top.position = Vector3(tx, 7.6, tz)
+		rig.add_child(b_top)
+
+	# 2. Partial unfinished structural ring girders connecting adjacent towers (leaving 2 open construction bays)
+	for seg_i in [0, 1, 3, 4]:
+		var a0: float = tower_angles[seg_i]
+		var a1: float = tower_angles[(seg_i + 1) % tower_angles.size()]
+		var p0: Vector3 = Vector3(cos(a0) * ring_r, 0.0, sin(a0) * ring_r)
+		var p1: Vector3 = Vector3(cos(a1) * ring_r, 0.0, sin(a1) * ring_r)
+		var seg_len: float = p0.distance_to(p1)
+		var beam_m: BoxMesh = BoxMesh.new()
+		beam_m.size = Vector3(0.28, 0.28, seg_len)
+		beam_m.material = girder_mat
+		for y_lvl in [-4.2, 5.2]:
+			var bm: MeshInstance3D = MeshInstance3D.new()
+			bm.mesh = beam_m
+			var mid: Vector3 = (p0 + p1) * 0.5 + Vector3(0.0, y_lvl, 0.0)
+			bm.look_at_from_position(mid, p1 + Vector3(0.0, y_lvl, 0.0), Vector3.UP)
+			rig.add_child(bm)
+
+	# 3. Three intense blue-white welding arc hotspots on unfinished hull seams
+	var weld_mesh: SphereMesh = SphereMesh.new()
+	weld_mesh.radius = 0.48
+	weld_mesh.height = 0.96
+	weld_mesh.material = weld_mat
+	for wp in [Vector3(7.2, 2.4, 5.6), Vector3(-6.4, 3.1, -6.2), Vector3(2.8, -2.5, -8.1)]:
+		var wn: MeshInstance3D = MeshInstance3D.new()
+		wn.mesh = weld_mesh
+		wn.position = wp
+		rig.add_child(wn)
+		var wl: OmniLight3D = OmniLight3D.new()
+		wl.light_color = Color(0.45, 0.85, 1.0)
+		wl.light_energy = 2.6
+		wl.omni_range = 14.0
+		wl.position = wp
+		rig.add_child(wl)
+
+	# Warm Vaelor industrial work-lamp illumination
+	var work_light: OmniLight3D = OmniLight3D.new()
+	work_light.light_color = Color(1.0, 0.52, 0.18)
+	work_light.light_energy = 2.2
+	work_light.omni_range = 34.0
+	work_light.position = Vector3(0.0, 10.0, 0.0)
+	rig.add_child(work_light)
+
+	return glb_result
 
 
 static func build_anvil_station() -> Dictionary:
@@ -1483,7 +1627,8 @@ static func _try_load_glb_ship(
 	var model_3d: Node3D = null
 	var aabb: AABB = AABB()
 	var hull_verts: PackedVector3Array = PackedVector3Array()
-	var cached_entry: Dictionary = _ship_glb_cache.get(res_path, {})
+	var cache_key: String = "%s|%.2f|%.1f|%s" % [res_path, target_length, yaw_override_deg, str(keep_largest_island)]
+	var cached_entry: Dictionary = _ship_glb_cache.get(cache_key, {})
 	if not cached_entry.is_empty() and is_instance_valid(cached_entry.get("template", null)):
 		model_3d = (cached_entry["template"] as Node3D).duplicate() as Node3D
 		aabb = cached_entry["aabb"]
@@ -1524,7 +1669,7 @@ static func _try_load_glb_ship(
 			template_3d.position = -rot_c
 		if not skip_pd_turrets:
 			_collect_mesh_vertices(template_3d, template_3d.transform, hull_verts)
-		_ship_glb_cache[res_path] = {
+		_ship_glb_cache[cache_key] = {
 			"template": template_3d,
 			"aabb": aabb,
 			"hull_verts": hull_verts

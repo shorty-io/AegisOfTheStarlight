@@ -32,6 +32,11 @@ func build_engine(seed_value: int = 20260301):
 		var sdata: Resource = ships.get(ship_key, null) if not ship_key.is_empty() else null
 		var cfg: Dictionary = spec.get("config", {}).duplicate(true)
 		var unit = CombatUnitRef.from_ship_data(str(spec["unit_id"]), sdata, cfg)
+		if cfg.has("strike_missile_id"):
+			var smid: String = str(cfg["strike_missile_id"])
+			if engine._missile_catalog.has(smid):
+				unit.strike_missile_data = engine._missile_catalog[smid]
+				unit.strike_range_lm = float(unit.strike_missile_data.max_range_lm)
 		if spec.has("cold_start_delay_s"):
 			unit.cold_start_ready_time = -1.0
 		if spec.has("escape_accel_mps2"):
@@ -505,5 +510,297 @@ static func create_mission_02b():
 		"type": "CAPTURE_OR_NEUTRALIZE_TARGET",
 		"target_unit_id": "qship",
 		"require_all_hostiles_neutralized": true
+	}
+	return s
+
+
+static func create_mission_03(glaive_salvos: int = 6, hammerfall_intact: bool = true):
+	var s = new()
+	s.mission_id = "M03"
+	s.mission_title = "MISSION 03: OPERATION GLAIVE"
+	s.flagship_id = "warspite"
+	s.star_system_data = StarSystemData.create_veridian_system()
+	var flag_salvos: int = clampi(glaive_salvos, 2, 6)
+	var bc_salvos: int = maxi(4, flag_salvos)
+	var dd_salvos: int = 4 if flag_salvos >= 4 else 3
+	s.unit_specs = [
+		# --- Friendly Combined Task Force (2 Light Battlecruisers + 4 Destroyers, all armed with Prototype RANS-M3 Glaive) ---
+		# Translated out of hyper right inside Veridian's 12.2 lm hyper-limit (~12.11 lm from star) for rapid hit-and-run extraction!
+		{
+			"unit_id": "warspite",
+			"ship_key": "rans_warspite_cl",
+			"pos_lm": Vector2(-1.05, 0.0),
+			"vel_c": Vector2(0.002, 0.0),
+			"config": {
+				"display_name": "RANS Warspite (CL-14)",
+				"is_flagship": true,
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.PLAYER_CONTROLLED,
+				"strike_missile_id": "rans_glaive",
+				"strike_tubes": 6,
+				"strike_salvos_max": flag_salvos,
+				"strike_salvos_remaining": flag_salvos,
+				"cm_salvos_max": 5,
+				"cm_salvos_remaining": 5,
+				"ew_decoy_charges": 2
+			}
+		},
+		{
+			"unit_id": "valiant",
+			"ship_key": "rans_aegis_bc",
+			"pos_lm": Vector2(-1.40, 0.42),
+			"vel_c": Vector2(0.002, 0.0),
+			"config": {
+				"display_name": "RANS Valiant (BC-18)",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "warspite",
+				"formation_offset_lm": Vector2(-0.35, 0.42),
+				"strike_missile_id": "rans_glaive",
+				"strike_tubes": 6,
+				"strike_salvos_max": bc_salvos,
+				"strike_salvos_remaining": bc_salvos,
+				"cm_salvos_max": 5,
+				"cm_salvos_remaining": 5
+			}
+		},
+		{
+			"unit_id": "spitfire",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(-1.27, -0.32),
+			"vel_c": Vector2(0.002, 0.0),
+			"config": {
+				"display_name": "RANS Spitfire (DD-42)",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "warspite",
+				"formation_offset_lm": Vector2(-0.22, -0.32),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": dd_salvos,
+				"strike_salvos_remaining": dd_salvos,
+				"cm_salvos_max": 5,
+				"cm_salvos_remaining": 5
+			}
+		},
+		{
+			"unit_id": "gallant",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(-0.81, 0.28),
+			"vel_c": Vector2(0.002, 0.0),
+			"config": {
+				"display_name": "RANS Gallant (DD-47)",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "warspite",
+				"formation_offset_lm": Vector2(0.24, 0.28),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": dd_salvos,
+				"strike_salvos_remaining": dd_salvos,
+				"cm_salvos_max": 4,
+				"cm_salvos_remaining": 4
+			}
+		},
+		{
+			"unit_id": "defiant",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(-0.81, -0.28),
+			"vel_c": Vector2(0.002, 0.0),
+			"config": {
+				"display_name": "RANS Defiant (DD-51)",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "warspite",
+				"formation_offset_lm": Vector2(0.24, -0.28),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": dd_salvos,
+				"strike_salvos_remaining": dd_salvos,
+				"cm_salvos_max": 4,
+				"cm_salvos_remaining": 4
+			}
+		},
+		{
+			"unit_id": "halcyon",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(-1.53, -0.52),
+			"vel_c": Vector2(0.002, 0.0),
+			"config": {
+				"display_name": "RANS Halcyon (DD-54)",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "warspite",
+				"formation_offset_lm": Vector2(-0.48, -0.52),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": dd_salvos,
+				"strike_salvos_remaining": dd_salvos,
+				"cm_salvos_max": 4,
+				"cm_salvos_remaining": 4
+			}
+		},
+		# --- Primary Target: Orbital Defense Construction at Veridian's New Geneva Jump Gate (9.8 lm — inside 10.2 lm Glaive standoff!) ---
+		{
+			"unit_id": "gate_bastion",
+			"ship_key": "",
+			"pos_lm": Vector2(8.75, 0.0),
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "Gate Bastion Construction (ODP-NG)",
+				"hull_class": "STATION",
+				"model_id": "gate_bastion_construction",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.STATIONARY_DEFENSE,
+				"can_hyper": false,
+				"max_hull_hp": 180.0,
+				"max_sidewall_hp": 40.0,
+				"armor_rating": 0.16,
+				"base_pd_probability": 0.20,
+				"strike_missile_id": "vhn_scythe",
+				"strike_tubes": 3,
+				"strike_salvos_max": 2,
+				"strike_range_lm": 9.4,
+				"cm_tubes": 2,
+				"cm_salvos_max": 2
+			}
+		},
+		# --- Protecting Hegemony Task Force: 1 Heavy Battlecruiser + 3 Light Battlecruisers + 6 Destroyers ---
+		{
+			"unit_id": "vhn_sovereign",
+			"ship_key": "vhn_hammerfall_bc",
+			"pos_lm": Vector2(8.55, 0.65),
+			"vel_c": Vector2(-0.002, 0.0),
+			"config": {
+				"display_name": "VHN Sovereign (BC)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.RAIDER_CRUISER,
+				"strike_missile_id": "vhn_scythe",
+				"strike_salvos_max": 3,
+				"cm_salvos_max": 3
+			}
+		},
+		{
+			"unit_id": "vhn_ironclaw",
+			"ship_key": "vhn_raider_bc",
+			"pos_lm": Vector2(8.65, -0.75),
+			"vel_c": Vector2(-0.002, 0.0),
+			"config": {
+				"display_name": "VHN Ironclaw (CL)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.RAIDER_CRUISER,
+				"strike_missile_id": "vhn_scythe",
+				"strike_salvos_max": 3,
+				"cm_salvos_max": 2
+			}
+		},
+		{
+			"unit_id": "vhn_duskblade",
+			"ship_key": "vhn_raider_bc",
+			"pos_lm": Vector2(8.95, 1.35),
+			"vel_c": Vector2(-0.002, 0.0),
+			"config": {
+				"display_name": "VHN Duskblade (CL)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.RAIDER_CRUISER,
+				"strike_missile_id": "vhn_scythe",
+				"strike_salvos_max": 2,
+				"cm_salvos_max": 2
+			}
+		},
+		{
+			"unit_id": "vhn_redoubt",
+			"ship_key": "vhn_raider_bc",
+			"pos_lm": Vector2(9.05, -1.40),
+			"vel_c": Vector2(-0.002, 0.0),
+			"config": {
+				"display_name": "VHN Hammerfall (CA)" if hammerfall_intact else "VHN Redoubt (CL)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.RAIDER_CRUISER,
+				"strike_missile_id": "vhn_scythe",
+				"strike_salvos_max": 2,
+				"cm_salvos_max": 2
+			}
+		},
+		{
+			"unit_id": "vhn_dd_1",
+			"ship_key": "vhn_raider_dd",
+			"pos_lm": Vector2(7.55, 1.65),
+			"vel_c": Vector2(-0.003, -0.001),
+			"config": {
+				"display_name": "VHN Screen DD-1",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER
+			}
+		},
+		{
+			"unit_id": "vhn_dd_2",
+			"ship_key": "vhn_raider_dd",
+			"pos_lm": Vector2(7.65, 0.95),
+			"vel_c": Vector2(-0.003, 0.0),
+			"config": {
+				"display_name": "VHN Screen DD-2",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER
+			}
+		},
+		{
+			"unit_id": "vhn_dd_3",
+			"ship_key": "vhn_raider_dd",
+			"pos_lm": Vector2(7.85, 0.30),
+			"vel_c": Vector2(-0.003, 0.0),
+			"config": {
+				"display_name": "VHN Screen DD-3",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER
+			}
+		},
+		{
+			"unit_id": "vhn_dd_4",
+			"ship_key": "vhn_raider_dd",
+			"pos_lm": Vector2(7.85, -0.30),
+			"vel_c": Vector2(-0.003, 0.0),
+			"config": {
+				"display_name": "VHN Screen DD-4",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER
+			}
+		},
+		{
+			"unit_id": "vhn_dd_5",
+			"ship_key": "vhn_raider_dd",
+			"pos_lm": Vector2(7.65, -0.95),
+			"vel_c": Vector2(-0.003, 0.0),
+			"config": {
+				"display_name": "VHN Screen DD-5",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER
+			}
+		},
+		{
+			"unit_id": "vhn_dd_6",
+			"ship_key": "vhn_raider_dd",
+			"pos_lm": Vector2(7.55, -1.65),
+			"vel_c": Vector2(-0.003, 0.001),
+			"config": {
+				"display_name": "VHN Screen DD-6",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER
+			}
+		}
+	]
+	s.triggers = []
+	s.victory_rules = {
+		"type": "DESTROY_AND_HYPER_OUT",
+		"target_unit_id": "gate_bastion",
+		"reinforcement_warn_s": 1200.0,
+		"reinforcement_eta_s": 1500.0
 	}
 	return s

@@ -386,6 +386,7 @@ var _engine_unit_nodes: Dictionary = {} # unit_id -> {root, plumes, pd_turrets, 
 var _engine_fleet_built: bool = false
 var _engine_focus_unit_id: String = ""
 var _engine_disintegrating_ids: Dictionary = {} # unit_id -> remaining_seconds
+var _engine_disintegrated_ids: Dictionary = {} # unit_id -> true once REACTOR_BREACH has hidden the hull
 var _engine_last_cue: String = ""
 var _engine_last_cue_unit: String = ""
 var _is_operation_starfall: bool = false
@@ -513,6 +514,7 @@ func bind_combat_engine(engine) -> void:
 	_engine_fleet_built = false
 	_engine_focus_unit_id = ""
 	_engine_disintegrating_ids.clear()
+	_engine_disintegrated_ids.clear()
 	_shot_cut_instant = true
 	_clear_engine_3d_fleet()
 	if _scene_root != null and _combat_engine != null:
@@ -585,49 +587,52 @@ func _rebuild_engine_3d_fleet() -> void:
 				pos_3d = Vector3(-6.2 - float(friendly_dd_idx / 2) * 5.0, y_off, z_side)
 				friendly_dd_idx += 1
 		elif hc == "STATION":
-			built = ShipMeshBuilder.build_anvil_station()
-			pos_3d = Vector3(260.0, 0.0, 0.0)
+			if u.model_id == "gate_bastion_construction":
+				built = ShipMeshBuilder.build_gate_bastion_construction()
+			else:
+				built = ShipMeshBuilder.build_anvil_station()
+			pos_3d = Vector3(2600.0, 0.0, 0.0)
 		elif hc == "Q-SHIP":
 			built = ShipMeshBuilder.build_blockade_runner_qship()
-			pos_3d = Vector3(260.0, 0.0, 0.0)
+			pos_3d = Vector3(2600.0, 0.0, 0.0)
 			rot_y_deg = 180.0
 			ShipMeshBuilder.set_qship_containers_open(built, bool(u.unmasked))
 		elif hc == "CT":
 			built = ShipMeshBuilder.build_ksdf_corvette("KCV-07")
-			pos_3d = Vector3(170.0, -3.0, -28.0 - float(neutral_idx) * 14.0)
+			pos_3d = Vector3(1800.0, -3.0, -28.0 - float(neutral_idx) * 14.0)
 			neutral_idx += 1
 		elif hc == "FREIGHTER":
 			built = ShipMeshBuilder.build_talos_freighter()
-			pos_3d = Vector3(170.0, 3.0, 28.0 + float(neutral_idx) * 14.0)
+			pos_3d = Vector3(1800.0, 3.0, 28.0 + float(neutral_idx) * 14.0)
 			neutral_idx += 1
 		elif hc in ["BB", "DN", "SD"]:
 			built = ShipMeshBuilder.build_vaelor_battleship()
-			pos_3d = Vector3(260.0 + float(hostile_idx) * 16.0, 1.5 * float(hostile_idx % 2), -16.0 + float(hostile_idx) * 22.0)
+			pos_3d = Vector3(2600.0 + float(hostile_idx) * 16.0, 1.5 * float(hostile_idx % 2), -16.0 + float(hostile_idx) * 22.0)
 			rot_y_deg = 180.0
 			hostile_idx += 1
 		elif hc == "LHA":
 			built = ShipMeshBuilder.build_vaelor_lha()
-			pos_3d = Vector3(272.0 + float(hostile_idx) * 16.0, 1.5 * float(hostile_idx % 2), -16.0 + float(hostile_idx) * 22.0)
+			pos_3d = Vector3(2612.0 + float(hostile_idx) * 16.0, 1.5 * float(hostile_idx % 2), -16.0 + float(hostile_idx) * 22.0)
 			rot_y_deg = 180.0
 			hostile_idx += 1
 		elif hc == "LANDER":
 			built = ShipMeshBuilder.build_vaelor_assault_lander()
-			pos_3d = Vector3(245.0 + float(hostile_idx) * 6.0, -2.0 + float(hostile_idx % 3) * 1.4, -8.0 + float(hostile_idx) * 5.0)
+			pos_3d = Vector3(2585.0 + float(hostile_idx) * 6.0, -2.0 + float(hostile_idx % 3) * 1.4, -8.0 + float(hostile_idx) * 5.0)
 			rot_y_deg = 180.0
 			hostile_idx += 1
 		elif hc == "CA" or (hc == "BC" and (str(u.unit_id).to_lower().find("hammerfall") >= 0 or str(u.display_name).to_lower().find("hammerfall") >= 0)):
 			built = ShipMeshBuilder.build_vaelor_battlecruiser()
-			pos_3d = Vector3(260.0 + float(hostile_idx) * 14.0, 1.5 * float(hostile_idx % 2), -14.0 + float(hostile_idx) * 20.0)
+			pos_3d = Vector3(2600.0 + float(hostile_idx) * 14.0, 1.5 * float(hostile_idx % 2), -14.0 + float(hostile_idx) * 20.0)
 			rot_y_deg = 180.0
 			hostile_idx += 1
 		elif hc in ["BC", "CL"]:
 			built = ShipMeshBuilder.build_raider_cruiser()
-			pos_3d = Vector3(260.0 + float(hostile_idx) * 12.0, 1.5 * float(hostile_idx % 2), -14.0 + float(hostile_idx) * 18.0)
+			pos_3d = Vector3(2600.0 + float(hostile_idx) * 12.0, 1.5 * float(hostile_idx % 2), -14.0 + float(hostile_idx) * 18.0)
 			rot_y_deg = 180.0
 			hostile_idx += 1
 		else:
 			built = ShipMeshBuilder.build_raider_destroyer()
-			pos_3d = Vector3(210.0 + float(hostile_idx) * 8.0, -1.5 + float(hostile_idx % 3) * 1.6, -10.0 + float(hostile_idx) * 12.0)
+			pos_3d = Vector3(2550.0 + float(hostile_idx) * 8.0, -1.5 + float(hostile_idx % 3) * 1.6, -10.0 + float(hostile_idx) * 12.0)
 			rot_y_deg = 180.0
 			hostile_idx += 1
 
@@ -682,6 +687,15 @@ func _sync_engine_3d_fleet(delta: float) -> void:
 		and not bool(_engine_unit_nodes[_engine_focus_unit_id]["is_friendly"])
 	)
 
+	var friendly_only_scene: bool = (
+		_current_scene in [
+			DirectorScene.TASK_FORCE_CRUISE,
+			DirectorScene.STRIKE_LAUNCH,
+			DirectorScene.PD_ENGAGEMENT,
+			DirectorScene.ORBITAL_APPROACH
+		]
+	)
+
 	for uid in _engine_unit_nodes:
 		var rec: Dictionary = _engine_unit_nodes[uid]
 		var node: Node3D = rec["root"]
@@ -694,11 +708,16 @@ func _sync_engine_3d_fleet(delta: float) -> void:
 		var is_friendly: bool = bool(rec["is_friendly"])
 		var is_surrendered: bool = (u.get_status_name() == "SURRENDERED")
 		var alive_vis: bool = (
-			(u.is_alive() and (is_friendly or u.visible_on_sensors))
-			or is_surrendered
-			or _engine_disintegrating_ids.has(uid)
+			not _engine_disintegrated_ids.has(uid)
+			and (
+				(u.is_alive() and (is_friendly or u.visible_on_sensors))
+				or is_surrendered
+				or _engine_disintegrating_ids.has(uid)
+			)
 		)
-		if solo_hostile_scene and not is_friendly:
+		if friendly_only_scene and not is_friendly:
+			node.visible = false
+		elif solo_hostile_scene and not is_friendly:
 			node.visible = alive_vis and (uid == _engine_focus_unit_id)
 		else:
 			node.visible = alive_vis
@@ -731,7 +750,7 @@ func _sync_engine_3d_fleet(delta: float) -> void:
 			if is_instance_valid(_marine_dock_light) and _marine_dock_light.get_parent() != _scene_root and is_instance_valid(_scene_root):
 				_marine_dock_light.reparent(_scene_root, false)
 			var focus_tid: String = b_tid if not b_tid.is_empty() else _engine_focus_unit_id
-			var tgt_origin: Vector3 = Vector3(260.0, 0.0, 0.0)
+			var tgt_origin: Vector3 = Vector3(2600.0, 0.0, 0.0)
 			if _engine_unit_nodes.has(focus_tid) and is_instance_valid(_engine_unit_nodes[focus_tid]["root"]):
 				tgt_origin = (_engine_unit_nodes[focus_tid]["root"] as Node3D).global_position
 			_marine_shuttle_node.visible = true
@@ -2329,6 +2348,9 @@ func consume_combat_cues(cues: Array) -> int:
 			"STRIKE_IMPACT", "UNIT_DESTROYED":
 				var is_friendly_tgt: bool = bool(raw_cue.get("target_friendly", false))
 				var tid: String = str(raw_cue.get("target_id", raw_cue.get("unit_id", "")))
+				if _engine_disintegrated_ids.has(tid):
+					handled += 1
+					continue
 				_engine_focus_unit_id = tid
 				if cue_name == "UNIT_DESTROYED" or bool(raw_cue.get("destroyed", false)):
 					_engine_disintegrating_ids[tid] = maxf(float(_engine_disintegrating_ids.get(tid, 0.0)), 2.2)
@@ -2358,6 +2380,7 @@ func consume_combat_cues(cues: Array) -> int:
 								"pos": friendly_tgt.global_position if friendly_tgt.is_inside_tree() else friendly_tgt.position,
 								"scale": 0.85,
 								"hide_node": friendly_tgt,
+								"unit_id": tid,
 								"is_raider": false
 							})
 				else:
@@ -2384,10 +2407,11 @@ func consume_combat_cues(cues: Array) -> int:
 								"pos": target_node.global_position if target_node.is_inside_tree() else target_node.position,
 								"scale": 0.85 if is_dd_tgt else 1.25,
 								"hide_node": target_node,
+								"unit_id": tid,
 								"is_raider": true
 							})
 					else:
-						_spawn_realistic_explosion(Vector3(260.0, 0.0, 0.0), "HULL_HIT", 1.1)
+						_spawn_realistic_explosion(Vector3(2600.0, 0.0, 0.0), "HULL_HIT", 1.1)
 				handled += 1
 			"QSHIP_UNMASKED":
 				var qid: String = str(raw_cue.get("target_id", "qship"))
@@ -3287,6 +3311,10 @@ func _process_pending_events(delta: float) -> void:
 				_spawn_ship_wreckage(ev["pos"], ev["scale"], ev["is_raider"], target_ship)
 				if target_ship != null and is_instance_valid(target_ship):
 					target_ship.visible = false
+				var breach_uid: String = str(ev.get("unit_id", ""))
+				if not breach_uid.is_empty():
+					_engine_disintegrating_ids.erase(breach_uid)
+					_engine_disintegrated_ids[breach_uid] = true
 			else:
 				_spawn_realistic_explosion(ev["pos"], kind, ev["scale"])
 		else:
