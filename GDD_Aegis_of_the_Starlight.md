@@ -297,7 +297,8 @@ Hyper-limit radii scale directly with primary stellar mass and luminosity—mean
 | **Name** | **Faction** | **Role / Function** | **Notes & First Appearance** |
 | :--- | :--- | :--- | :--- |
 | **Fleet Admiral Alistair Vance** | Republic of Alcyone (`RANS`) | Commander-in-Chief, Republic Home Fleet *(Highgate Command, Alcyone)* | Issues eyes-only encrypted subspace briefings to Task Group 14.2 (*Mission 01: Diplomatic Immunity*). |
-| **Commander Clara Thorne** | Republic of Alcyone (`RANS` / `RNI`) | Chief Threat Analyst, Republic Naval Intelligence *(Highgate Command, Alcyone)* | Of Japanese heritage; delivers tactical & signals intelligence breakdowns alongside Admiral Vance (*Mission 02A: Operation Starfall* & *Mission 02B: Ghost Trail*). |
+| **Commander Clara Thorne** | Republic of Alcyone (`RANS` / `RNI`) | Chief Threat Analyst, Republic Naval Intelligence *(Highgate Command, Alcyone)* | Of Japanese heritage; delivers tactical & signals intelligence breakdowns alongside Admiral Vance (*Mission 02A*, *Mission 02B*, and *Mission 03*). |
+| **Dr. Henrik Lindqvist** | Republic of Alcyone (`RANS` / `BuWeaps`) | Chief Ordnance & Propulsion Scientist, Alcyone Navy R&D Directorate | Architect of the covert two-stage *Glaive* strike missile program; briefs Task Group 14.2 on the prototype trial and validates combat telemetry (*Mission 03: Operation Glaive*). |
 | **Special Envoy Elena Rostova** | Republic of Alcyone (`RANS`) | Senior Republic Diplomatic Envoy | Travels covertly aboard *RANS Warspite* to negotiate the Caledon Mutual Defense & Sensor-Sharing Accord (*Mission 01*). |
 | **Station Master Fiona MacAllister** | Caledon (`CSDF`) | Station Master, *Highwatch Orbital Control* *(Caledon Prime)* | Commands Caledon Prime's orbital traffic and customs defense grid; welcomes *TG 14.2* into parking orbit (*Mission 01 Victory*). |
 | **Ambassador Duncan Haldane** | Caledon (`CSDF` / Parliament) | Senior Diplomatic Envoy, Caledon Parliament | Condemns the raider assault (filing an official protest with the `USFN` if *The Vaelor Hegemony* is unmasked) and champions a formal Republic–Caledon partnership (*Mission 01 Victory*). |
@@ -310,21 +311,21 @@ Hyper-limit radii scale directly with primary stellar mass and luminosity—mean
 ### 5.1 Delegated Bridge Commands
 Instead of direct RTS unit micromanagement, the player issues intent-based orders to bridge stations:
 
-* **Astrogator (Navigation):** Plots curved intercepts, `180°` sidewall rolls, orbital insertion, and *Hyper Out* escapes.
-* **Tactical / Weapons:** Evaluates target-locked rule-based weapon cards, launches broadsides/strikes, and coordinates counter-missile defense.
+* **Astrogator (Navigation):** Plots curved intercepts, `180°` sidewall rolls (requires Battle Stations), orbital insertion, and *Hyper Out* escapes.
+* **Tactical / Weapons:** Evaluates target-locked rule-based weapon cards (requires Battle Stations), launches broadsides/strikes, and coordinates counter-missile defense (with enemy counter-missile launch callouts).
 * **Electronic Warfare (EW):** Toggles active/passive sensors and tracks live `S / J / D / N` track quality breakdown.
-* **Flag Comms (Fleet C2):** Issues Escort Screen formation orders (with transmission delay), hails contacts at light-speed RTT, and dispatches Marine boarding shuttles.
-* **Chief Engineer:** Tracks flagship hull and port/starboard sidewall integrity (reactor overdrive & damage control scheduled for later milestones).
+* **Flag Comms (Fleet C2):** Issues Escort Screen formation orders (with transmission delay), hails contacts at light-speed RTT, and dispatches Marine boarding shuttles (with voiced Marine intel confirmation).
+* **Chief Engineer:** Manages flagship hull and port/starboard sidewall integrity, Damage Control, Sidewall Boost, Reactor Overdrive, and emergency Missile Tube Repair when sidewall breaches knock tubes offline.
 
 ### 5.2 Bridge CIC Atmosphere & Audio Feedback
-* **Steady Low-Light Battle Stations Theme:** Toggling **Battle Stations** smoothly transitions the bridge from cool naval blue-slate to high-contrast **dim charcoal-slate panels** with muted crimson bezels and a steady **3px crimson bulkhead alert bar** along the top edge (zero distracting oscillation or text wash).
+* **Steady Low-Light Battle Stations Theme:** Toggling **Battle Stations** smoothly transitions the bridge from cool naval blue-slate to high-contrast **dim charcoal-slate panels** with muted crimson bezels, a steady **3px crimson bulkhead alert bar** along the top edge, and unlocks Tactical fire control and Astrogator sidewall roll maneuvers.
 * **Holotank CIC Instrumentation:**
-  * Subtle animated radar range-sweep pulse, crosshair axes, and dark-glass edge vignette.
+  * Subtle animated radar range-sweep pulse, dotted faction-colored missile maximum-range rings around friendly task forces, crosshair axes, and dark-glass edge vignette.
   * Top-left **Visual *Warspite* Status Mini-Diagram** showing live Port Sidewall, Hull, Starboard Sidewall, and PD bars (flashing crimson on impact).
-  * Translucent 1-line **Live Bridge Officer Callout Strip** (`[XO]`, `[SENSORS]`, `[TACTICAL]`, `[ASTROGATOR]`, `[FLAG COMMS]`) announcing critical events cleanly before fading out.
+  * Translucent 1-line **Live Bridge Officer Callout Strip** (`[XO]`, `[SENSORS]`, `[TACTICAL]`, `[ASTROGATOR]`, `[FLAG COMMS]`, `[ENGINEERING]`) announcing critical events cleanly before fading out.
   * Pulsing **`●` / `●!`** station notification badges whenever a new option unlocks or an unread hail reply arrives.
 * **Bridge Audio Engine (`bridge_audio.gd`):**
-  * Authentic single-blast submarine warning klaxon (`assets/audio/klaxon_single.wav`) on new hostile contacts or inbound missile launches.
+  * Urgent two-tone gravitic sensor ping on new hostile contacts or inbound missile launches, plus dedicated voice callouts (Marine intel capture, missile tube damage).
   * Procedural PCM synthesizer (`AudioStreamWAV`) for General Quarters alert chimes, ascending tactical readiness pings, 3-note subspace comms trills, console clicks, and a quiet looping CIC reactor hum (`SFX: ON / MUTE` toggle).
 
 ### 5.3 Mission-Based Campaign Structure
@@ -525,3 +526,21 @@ flowchart LR
   5. **Act V — The Ultimatum & Capitulation:** With orbital defenses silenced and Republic escorts driven off, Vaelor battleships converge over **Linden** and broadcast an open-channel ultimatum: unconditional surrender, or the complete destruction of all orbital installations and orbital bombardment of military sites on Linden. Left with no options, Port Valen capitulates and stands down.
   6. **Act VI — Occupation:** The `8` unmatched trailing signatures unmask as **Vaelor *Dominion*-class LHA Assault Carriers**, launching waves of assault landing shuttles to occupy **Linden** and the Oakhaven-facing orbital defense station.
 * **Strategic Impact:** Shatters the *Veridian Charter*, exposes Vaelor's operational deployment of two-stage standoff *Scythe* missiles and LHA planetary assault fleets, flips Veridian to **VHN Occupied**, and opens **Mission 03**.
+
+### 8.5 Mission 03: *Operation Glaive* (Act II Opening — Implemented)
+* **Launch System & Theater:** Launches from **Vespera** (`vespera`) on the Sector Map; Task Group 14.2 infiltrates **Veridian** via hyperspace directly near the **New Geneva jump gate** (`DESTROY_AND_HYPER_OUT` victory rule).
+* **Political & Strategic Backdrop:**
+  * Following the heavy losses and abandonment of Veridian space, the Republic of Alcyone files an official pledge for intervention with the **United Star Federation (`USFN`)** over Vaelor's unlawful breach of the armistice.
+  * Intelligence intercepts Vaelor's bogus counter-claim to the USF alleging Alcyone abused its power in Veridian and forced Hegemony intervention. While utter nonsense, the diplomatic mills of the USF grind slowly—no outside help will arrive in time.
+  * Telemetry recovered by Veridian survivors confirms the Hegemony's new two-stage *Scythe* strike missile far outreaches standard Republic armament. In response, **Dr. Henrik Lindqvist** (Alcyone Navy R&D / BuWeaps) reveals their covert two-stage prototype—the **RANS-M3 *Glaive*** (`10.2 lm` standoff range)—cobbled together in emergency limited quantities for a live combat trial.
+* **Force Composition:**
+  * **Friendly Task Force (6 ships, armed with prototype *Glaive* missiles):** Task Group 14.2 (*RANS Warspite*, *RANS Spitfire*, *RANS Gallant*) reinforced in Vespera by light battlecruiser ***RANS Valiant*** and destroyers ***RANS Halcyon*** and ***RANS Defiant*** (2 CL/BC + 4 DD). Prototype Glaive salvo stock carries forward from Mission 02A (`6` salvos if *Anvil Station* was destroyed, `2` salvos if Operation Starfall was aborted).
+  * **Primary Objective:** **Gate Bastion Construction (ODP-NG)** — a Vaelor orbital defense fortress under construction at the Veridian -> New Geneva jump gate (hybrid 3D model combining PBR `ods_ironwatch.glb` core with procedural construction gantries, girders, hazard beacons, welding arcs, and 8 flush-mounted heavy Vaelor PDS turrets).
+  * **Protecting Hegemony Task Force (10 warships + Main Fleet Timer):** `1` Heavy Battlecruiser (*VHN Sovereign*), `3` Light Battlecruisers (*VHN Ironclaw*, *VHN Duskblade*, *VHN Redoubt*), and `6` Destroyers, with overwhelming Veridian main-fleet reinforcements inbound at `T+25:00`.
+* **Full-Motion Subspace Briefings & Debriefings:**
+  * **Briefing (`assets/video/briefing_m03.ogv`, `01:40`):** 7-segment lip-synced multi-speaker relay featuring **Admiral Alistair Vance**, **Commander Clara Thorne**, and **Dr. Henrik Lindqvist** with dynamic speaker nameplates and synced subtitles.
+  * **Victory Debrief (`assets/video/victory_m03.ogv`, `00:29`):** Dr. Lindqvist and Admiral Vance confirm the Glaive combat telemetry, authorize full-scale fleet mass production, and note the New Geneva gate remains open.
+  * **Withdrawal Debrief (`assets/video/aborted_m03.ogv`, `00:15`):** Admiral Vance acknowledges preserving the task force and partial telemetry while warning that the bastion survived, the New Geneva gate will close, and the fleet retrofit is delayed.
+* **Fail-Forward Campaign Consequences (`CampaignState`):**
+  * **Decisive Victory (`bastion_destroyed = true` + Hyper Out):** Sets `m03_glaive_validated = true`, `m03_bastion_survived = false`; applies `+1 RANS Political Will`, `-1 VHN Industry`; unlocks full fleet-wide Glaive retrofit for Mission 04.
+  * **Tactical Withdrawal (`ESCAPED` before destroying Gate Bastion):** Sets `m03_bastion_survived = true`, `m03_glaive_validated = false`; applies `+1 VHN Political Will`, `-1 RANS Political Will`; seals the New Geneva jump gate and delays full Glaive retrofit in Mission 04.
