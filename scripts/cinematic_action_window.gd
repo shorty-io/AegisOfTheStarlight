@@ -501,11 +501,19 @@ func _ready() -> void:
 	_position_on_secondary_screen()
 
 
+func _exit_tree() -> void:
+	_clear_fx()
+	_pending_events.clear()
+	_clear_engine_3d_fleet()
+	ShipMeshBuilder.clear_caches()
+
+
 func bind_combat_engine(engine) -> void:
 	_combat_engine = engine
 	_engine_fleet_built = false
 	_engine_focus_unit_id = ""
 	_engine_disintegrating_ids.clear()
+	_shot_cut_instant = true
 	_clear_engine_3d_fleet()
 	if _scene_root != null and _combat_engine != null:
 		_rebuild_engine_3d_fleet()
@@ -516,7 +524,10 @@ func _clear_engine_3d_fleet() -> void:
 		var rec: Dictionary = _engine_unit_nodes[uid]
 		var n = rec.get("root", null)
 		if n != null and is_instance_valid(n):
-			n.queue_free()
+			if n.is_inside_tree():
+				n.queue_free()
+			else:
+				n.free()
 	_engine_unit_nodes.clear()
 	_friendly_pd_turrets.clear()
 	_enemy_dd_pd_turrets.clear()
@@ -1056,7 +1067,10 @@ func _build_3d_world() -> void:
 	_camera.fov = 50.0
 	_camera.near = 0.1
 	_camera.far = 900.0
+	_camera.position = Vector3(25.5, 8.0, 0.0)
 	_scene_root.add_child(_camera)
+	_camera.look_at(Vector3.ZERO, Vector3.UP)
+	_shot_cut_instant = true
 
 	_build_starfield()
 	_build_speed_streaks()
@@ -2270,6 +2284,7 @@ func consume_combat_cues(cues: Array) -> int:
 				handled += 1
 			"FRIENDLY_CM_LAUNCH":
 				var cmlid: String = str(raw_cue.get("launcher_id", ""))
+				_engine_focus_unit_id = cmlid
 				_trigger_director_scene(DirectorScene.CM_LAUNCH, 3.6, 8)
 				var cm_ships: Array[Node3D] = []
 				if _combat_engine != null and _engine_unit_nodes.has(cmlid):
@@ -2340,7 +2355,7 @@ func consume_combat_cues(cues: Array) -> int:
 							_pending_events.append({
 								"delay": 1.15,
 								"kind": "REACTOR_BREACH",
-								"pos": friendly_tgt.global_position,
+								"pos": friendly_tgt.global_position if friendly_tgt.is_inside_tree() else friendly_tgt.position,
 								"scale": 0.85,
 								"hide_node": friendly_tgt,
 								"is_raider": false
@@ -2366,7 +2381,7 @@ func consume_combat_cues(cues: Array) -> int:
 							_pending_events.append({
 								"delay": 1.15,
 								"kind": "REACTOR_BREACH",
-								"pos": target_node.global_position,
+								"pos": target_node.global_position if target_node.is_inside_tree() else target_node.position,
 								"scale": 0.85 if is_dd_tgt else 1.25,
 								"hide_node": target_node,
 								"is_raider": true
@@ -3134,7 +3149,7 @@ func _spawn_ship_hitting_missiles(
 			_vfx_rng.randf_range(-hull_half_extents.y, hull_half_extents.y),
 			_vfx_rng.randf_range(-hull_half_extents.z, hull_half_extents.z)
 		)
-		var hit_pt: Vector3 = target_ship.global_position + hull_offset
+		var hit_pt: Vector3 = (target_ship.global_position if target_ship.is_inside_tree() else target_ship.position) + hull_offset
 		var stagger: float = float(i) * 2.2
 		var approach_dir: Vector3 = approach_offset.normalized()
 		var start_pos: Vector3 = hit_pt + approach_offset + approach_dir * stagger + Vector3(
@@ -3936,31 +3951,68 @@ func _update_camera(delta: float) -> void:
 					desired_fov = 39.0
 					desired_roll = 0.11
 		DirectorScene.CM_LAUNCH:
-			var sp_pos: Vector3 = _spitfire_node.position
-			match v:
-				0:
-					_shot_label = "SHARK-BOW RIPPLE"
-					target_pos = sp_pos + Vector3(6.0, 0.0, 0.0)
-					desired_cam = sp_pos + Vector3(7.5, 3.2, -9.0 + t_pan * 1.2)
-					desired_fov = 44.0
-					desired_roll = -0.08
-				1:
-					_shot_label = "LOW COUNTER-FIRE"
-					target_pos = sp_pos + Vector3(8.0, 0.6, 0.0)
-					desired_cam = sp_pos + Vector3(11.0, -3.0, 8.2)
-					desired_fov = 40.0
-					desired_roll = 0.10
-				2:
-					_shot_label = "INTERCEPTOR REVERSE"
-					target_pos = sp_pos + Vector3(4.0, 0.0, 0.0)
-					desired_cam = sp_pos + Vector3(17.5 - t_pan * 1.6, 2.2, -6.5)
-					desired_fov = 38.0
-					desired_roll = 0.07
-				_:
-					_shot_label = "SCREEN LAUNCH WIDE"
-					target_pos = Vector3(4.0, 0.0, -3.0)
-					desired_cam = Vector3(-10.0, 9.5, -18.5 + t_pan * 2.0)
-					desired_fov = 50.0
+			var hostile_cm_node: Node3D = null
+			if (
+				_combat_engine != null
+				and not _engine_focus_unit_id.is_empty()
+				and _engine_unit_nodes.has(_engine_focus_unit_id)
+				and not bool(_engine_unit_nodes[_engine_focus_unit_id].get("is_friendly", true))
+			):
+				var h_root = _engine_unit_nodes[_engine_focus_unit_id].get("root", null)
+				if h_root != null and is_instance_valid(h_root):
+					hostile_cm_node = h_root
+			if hostile_cm_node != null:
+				var e_pos: Vector3 = hostile_cm_node.position
+				match v:
+					0:
+						_shot_label = "RAIDER COUNTER-FIRE"
+						target_pos = e_pos + Vector3(-5.0, 0.3, 0.0)
+						desired_cam = e_pos + Vector3(-13.5, 4.2, 10.5 - t_pan * 1.2)
+						desired_fov = 44.0
+						desired_roll = 0.07
+					1:
+						_shot_label = "HOSTILE VLS RIPPLE"
+						target_pos = e_pos + Vector3(-6.0, 0.5, 0.0)
+						desired_cam = e_pos + Vector3(-14.0, -2.8, -9.5)
+						desired_fov = 42.0
+						desired_roll = -0.09
+					2:
+						_shot_label = "ENEMY INTERCEPTOR TRACK"
+						target_pos = e_pos + Vector3(-4.0, 0.0, 0.0)
+						desired_cam = e_pos + Vector3(-18.0 + t_pan * 1.4, 6.5, 12.0)
+						desired_fov = 46.0
+						desired_roll = -0.06
+					_:
+						_shot_label = "RAIDER DEFENSE WIDE"
+						target_pos = e_pos + Vector3(-4.0, 0.0, 0.0)
+						desired_cam = e_pos + Vector3(-15.5, 8.2, -14.0 + t_pan * 1.6)
+						desired_fov = 48.0
+			else:
+				var sp_pos: Vector3 = _spitfire_node.position if is_instance_valid(_spitfire_node) else Vector3(-6.2, 1.2, -9.2)
+				match v:
+					0:
+						_shot_label = "SHARK-BOW RIPPLE"
+						target_pos = sp_pos + Vector3(6.0, 0.0, 0.0)
+						desired_cam = sp_pos + Vector3(7.5, 3.2, -9.0 + t_pan * 1.2)
+						desired_fov = 44.0
+						desired_roll = -0.08
+					1:
+						_shot_label = "LOW COUNTER-FIRE"
+						target_pos = sp_pos + Vector3(8.0, 0.6, 0.0)
+						desired_cam = sp_pos + Vector3(11.0, -3.0, 8.2)
+						desired_fov = 40.0
+						desired_roll = 0.10
+					2:
+						_shot_label = "INTERCEPTOR REVERSE"
+						target_pos = sp_pos + Vector3(4.0, 0.0, 0.0)
+						desired_cam = sp_pos + Vector3(17.5 - t_pan * 1.6, 2.2, -6.5)
+						desired_fov = 38.0
+						desired_roll = 0.07
+					_:
+						_shot_label = "SCREEN LAUNCH WIDE"
+						target_pos = Vector3(4.0, 0.0, -3.0)
+						desired_cam = Vector3(-10.0, 9.5, -18.5 + t_pan * 2.0)
+						desired_fov = 50.0
 		DirectorScene.CM_INTERCEPT:
 			var mid_c: Vector3 = Vector3(1200.0, 1.0, 0.0)
 			match v:

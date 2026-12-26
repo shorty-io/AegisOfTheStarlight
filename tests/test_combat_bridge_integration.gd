@@ -112,3 +112,24 @@ func _run_tests() -> void:
 	var handled: int = cam.consume_combat_cues(cues)
 	_check(handled >= 3, "CinematicActionWindow.consume_combat_cues() handled %d cues cleanly" % handled)
 	cam.free()
+
+	# 8. Sidewall-breach missile tube damage & Engineering tube repair
+	var flag = ctrl.engine.get_unit(ctrl.flagship_id)
+	flag.port_sidewall_hp = 0.0
+	flag.presented_aspect = CombatUnitRef.Aspect.PORT
+	var rng_t := RandomNumberGenerator.new()
+	rng_t.seed = 42
+	var total_knocked: int = 0
+	for _k in range(10):
+		flag.hull_hp = flag.max_hull_hp
+		var dr: Dictionary = flag.apply_damage(40.0, rng_t, 0.4)
+		total_knocked += int(dr.get("tubes_damaged", 0))
+		if flag.strike_tubes_damaged >= 2:
+			break
+	_check(total_knocked > 0 and flag.strike_tubes_damaged > 0, "Sidewall breach knocked missile tube(s) out of order (%d/%d online)" % [flag.get_active_strike_tubes(), flag.strike_tubes])
+	var dmg_before: int = flag.strike_tubes_damaged
+	var tr_res: Dictionary = ctrl.toggle_tube_repair()
+	_check(tr_res.get("ok", false) and ctrl.eng_tube_repair_active, "Engineering tube repair dispatched for damaged missile tubes")
+	for _s in range(60):
+		ctrl.step(1.0, 2.0)
+	_check(flag.strike_tubes_damaged == 0 and not ctrl.eng_tube_repair_active, "Engineering repaired all %d damaged missile tube(s) (%d/%d online)" % [dmg_before, flag.get_active_strike_tubes(), flag.strike_tubes])

@@ -514,7 +514,10 @@ func order_strike(
 		var obs_dist_m: float = distance_lm(launcher_id, obs_id) * LIGHT_MINUTE_M if not obs_id.is_empty() else 0.0
 		salvo.report_time = sim_time + TacticalMath.light_delay_seconds(obs_dist_m)
 
-	var salvo_count: int = launcher.strike_tubes * (2 if is_tot and launcher.strike_salvos_remaining >= 2 else 1)
+	var active_tubes: int = launcher.get_active_strike_tubes()
+	if active_tubes <= 0:
+		return {"ok": false, "reason": "All missile tubes out of order — repair in Engineering."}
+	var salvo_count: int = active_tubes * (2 if is_tot and launcher.strike_salvos_remaining >= 2 else 1)
 	var salvos_consumed: int = 2 if (is_tot and launcher.strike_salvos_remaining >= 2) else 1
 	var perp_x: float = -dir_y
 	var perp_y: float = dir_x
@@ -656,6 +659,8 @@ func order_counter_missile(launcher_id: String, target_salvo_id: String) -> Dict
 	log_event("CM_LAUNCHED", {
 		"salvo_id": cm_salvo.salvo_id,
 		"launcher_id": launcher_id,
+		"launcher_name": launcher.display_name,
+		"is_friendly": cm_salvo.is_friendly,
 		"target_salvo_id": target_salvo_id,
 		"count": cm_count
 	})
@@ -973,8 +978,18 @@ func _resolve_strike_impact(salvo, missile: Dictionary, target) -> void:
 		"target_id": target.unit_id,
 		"sidewall_absorbed": dmg_res["sidewall_absorbed"],
 		"hull_damage": dmg_res["hull_damage"],
+		"tubes_damaged": dmg_res.get("tubes_damaged", 0),
 		"destroyed": dmg_res["destroyed"]
 	})
+	if int(dmg_res.get("tubes_damaged", 0)) > 0 and not dmg_res["destroyed"]:
+		log_event("MISSILE_TUBES_DAMAGED", {
+			"unit_id": target.unit_id,
+			"display_name": target.display_name,
+			"is_friendly": target.iff == CombatUnitRef.IFF.FRIENDLY,
+			"tubes_lost": int(dmg_res["tubes_damaged"]),
+			"active_tubes": target.get_active_strike_tubes(),
+			"max_tubes": target.strike_tubes
+		})
 	if dmg_res["destroyed"]:
 		log_event("UNIT_DESTROYED", {
 			"unit_id": target.unit_id,
@@ -1173,7 +1188,9 @@ func get_tactical_picture(observer_unit_id: String) -> Dictionary:
 			"drive_state": u.get_drive_state_name(),
 			"wedge_spinup_remaining": maxf(0.0, u.wedge_ready_time - sim_time) if u.drive_state == CombatUnitRef.DriveState.SPINNING_UP else 0.0,
 			"transponder_scanned": u.transponder_scanned,
-			"unmasked": u.unmasked
+			"unmasked": u.unmasked,
+			"strike_range_lm": u.strike_range_lm,
+			"follow_leader_id": u.follow_leader_id
 		})
 
 	var salvo_tracks: Array[Dictionary] = []

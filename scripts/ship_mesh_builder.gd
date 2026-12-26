@@ -4,6 +4,15 @@ static var _missile_glb_cache: Dictionary = {}
 static var _turret_glb_cache: Dictionary = {}
 static var _ship_glb_cache: Dictionary = {}
 
+
+static func clear_caches() -> void:
+	for cache in [_missile_glb_cache, _turret_glb_cache, _ship_glb_cache]:
+		for k in cache:
+			var v = cache[k]
+			if v is Node and is_instance_valid(v):
+				v.free()
+		cache.clear()
+
 # Procedural high-detail faceted 3D warship builder for Aegis of the Starlight:
 # - Republic Light Cruiser (Style C: RANS Warspite)
 # - Republic Escort Destroyer (Style C + Shark-Mouth bow: RANS Spitfire & Gallant)

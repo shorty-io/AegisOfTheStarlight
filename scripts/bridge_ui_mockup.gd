@@ -194,6 +194,55 @@ class HolotankView extends Control:
 			draw_arc(center, radius, a0, a1, 4, color, width)
 
 
+	func _draw_dotted_circle(
+		center: Vector2,
+		radius: float,
+		color: Color,
+		dot_radius: float = 1.25,
+		dot_spacing_px: float = 9.0
+	) -> void:
+		if radius < 3.0 or radius > 4000.0:
+			return
+		var dot_count: int = clampi(int(round(TAU * radius / maxf(4.0, dot_spacing_px))), 24, 360)
+		var step: float = TAU / float(dot_count)
+		var cull_rect: Rect2 = Rect2(
+			Vector2(-dot_radius - 2.0, -dot_radius - 2.0),
+			size + Vector2(dot_radius * 2.0 + 4.0, dot_radius * 2.0 + 4.0)
+		)
+		for i in range(dot_count):
+			var angle: float = float(i) * step
+			var pt: Vector2 = center + Vector2(cos(angle), sin(angle)) * radius
+			if cull_rect.has_point(pt):
+				draw_circle(pt, dot_radius, color)
+
+
+	func _draw_missile_range_ring(
+		origin: Vector2,
+		range_lm: float,
+		lm_scale: float,
+		color: Color,
+		show_label: bool = true
+	) -> void:
+		if range_lm <= 0.0:
+			return
+		var radius: float = range_lm * lm_scale
+		if radius < 4.0 or radius > 4000.0:
+			return
+		_draw_dotted_circle(origin, radius, Color(color, 0.58), 1.25, 9.0)
+		if show_label:
+			var label_pt: Vector2 = origin + Vector2(cos(-PI * 0.25), sin(-PI * 0.25)) * radius + Vector2(5.0, -4.0)
+			if label_pt.x > 8.0 and label_pt.x < size.x - 86.0 and label_pt.y > 16.0 and label_pt.y < size.y - 8.0:
+				draw_string(
+					ThemeDB.fallback_font,
+					label_pt,
+					"MSL %.1f lm" % range_lm,
+					HORIZONTAL_ALIGNMENT_LEFT,
+					-1.0,
+					9,
+					Color(color, 0.78)
+				)
+
+
 	func _draw_star_system_backdrop() -> void:
 		var sys: Dictionary = _picture.get("star_system", {})
 		if sys.is_empty():
@@ -481,9 +530,27 @@ class HolotankView extends Control:
 		# 4. Live Task Group 14.2 & Reported Hostile Contacts inside the real system!
 		var fg_world_from_star: Vector2 = -star_rel_to_fg
 		var fg_screen: Vector2 = star_center + Vector2(fg_world_from_star.x, -fg_world_from_star.y) * lm_scale
+		var fg_msl_range_lm: float = (
+			float(_picture.get("flagship", {}).get("strike_range_lm", 7.5))
+			if _picture.get("engine_mode", false)
+			else float(_picture.get("missile_range_lm", 7.0))
+		)
+		_draw_missile_range_ring(fg_screen, fg_msl_range_lm, lm_scale, COLOR_FRIENDLY, false)
 		draw_arc(fg_screen, 7.5 + sin(_sweep_phase * TAU) * 1.5, 0.0, TAU, 24, Color(COLOR_FRIENDLY, 0.75), 1.4)
 		draw_circle(fg_screen, 4.0, COLOR_FRIENDLY)
 		draw_string(font, fg_screen + Vector2(-42.0, -9.0), "TG 14.2", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, COLOR_FRIENDLY)
+		if _picture.get("engine_mode", false):
+			for u in _picture.get("units", []):
+				if str(u.get("iff_name", "")) != "FRIENDLY" or bool(u.get("is_flagship", false)):
+					continue
+				var u_status: String = str(u.get("status_name", "ACTIVE"))
+				if u_status == "DESTROYED" or u_status == "HYPERED_OUT":
+					continue
+				if str(u.get("follow_leader_id", "")).is_empty():
+					var u_rel_lm: Vector2 = u.get("true_pos_lm", Vector2.ZERO)
+					var u_from_star: Vector2 = fg_world_from_star + u_rel_lm
+					var u_screen: Vector2 = star_center + Vector2(u_from_star.x, -u_from_star.y) * lm_scale
+					_draw_missile_range_ring(u_screen, float(u.get("strike_range_lm", 0.0)), lm_scale, COLOR_FRIENDLY, false)
 
 		var tracks: Dictionary = _picture.get("tracks", {})
 		for cid in ["destroyers", "cruisers"]:
@@ -673,6 +740,13 @@ class HolotankView extends Control:
 
 		var label_requests: Array[Dictionary] = []
 		var obstacle_rects: Array[Rect2] = []
+
+		_draw_missile_range_ring(
+			task_group,
+			float(_picture.get("missile_range_lm", 7.0)),
+			light_minute_scale,
+			COLOR_FRIENDLY
+		)
 
 		var origin_offset_lm: Vector2 = _picture.get("flagship_origin_offset_lm", Vector2.ZERO)
 		if origin_offset_lm.length_squared() > 1.0e-6:
@@ -1694,6 +1768,12 @@ class HolotankView extends Control:
 
 		# 1. Exact original flagship flight vector (white), thrust vector & amber plume, directional chevron, sidewall arc
 		var flag_info: Dictionary = _picture.get("flagship", {})
+		_draw_missile_range_ring(
+			center,
+			float(flag_info.get("strike_range_lm", 7.5)),
+			lm_scale,
+			COLOR_FRIENDLY
+		)
 		var vel_c: Vector2 = flag_info.get("velocity_c", Vector2.ZERO)
 		var speed_c: float = float(flag_info.get("speed_c", 0.0))
 		var accel_vec: Vector2 = flag_info.get("accel_vec", Vector2.ZERO)
@@ -1785,6 +1865,13 @@ class HolotankView extends Control:
 
 			if iff_name == "FRIENDLY":
 				var col: Color = COLOR_FRIENDLY
+				if str(u.get("follow_leader_id", "")).is_empty():
+					_draw_missile_range_ring(
+						true_screen,
+						float(u.get("strike_range_lm", 0.0)),
+						lm_scale,
+						col
+					)
 				var d_pts: PackedVector2Array = PackedVector2Array([
 					true_screen + Vector2(0.0, -3.5),
 					true_screen + Vector2(3.5, 0.0),
@@ -2159,7 +2246,7 @@ class HolotankView extends Control:
 var _alert_state: String = "CRUISE CONDITION"
 var _selected_speed: String = "1x"
 var _selected_contact: String = "ghost"
-var _selected_station: String = "TACTICAL"
+var _selected_station: String = "ASTROGATOR"
 var _time_multiplier: float = 1.0
 var _battle_slowdown_active: bool = false
 var _paused: bool = true
@@ -2239,6 +2326,7 @@ var _prev_vox_cruiser_state: String = "ACTIVE"
 var _flee_voice_announced: bool = false
 var _prev_hail_state: String = "IDLE"
 var _prev_can_marines: bool = false
+var _prev_intel_captured: bool = false
 var _prev_can_orbit: bool = false
 var _prev_can_cm: bool = false
 var _prev_can_off: bool = false
@@ -2308,6 +2396,8 @@ var _eng_sw_boost_btn: Button
 var _eng_sw_boost_status: Label
 var _eng_dc_btn: Button
 var _eng_dc_status: Label
+var _eng_tube_repair_btn: Button
+var _eng_tube_repair_status: Label
 var _eng_overdrive_btn: Button
 var _eng_overdrive_status: Label
 var _prev_reactor_tripped: bool = false
@@ -2392,6 +2482,7 @@ func _reset_immersion_trackers() -> void:
 	_bridge_shake_timer = 0.0
 	_prev_hail_state = "IDLE"
 	_prev_can_marines = false
+	_prev_intel_captured = false
 	_prev_can_orbit = false
 	_prev_can_cm = false
 	_prev_can_off = false
@@ -2445,6 +2536,12 @@ func _sync_all_ui() -> void:
 	_select_contact(_selected_contact)
 	_select_station(_selected_station)
 	_refresh_alert_button()
+	if not _mission_state.is_battle_stations() and _selected_station == "TACTICAL":
+		_select_station("ASTROGATOR")
+	else:
+		_refresh_station_buttons()
+	if _combat_controller != null:
+		_refresh_combat_engine_ui()
 	_refresh_auto_pause_button()
 	_refresh_speed_buttons()
 	_refresh_contact_visibility()
@@ -2617,20 +2714,23 @@ func _refresh_combat_engine_ui() -> void:
 				var sim_t: float = float(pic.get("sim_time", 0.0))
 				var fl_rem: int = fl.strike_salvos_remaining if fl != null else 0
 				var fl_max: int = fl.strike_salvos_max if fl != null else 0
+				var fl_tubes_act: int = fl.get_active_strike_tubes() if fl != null else 6
 				var fl_cd: float = maxf(0.0, fl.strike_reload_ready_time - sim_t) if fl != null else 0.0
 				var fl_unmasked: bool = bool(insp.get("broadside_unmasked", true))
 				var fl_txt: String = (
-					"UNMASK BROADSIDE (ROLL PORT/STBD)" if not fl_unmasked
+					"ALL TUBES OFFLINE — REPAIR IN ENGINEERING" if fl_tubes_act <= 0
+					else ("UNMASK BROADSIDE (ROLL PORT/STBD)" if not fl_unmasked
 					else ("BROADSIDE EMPTY (0/%d)" % fl_max if fl_rem <= 0
 					else ("RELOADING BROADSIDE %02d:%02d · MAG %d/%d" % [int(fl_cd) / 60, int(fl_cd) % 60, fl_rem, fl_max] if fl_cd > 0.5
-					else "FIRE WARSPITE BROADSIDE (×%d) · MAG %d/%d" % [fl.strike_tubes if fl != null else 6, fl_rem, fl_max]))
+					else "FIRE WARSPITE BROADSIDE (×%d) · MAG %d/%d" % [fl_tubes_act, fl_rem, fl_max])))
 				)
-				var tot_ok: bool = bool(insp.get("can_strike", false)) and fl_rem >= 2
+				var tot_ok: bool = bool(insp.get("can_strike", false)) and fl_rem >= 2 and fl_tubes_act > 0
 				var tot_txt: String = (
-					"UNMASK BROADSIDE (ROLL PORT/STBD)" if not fl_unmasked
+					"ALL TUBES OFFLINE — REPAIR IN ENGINEERING" if fl_tubes_act <= 0
+					else ("UNMASK BROADSIDE (ROLL PORT/STBD)" if not fl_unmasked
 					else ("TOT SALVO (NEEDS ≥2 MAG)" if fl_rem < 2
 					else ("RELOADING TOT %02d:%02d · MAG %d/%d" % [int(fl_cd) / 60, int(fl_cd) % 60, fl_rem, fl_max] if fl_cd > 0.5
-					else "FIRE TOT SALVO (×%d) · MAG %d/%d" % [(fl.strike_tubes * 2) if fl != null else 12, fl_rem, fl_max]))
+					else "FIRE TOT SALVO (×%d) · MAG %d/%d" % [fl_tubes_act * 2, fl_rem, fl_max])))
 				)
 				var esc_rem: int = 0
 				var esc_max: int = 0
@@ -2649,9 +2749,10 @@ func _refresh_combat_engine_ui() -> void:
 					else ("ESCORTS RELOADING %02d:%02d · MAG %d/%d" % [int(esc_min_cd) / 60, int(esc_min_cd) % 60, esc_rem, esc_max] if (esc_min_cd < INF and esc_min_cd > 0.5)
 					else "FIRE ESCORT STRIKE · MAG %d/%d" % [esc_rem, esc_max])
 				)
-				opts.append({"id": "engine_broadside", "title": "WARSPITE BROADSIDE", "btn": fl_txt, "enabled": bool(insp.get("can_strike", false))})
-				opts.append({"id": "engine_escort_strike", "title": "ESCORT STRIKE", "btn": esc_txt, "enabled": bool(insp.get("can_escort_strike", false))})
-				opts.append({"id": "engine_tot", "title": "TIME-ON-TARGET SALVO", "btn": tot_txt, "enabled": tot_ok})
+				var gq_manned: bool = _mission_state.is_battle_stations()
+				opts.append({"id": "engine_broadside", "title": "WARSPITE BROADSIDE", "btn": fl_txt if gq_manned else "BATTLE STATIONS REQUIRED", "enabled": gq_manned and bool(insp.get("can_strike", false))})
+				opts.append({"id": "engine_escort_strike", "title": "ESCORT STRIKE", "btn": esc_txt if gq_manned else "BATTLE STATIONS REQUIRED", "enabled": gq_manned and bool(insp.get("can_escort_strike", false))})
+				opts.append({"id": "engine_tot", "title": "TIME-ON-TARGET SALVO", "btn": tot_txt if gq_manned else "BATTLE STATIONS REQUIRED", "enabled": gq_manned and tot_ok})
 		elif insp.get("valid", false) and insp.get("kind", "") == "SALVO":
 			_tactical_target_label.text = "CM LOCK: %s (×%d) — Click FIRE COUNTER-MISSILE below." % [str(insp["salvo_id"]), int(insp["active_count"])]
 			_tactical_target_label.add_theme_color_override("font_color", COLOR_ALERT)
@@ -2727,15 +2828,23 @@ func _refresh_combat_engine_ui() -> void:
 					any_in_envelope = true
 		cm_too_close = not any_in_envelope
 
+	var gq_active: bool = _mission_state.is_battle_stations()
 	if _counter_missile_button != null:
-		_counter_missile_button.disabled = (inbound_count <= 0 or cm_too_close or cm_rem_total <= 0 or (cm_min_cd < INF and cm_min_cd > 0.5))
+		_counter_missile_button.disabled = (not gq_active or inbound_count <= 0 or cm_too_close or cm_rem_total <= 0 or (cm_min_cd < INF and cm_min_cd > 0.5))
 		_counter_missile_button.text = (
-			"TOO CLOSE FOR CM (< 0.45 lm)"
-			if (inbound_count > 0 and cm_too_close)
-			else "FIRE COUNTER-MISSILE"
+			"BATTLE STATIONS REQUIRED"
+			if not gq_active
+			else (
+				"TOO CLOSE FOR CM (< 0.45 lm)"
+				if (inbound_count > 0 and cm_too_close)
+				else "FIRE COUNTER-MISSILE"
+			)
 		)
 	if _counter_missile_status != null:
-		if inbound_count > 0 and cm_too_close:
+		if not gq_active:
+			_counter_missile_status.text = "SOUND BATTLE STATIONS TO MAN MISSILE DEFENSE"
+			_counter_missile_status.add_theme_color_override("font_color", COLOR_ALERT)
+		elif inbound_count > 0 and cm_too_close:
 			_counter_missile_status.text = "TOO CLOSE FOR CM (%.2f lm < 0.45 lm) — TERMINAL PD ONLY!" % cm_min_dist
 			_counter_missile_status.add_theme_color_override("font_color", COLOR_ALERT)
 		elif inbound_count > 0:
@@ -2754,11 +2863,18 @@ func _refresh_combat_engine_ui() -> void:
 			_defense_aspect_label.text = "PRESENTED ASPECT: " + asp_names[asp_cur]
 			_defense_aspect_label.add_theme_color_override("font_color", COLOR_FRIENDLY if (asp_cur == 1 or asp_cur == 2) else COLOR_ALERT)
 		if _astrogator_order_label != null:
-			_astrogator_order_label.text = "Sidewall roll ready — select PORT or STARBOARD to angle shields."
+			if not gq_active:
+				_astrogator_order_label.text = "Raise BATTLE STATIONS (top bar) to enable sidewall roll maneuvers."
+				_astrogator_order_label.add_theme_color_override("font_color", COLOR_ALERT)
+			else:
+				_astrogator_order_label.text = "Sidewall roll ready — select PORT or STARBOARD to angle shields."
+				_astrogator_order_label.add_theme_color_override("font_color", COLOR_MUTED)
 		if _port_sidewall_button != null:
-			_port_sidewall_button.disabled = (asp_cur == 1)
+			_port_sidewall_button.disabled = (not gq_active) or (asp_cur == 1)
+			_port_sidewall_button.tooltip_text = "Sound BATTLE STATIONS to roll sidewalls." if not gq_active else "Roll ship to present Port sidewall."
 		if _starboard_sidewall_button != null:
-			_starboard_sidewall_button.disabled = (asp_cur == 2)
+			_starboard_sidewall_button.disabled = (not gq_active) or (asp_cur == 2)
+			_starboard_sidewall_button.tooltip_text = "Sound BATTLE STATIONS to roll sidewalls." if not gq_active else "Roll ship to present Starboard sidewall."
 
 	var has_unit_target: bool = insp.get("valid", false) and insp.get("kind", "") == "UNIT"
 	for course_key in _intercept_buttons:
@@ -2858,6 +2974,8 @@ func _refresh_combat_engine_ui() -> void:
 				"WARSPITE HULL: %.0f%%" % hull_p,
 				"PORT SIDEWALL: %.0f%%  ·  STBD: %.0f%%" % [port_p, stbd_p]
 			]
+			if flag.strike_tubes_damaged > 0:
+				status_lines.append("MISSILE TUBES: %d/%d ONLINE [DAMAGED]" % [flag.get_active_strike_tubes(), flag.strike_tubes])
 			var any_escort_dmg: bool = false
 			for e_uid in _combat_controller.engine.units:
 				var eu = _combat_controller.engine.units[e_uid]
@@ -2899,6 +3017,28 @@ func _refresh_combat_engine_ui() -> void:
 			_eng_dc_btn.text = "DAMAGE CONTROL: ACTIVE (PATCHING)" if _combat_controller.eng_dc_active else "DISPATCH DAMAGE CONTROL"
 		if _eng_dc_status != null:
 			_eng_dc_status.text = "Patching hull & blown sidewall emitters." if _combat_controller.eng_dc_active else ("Sidewall collapsed or hull damaged — ready to dispatch." if (flag.hull_hp < flag.max_hull_hp * 0.90 or flag.port_sidewall_hp <= 0.0 or flag.starboard_sidewall_hp <= 0.0) else "Available on hull damage or sidewall collapse.")
+		var show_tube_repair: bool = (flag.strike_tubes_damaged > 0) or _combat_controller.eng_tube_repair_active
+		if _eng_tube_repair_btn != null:
+			_eng_tube_repair_btn.visible = show_tube_repair
+			if show_tube_repair:
+				_eng_tube_repair_btn.disabled = false
+				if _combat_controller.eng_tube_repair_active:
+					_eng_tube_repair_btn.text = "REPAIRING MISSILE TUBES (%d/%d · %.0f%%)" % [
+						flag.get_active_strike_tubes(),
+						flag.strike_tubes,
+						clampf(_combat_controller.eng_tube_repair_progress * 100.0, 0.0, 99.0)
+					]
+				else:
+					_eng_tube_repair_btn.text = "REPAIR MISSILE TUBES (%d OFFLINE)" % flag.strike_tubes_damaged
+		if _eng_tube_repair_status != null:
+			_eng_tube_repair_status.visible = show_tube_repair
+			if show_tube_repair:
+				_eng_tube_repair_status.text = (
+					"Ordnance crews restoring damaged launch tubes (%d/%d online)." % [flag.get_active_strike_tubes(), flag.strike_tubes]
+					if _combat_controller.eng_tube_repair_active
+					else "Sidewall breach knocked %d missile tube(s) out of order — dispatch repair crew." % flag.strike_tubes_damaged
+				)
+				_eng_tube_repair_status.add_theme_color_override("font_color", COLOR_FRIENDLY if _combat_controller.eng_tube_repair_active else COLOR_ALERT)
 		if _eng_overdrive_btn != null:
 			_eng_overdrive_btn.disabled = false
 			_eng_overdrive_btn.text = "REACTOR OVERDRIVE: ON" if _combat_controller.eng_overdrive_active else "REACTOR OVERDRIVE: OFF"
@@ -2917,10 +3057,15 @@ func _refresh_combat_engine_ui() -> void:
 		elif _combat_controller.scenario != null and _combat_controller.scenario.victory_rules.has("orbit_body_id"):
 			orb_bid = str(_combat_controller.scenario.victory_rules.get("orbit_body_id", ""))
 			orb_name = str(_combat_controller.scenario.victory_rules.get("orbit_body_name", "CALEDON PRIME"))
-		_caledon_orbit_button.disabled = orb_bid.is_empty()
+		var orb_check: Dictionary = _combat_controller.can_plot_mission_orbit(orb_bid)
+		_caledon_orbit_button.disabled = orb_bid.is_empty() or not bool(orb_check.get("ok", false))
 		var short_orb: String = orb_name.split("(")[0].strip_edges().to_upper()
 		_caledon_orbit_button.clip_text = true
 		_caledon_orbit_button.text = ("PLOT ORBIT: %s" % short_orb) if not short_orb.is_empty() else "PLOT ORBIT (SELECT PLANET)"
+		if not bool(orb_check.get("ok", true)) and not orb_bid.is_empty():
+			_caledon_orbit_button.tooltip_text = str(orb_check.get("reason", "Defeat all hostile contacts first."))
+		else:
+			_caledon_orbit_button.tooltip_text = "Plot orbital approach to %s." % (orb_name if not orb_name.is_empty() else "selected planet")
 
 	# 5b. Live FLAG COMMS Marine Boarding button & status
 	if _marine_boarding_button != null:
@@ -2942,12 +3087,35 @@ func _refresh_combat_engine_ui() -> void:
 		if _marine_boarding_label != null:
 			_marine_boarding_label.text = str(bs.get("text", ""))
 
-	# 6. Live CIC Log Callouts
+	# 6. Live CIC Log Callouts (skip event types already announced with dedicated officer callouts)
 	var cic: Array[Dictionary] = _combat_controller.get_cic_log()
 	while _engine_cic_seen < cic.size():
 		var entry: Dictionary = cic[_engine_cic_seen]
 		_engine_cic_seen += 1
-		_show_officer_callout("CIC", str(entry.get("text", "")), COLOR_PREDICTION)
+		var e_type: String = str(entry.get("type", ""))
+		var e_text: String = str(entry.get("text", ""))
+		var handled_by_officer: bool = (
+			e_type in [
+				"CM_SALVO_RESOLVED",
+				"STRIKE_SALVO_RESOLVED",
+				"UNIT_SURRENDERED",
+				"BOARDING_COMPLETE",
+				"MAGAZINES_DRY",
+				"HYPER_SPOOLING",
+				"UNIT_HYPERED_OUT",
+				"ORBIT_OBJECTIVE_READY",
+				"CONTACT_DETECTED",
+				"WEDGE_DETECTED",
+				"MISSILE_TUBES_DAMAGED",
+				"MISSILE_TUBE_REPAIRED"
+			]
+			or (e_type == "CM_LAUNCHED" and e_text.begins_with("[TACTICAL]"))
+		)
+		if not handled_by_officer:
+			_show_officer_callout("CIC", e_text, COLOR_PREDICTION)
+
+
+	_refresh_station_buttons()
 
 
 func _handle_combat_engine_alerts(fresh_events: Array[Dictionary]) -> void:
@@ -2985,11 +3153,22 @@ func _handle_combat_engine_alerts(fresh_events: Array[Dictionary]) -> void:
 		_show_officer_callout("SENSORS", "NEW HOSTILE CONTACT DETECTED — %s!" % ", ".join(detected_names).to_upper(), COLOR_ALERT)
 		_set_status("NEW CONTACT DETECTED · %s" % ", ".join(detected_names), COLOR_ALERT)
 
-	# 1b. Counter-missile intercept reports, surrenders, and Marine boarding alerts (with bridge voice!)
+	# 1b. Counter-missile launch/intercept reports, surrenders, and Marine boarding alerts (with bridge voice!)
 	for ev in fresh_events:
 		var et2: String = str(ev.get("type", ""))
 		var d2: Dictionary = ev.get("data", {})
-		if et2 == "CM_SALVO_RESOLVED":
+		if et2 == "CM_LAUNCHED":
+			var cm_is_friendly: bool = bool(d2.get("is_friendly", false))
+			if not cm_is_friendly:
+				if _audio != null:
+					_audio.play_option_ready()
+					_audio.play_voice("tactical_enemy_cm", true)
+				var l_name: String = str(d2.get("launcher_name", d2.get("launcher_id", "HOSTILE"))).to_upper()
+				var cm_cnt: int = int(d2.get("count", 0))
+				var ecm_launch_msg: String = "HOSTILE COUNTER-FIRE — %s LAUNCHED ×%d CM AGAINST OUR SALVO!" % [l_name, cm_cnt]
+				_show_officer_callout("TACTICAL", ecm_launch_msg, COLOR_PREDICTION)
+				_set_status(ecm_launch_msg, COLOR_PREDICTION)
+		elif et2 == "CM_SALVO_RESOLVED":
 			var n_int: int = int(d2.get("intercepted", 0))
 			var n_tot: int = maxi(1, int(d2.get("total_targets", n_int)))
 			var n_surv: int = int(d2.get("surviving_targets", 0))
@@ -3040,10 +3219,13 @@ func _handle_combat_engine_alerts(fresh_events: Array[Dictionary]) -> void:
 			_show_officer_callout("FLAG COMMS", "%s HAS STRUCK COLORS — READY FOR MARINE BOARDING IN FLAG COMMS!" % s_name.to_upper(), COLOR_PREDICTION)
 			_set_status("VESSEL SURRENDERED · Open FLAG COMMS to dispatch Marine Boarding Shuttle!", COLOR_PREDICTION)
 		elif et2 == "BOARDING_COMPLETE":
+			if _audio != null:
+				_audio.play_comms_reply()
+				_audio.play_voice("comms_intel_hegemony", true)
 			var t_name: String = str(d2.get("true_name", "HOSTILE"))
 			var f_id: String = str(d2.get("faction_id", "VHN"))
-			_show_officer_callout("FLAG COMMS", "INTEL CAPTURED — %s UNMASKED AS %s!" % [t_name.to_upper(), f_id], COLOR_FRIENDLY)
-			_set_status("NAV-CORES CAPTURED · %s identified (%s)!" % [t_name, f_id], COLOR_FRIENDLY)
+			_show_officer_callout("FLAG COMMS", "INTEL CAPTURED — %s UNMASKED AS VAELOR HEGEMONY NAVY (%s)!" % [t_name.to_upper(), f_id], COLOR_FRIENDLY)
+			_set_status("NAV-CORES CAPTURED · %s confirmed Vaelor Hegemony Navy (%s)!" % [t_name, f_id], COLOR_FRIENDLY)
 		elif et2 == "MAGAZINES_DRY":
 			if _audio != null:
 				_audio.play_klaxon()
@@ -3057,6 +3239,25 @@ func _handle_combat_engine_alerts(fresh_events: Array[Dictionary]) -> void:
 			_show_officer_callout("SENSORS", "%s HAS TRANSLATED INTO HYPER — CONTACT LOST." % str(d2.get("display_name", d2.get("unit_id", "HOSTILE"))).to_upper(), COLOR_PREDICTION)
 		elif et2 == "INTERCEPT_TARGET_LOST":
 			_engine_active_course_label = "HOLDING POSITION (TARGET LOST)"
+		elif et2 == "MISSILE_TUBES_DAMAGED":
+			if bool(d2.get("is_friendly", false)):
+				if _audio != null:
+					_audio.play_voice("eng_tubes_damaged", true)
+				var t_lost: int = int(d2.get("tubes_lost", 1))
+				var t_act: int = int(d2.get("active_tubes", 0))
+				var t_max: int = int(d2.get("max_tubes", 0))
+				var ship_nm: String = str(d2.get("display_name", "WARSPITE")).to_upper()
+				var td_msg: String = "%s: %d MISSILE TUBE(S) OUT OF ORDER (%d/%d ONLINE) — REPAIR IN ENGINEERING!" % [ship_nm, t_lost, t_act, t_max]
+				_show_officer_callout("ENGINEERING", td_msg, COLOR_ALERT)
+				_set_status(td_msg, COLOR_ALERT)
+		elif et2 == "MISSILE_TUBE_REPAIRED":
+			if _audio != null:
+				_audio.play_voice("eng_subsys_repaired", false)
+			var r_act: int = int(d2.get("active_tubes", 0))
+			var r_max: int = int(d2.get("max_tubes", 0))
+			var tr_msg: String = "MISSILE TUBE RESTORED — %d/%d LAUNCH TUBES ONLINE!" % [r_act, r_max]
+			_show_officer_callout("ENGINEERING", tr_msg, COLOR_FRIENDLY)
+			_set_status(tr_msg, COLOR_FRIENDLY)
 		elif et2 == "ORBIT_OBJECTIVE_READY":
 			if _audio != null:
 				_audio.play_voice("astro_orbit_ready", true)
@@ -3160,8 +3361,14 @@ func _process(delta: float) -> void:
 								break
 				if imminent_impact:
 					break
+			var clear_orbit_warp: bool = _combat_controller.is_clear_orbit_transit_active()
 			var in_3d_seq: bool = _action_window != null and _action_window.visible and _action_window.is_in_battle_sequence()
-			if (any_energy_battle or imminent_impact or in_3d_seq) and eff_mul > 1.0:
+			if clear_orbit_warp and not any_energy_battle and not imminent_impact:
+				eff_mul = maxf(eff_mul, 900.0)
+				if not _battle_slowdown_active:
+					_battle_slowdown_active = true
+					_set_status("CLEAR-SPACE TRANSIT · AUTO-WARP 900x -> ORBITAL APPROACH", COLOR_FRIENDLY)
+			elif (any_energy_battle or imminent_impact or in_3d_seq) and eff_mul > 1.0:
 				eff_mul = 1.0
 				if not _battle_slowdown_active:
 					_battle_slowdown_active = true
@@ -3481,6 +3688,13 @@ func _update_bridge_immersion(delta: float) -> void:
 		_audio.play_voice("comms_boarding_ready", true)
 		_show_officer_callout("FLAG COMMS", "HOSTILE CRUISER SURRENDERED — MARINE BOARDING READY", COLOR_PREDICTION)
 	_prev_can_marines = can_marines
+
+	var intel_now: bool = _mission_state.intel_captured
+	if intel_now and not _prev_intel_captured:
+		_audio.play_comms_reply()
+		_audio.play_voice("comms_intel_hegemony", true)
+		_show_officer_callout("FLAG COMMS", "INTEL CAPTURED — CONFIRMED VAELOR HEGEMONY NAVY (3RD RAIDER SQDN)!", COLOR_FRIENDLY)
+	_prev_intel_captured = intel_now
 
 	var can_orbit: bool = _mission_state.can_order_caledon_orbit()
 	if can_orbit and not _prev_can_orbit:
@@ -4399,6 +4613,16 @@ func _build_detail_panel(parent: HBoxContainer) -> void:
 	_eng_dc_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	eng_view.add_child(_eng_dc_status)
 
+	_eng_tube_repair_btn = _make_button("REPAIR MISSILE TUBES", COLOR_ALERT)
+	_eng_tube_repair_btn.tooltip_text = "Dispatches ordnance repair crews to restore missile launch tubes knocked out by sidewall breaches."
+	_eng_tube_repair_btn.pressed.connect(_toggle_tube_repair)
+	_eng_tube_repair_btn.visible = false
+	eng_view.add_child(_eng_tube_repair_btn)
+	_eng_tube_repair_status = _make_label("", 10, COLOR_ALERT)
+	_eng_tube_repair_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_eng_tube_repair_status.visible = false
+	eng_view.add_child(_eng_tube_repair_status)
+
 	_eng_overdrive_btn = _make_button("REACTOR OVERDRIVE: OFF", COLOR_PREDICTION)
 	_eng_overdrive_btn.tooltip_text = "Boosts flagship thrust (+25%) and close-range laser output (+30%). Builds reactor heat; auto-trips at 95%."
 	_eng_overdrive_btn.pressed.connect(_toggle_reactor_overdrive)
@@ -4916,7 +5140,7 @@ func _restart_mission() -> void:
 		"convoy_alpha" if _mission_state.is_ghost_trail()
 		else ("cruisers" if _mission_state.is_operation_starfall() else "ghost")
 	)
-	_selected_station = "TACTICAL"
+	_selected_station = "ASTROGATOR"
 	_selected_speed = "1x"
 	_time_multiplier = 1.0
 	_paused = true
@@ -5205,6 +5429,12 @@ func _toggle_alert() -> void:
 			_audio.play_voice("xo_cruise")
 			_show_officer_callout("XO", "SECURE FROM BATTLE STATIONS — CRUISE CONDITION", COLOR_FRIENDLY)
 	_refresh_alert_button()
+	if not _mission_state.is_battle_stations() and _selected_station == "TACTICAL":
+		_select_station("ASTROGATOR")
+	else:
+		_refresh_station_buttons()
+	if _combat_controller != null:
+		_refresh_combat_engine_ui()
 
 
 func _refresh_alert_button() -> void:
@@ -5710,6 +5940,25 @@ func _toggle_damage_control() -> void:
 	_refresh_defense_status()
 
 
+func _toggle_tube_repair() -> void:
+	if _combat_controller == null:
+		return
+	var res: Dictionary = _combat_controller.toggle_tube_repair()
+	if res.get("ok", false):
+		if _audio != null:
+			_audio.play_click()
+		var msg: String = (
+			"ORDNANCE REPAIR TEAMS DISPATCHED TO DAMAGED MISSILE TUBES!"
+			if bool(res.get("active", false))
+			else "MISSILE TUBE REPAIR CREWS STOOD DOWN."
+		)
+		_show_officer_callout("ENGINEERING", msg, COLOR_FRIENDLY)
+		_set_status(msg, COLOR_FRIENDLY)
+	else:
+		_set_status(str(res.get("reason", "MISSILE TUBES NOMINAL")), COLOR_MUTED)
+	_refresh_combat_engine_ui()
+
+
 func _toggle_reactor_overdrive() -> void:
 	if _combat_controller != null:
 		var res: Dictionary = _combat_controller.toggle_reactor_overdrive()
@@ -5740,6 +5989,10 @@ func _order_intercept_course(target_course: int) -> void:
 		var is_body_tgt: bool = false
 		if target_course == Mission01BridgeState.InterceptCourse.ORBIT_CALEDON:
 			var bid_o: String = _selected_contact.substr(5) if _selected_contact.begins_with("body:") else ""
+			var orb_gate: Dictionary = _combat_controller.can_plot_mission_orbit(bid_o)
+			if not bool(orb_gate.get("ok", false)):
+				_set_status(str(orb_gate.get("reason", "DEFEAT ALL HOSTILES BEFORE PLOTTING ORBIT")), COLOR_ALERT)
+				return
 			var o_res: Dictionary = _combat_controller.issue_orbit_body(bid_o)
 			if o_res.get("ok", false):
 				var b_nm: String = str(o_res.get("body_name", "ORBIT"))
@@ -5821,6 +6074,9 @@ func _order_intercept_course(target_course: int) -> void:
 
 func _order_present_aspect(target_aspect: int) -> void:
 	if _combat_controller != null:
+		if not _mission_state.is_battle_stations():
+			_set_status("RAISE BATTLE STATIONS BEFORE ORDERING SIDEWALL ROLL", COLOR_ALERT)
+			return
 		_combat_controller.issue_aspect(target_aspect)
 		_set_status("HELM ROLLING TO PRESENT SELECTED SIDEWALL ASPECT", COLOR_FRIENDLY)
 		_refresh_combat_engine_ui()
@@ -6110,6 +6366,9 @@ func _accent_color_from_name(name: String) -> Color:
 
 func _execute_tactical_weapon(weapon_id: String) -> void:
 	if _combat_controller != null:
+		if weapon_id != "engine_scan" and not _mission_state.is_battle_stations():
+			_set_status("SOUND BATTLE STATIONS BEFORE FIRING WEAPONS", COLOR_ALERT)
+			return
 		match weapon_id:
 			"engine_broadside":
 				_fire_warspite_broadside()
@@ -6438,6 +6697,9 @@ func _order_turnover_brake() -> void:
 
 func _fire_counter_missile() -> void:
 	if _combat_controller != null:
+		if not _mission_state.is_battle_stations():
+			_set_status("SOUND BATTLE STATIONS TO MAN MISSILE DEFENSE", COLOR_ALERT)
+			return
 		var target_sid: String = _selected_contact
 		if not target_sid.begins_with("salvo:"):
 			# Prioritize the closest UNENGAGED inbound hostile salvo first, falling back to closest overall
@@ -6514,6 +6776,9 @@ func _queue_order(message: String) -> void:
 
 
 func _select_station(station: String) -> void:
+	if station == "TACTICAL" and not _mission_state.is_battle_stations():
+		_set_status("SOUND BATTLE STATIONS TO MAN TACTICAL STATION", COLOR_ALERT)
+		return
 	_selected_station = station
 	_station_title_label.text = station + " STATION"
 	match station:
@@ -6540,8 +6805,16 @@ func _select_station(station: String) -> void:
 func _refresh_station_buttons() -> void:
 	var ew: Dictionary = _mission_state.get_ew_summary()
 	var defense: Dictionary = _mission_state.get_defense_summary()
+	var gq_on: bool = _mission_state.is_battle_stations()
+	if not gq_on and _selected_station == "TACTICAL":
+		_selected_station = "ASTROGATOR"
+		for v_name in _station_views:
+			_station_views[v_name].visible = (v_name == _selected_station)
 	for station in _station_buttons:
 		var button: Button = _station_buttons[station]
+		if station == "TACTICAL":
+			button.disabled = not gq_on
+			button.tooltip_text = "Sound BATTLE STATIONS (top bar) to man Tactical Station." if not gq_on else "Weapons, missile salvos, and point-defense coordination."
 		var badge: String = ""
 		var badge_color: Color = COLOR_PANEL_EDGE
 		match station:
@@ -6594,12 +6867,19 @@ func _refresh_station_buttons() -> void:
 					badge_color = COLOR_FRIENDLY
 			"ENGINEERING":
 				var eng_s: Dictionary = _mission_state.get_engineering_summary()
-				if defense["hull_hp"] < defense["max_hull_hp"] or eng_s["reactor_heat"] >= 80.0:
+				var eng_tubes_dmg: bool = false
+				var eng_tubes_rep: bool = false
+				if _combat_controller != null:
+					var fl_eng = _combat_controller.engine.get_unit(_combat_controller.flagship_id)
+					if fl_eng != null:
+						eng_tubes_dmg = fl_eng.strike_tubes_damaged > 0
+						eng_tubes_rep = _combat_controller.eng_tube_repair_active
+				if defense["hull_hp"] < defense["max_hull_hp"] or eng_s["reactor_heat"] >= 80.0 or (eng_tubes_dmg and not eng_tubes_rep):
 					badge = " !"
 					badge_color = COLOR_ALERT
-				elif eng_s["can_sidewall_boost"] or eng_s["overdrive_active"] or eng_s["damage_control_active"] or eng_s["sidewall_boost_active"]:
+				elif eng_tubes_rep or eng_s["can_sidewall_boost"] or eng_s["overdrive_active"] or eng_s["damage_control_active"] or eng_s["sidewall_boost_active"]:
 					badge = " •"
-					badge_color = COLOR_GHOST if eng_s["can_sidewall_boost"] else COLOR_PREDICTION
+					badge_color = COLOR_GHOST if (eng_tubes_rep or eng_s["can_sidewall_boost"]) else COLOR_PREDICTION
 
 		var pulse_on: bool = sin(_badge_pulse_time * 5.2) > -0.2
 		var has_alert: bool = (badge == " !")

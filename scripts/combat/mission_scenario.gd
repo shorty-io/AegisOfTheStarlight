@@ -285,6 +285,7 @@ static func create_mission_02a():
 				"faction_id": "VHN",
 				"iff": CombatUnitRef.IFF.HOSTILE,
 				"ai_behavior": CombatUnitRef.AIBehavior.COLD_DOCKED,
+				"wedge_spinup_seconds": 150.0,
 				"port_sidewall_hp": 0.0,
 				"starboard_sidewall_hp": 0.0
 			}

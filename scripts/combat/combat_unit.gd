@@ -100,6 +100,7 @@ var subsys_fire_control_hp: float = 100.0
 
 # Weapons & magazines
 var strike_tubes: int = 4
+var strike_tubes_damaged: int = 0
 var strike_salvos_max: int = 4
 var strike_salvos_remaining: int = 4
 var strike_range_lm: float = 7.5
@@ -297,10 +298,14 @@ func is_broadside_unmasked() -> bool:
 	return presented_aspect == Aspect.PORT or presented_aspect == Aspect.STARBOARD
 
 
+func get_active_strike_tubes() -> int:
+	return maxi(0, strike_tubes - strike_tubes_damaged)
+
+
 func can_fire_strike(sim_time: float) -> bool:
 	return (
 		is_alive()
-		and strike_tubes > 0
+		and get_active_strike_tubes() > 0
 		and strike_salvos_remaining > 0
 		and (strike_reload_ready_time < 0.0 or sim_time >= strike_reload_ready_time - 1.0e-6)
 	)
@@ -334,6 +339,7 @@ func apply_damage(raw_damage: float, rng: RandomNumberGenerator, armor_penetrati
 		# Unshielded FORE/AFT throat or collapsed sidewall -> direct armor-mitigated hull hit!
 		hull_damage = raw_damage * (1.0 - effective_armor)
 
+	var tubes_damaged_now: int = 0
 	if hull_damage > 0.0:
 		hull_hp = maxf(0.0, hull_hp - hull_damage)
 		if rng != null and hull_damage >= 10.0:
@@ -344,6 +350,11 @@ func apply_damage(raw_damage: float, rng: RandomNumberGenerator, armor_penetrati
 			else:
 				subsys_fire_control_hp = maxf(20.0, subsys_fire_control_hp - hull_damage * 0.45)
 				damaged_subsys = "fire_control"
+			# Sidewall breach / penetrating hull hit can knock missile launch tubes out of order
+			if get_active_strike_tubes() > 0 and rng.randf() < 0.45:
+				var knocked: int = mini(get_active_strike_tubes(), 2 if hull_damage >= 35.0 else 1)
+				strike_tubes_damaged += knocked
+				tubes_damaged_now = knocked
 
 	if hull_hp <= 0.0:
 		status = Status.DESTROYED
@@ -352,6 +363,8 @@ func apply_damage(raw_damage: float, rng: RandomNumberGenerator, armor_penetrati
 		"sidewall_absorbed": sidewall_absorbed,
 		"hull_damage": hull_damage,
 		"damaged_subsys": damaged_subsys,
+		"tubes_damaged": tubes_damaged_now,
+		"active_strike_tubes": get_active_strike_tubes(),
 		"destroyed": status == Status.DESTROYED
 	}
 

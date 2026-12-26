@@ -69,3 +69,5 @@ func _run_tests() -> void:
 
 	cam._scene_root.free()
 	cam.free()
+	var ShipMeshBuilderRef = preload("res://scripts/ship_mesh_builder.gd")
+	ShipMeshBuilderRef.clear_caches()

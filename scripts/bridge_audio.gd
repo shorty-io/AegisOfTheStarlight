@@ -28,7 +28,7 @@ var _wav_countdown_tick: AudioStreamWAV
 
 
 func _ready() -> void:
-	_wav_klaxon = _load_wav_file("res://assets/audio/klaxon_single.wav")
+	_wav_klaxon = _load_wav_file("res://assets/audio/gravitic_sensor_ping.wav")
 	if _wav_klaxon == null:
 		_wav_klaxon = _synth_klaxon()
 	_wav_battle_stations = _synth_battle_stations()
@@ -198,7 +198,7 @@ func _load_voice_mp3(voice_id: String) -> AudioStream:
 
 
 func play_klaxon() -> void:
-	_play_clip(_wav_klaxon, -5.0)
+	_play_clip(_wav_klaxon, -6.5)
 
 
 func play_battle_stations() -> void:
@@ -297,41 +297,36 @@ func _make_wav(samples: PackedFloat32Array, loop: bool = false) -> AudioStreamWA
 
 
 func _synth_klaxon() -> AudioStreamWAV:
-	# Serious, deep military battleship/submarine General Quarters horn klaxon (~1.22s, 2 commanding blasts)
-	var dur: float = 1.22
+	# Urgent rising 3-pulse gravitic sensor / active-sonar threat ping (~0.90s)
+	var dur: float = 0.90
 	var n: int = int(dur * SAMPLE_RATE)
 	var buf: PackedFloat32Array = PackedFloat32Array()
 	buf.resize(n)
-	var phase: float = 0.0
-	var sub_phase: float = 0.0
-	var buzz_phase: float = 0.0
-	for i in range(n):
-		var t: float = float(i) / float(SAMPLE_RATE)
-		var env: float = 0.0
-		var u: float = 0.0
-		if t < 0.50:
-			u = t / 0.50
-			env = minf(1.0, u / 0.045) * (1.0 - smoothstep(0.86, 1.0, u))
-		elif t >= 0.66 and t < 1.20:
-			u = (t - 0.66) / 0.54
-			env = minf(1.0, u / 0.045) * (1.0 - smoothstep(0.86, 1.0, u))
-		# Deep authoritative naval horn register: 174 Hz -> 208 Hz -> 166 Hz
-		var pitch_curve: float = sin(clampf(u, 0.0, 1.0) * PI)
-		var freq: float = 172.0 + 36.0 * pitch_curve - 8.0 * u
-		phase += TAU * freq / float(SAMPLE_RATE)
-		sub_phase += TAU * (freq * 0.5) / float(SAMPLE_RATE)
-		buzz_phase += TAU * 44.0 / float(SAMPLE_RATE)
-		# Brassy saw-rich harmonic stack + mechanical diaphragm growl + soft overdrive saturation
-		var raw: float = (
-			0.45 * sin(phase)
-			+ 0.34 * sin(phase * 2.0)
-			+ 0.24 * sin(phase * 3.0)
-			+ 0.16 * sin(phase * 4.0)
-			+ 0.10 * sin(phase * 5.0)
-			+ 0.22 * sin(sub_phase)
-		) * (0.86 + 0.14 * sin(buzz_phase))
-		var driven: float = tanh(raw * 1.95)
-		buf[i] = driven * env * 0.62
+	var pings: Array[Dictionary] = [
+		{"start": 0.00, "freq": 880.00, "decay": 10.5, "gain": 0.48},
+		{"start": 0.15, "freq": 1046.50, "decay": 10.0, "gain": 0.52},
+		{"start": 0.30, "freq": 1174.66, "decay": 6.2, "gain": 0.56}
+	]
+	for pg in pings:
+		var i0: int = int(float(pg["start"]) * float(SAMPLE_RATE))
+		var ping_len: int = int(0.58 * float(SAMPLE_RATE))
+		var freq: float = float(pg["freq"])
+		var decay: float = float(pg["decay"])
+		var gain: float = float(pg["gain"])
+		for j in range(ping_len):
+			var idx: int = i0 + j
+			if idx >= n:
+				break
+			var lt: float = float(j) / float(SAMPLE_RATE)
+			var att: float = minf(1.0, lt / 0.004)
+			var env: float = att * exp(-lt * decay)
+			var ph: float = TAU * freq * lt
+			var val: float = (
+				0.70 * sin(ph)
+				+ 0.18 * sin(ph * 1.5)
+				+ 0.12 * sin(ph * 0.5)
+			)
+			buf[idx] += val * env * gain
 	return _make_wav(buf)
 
 

@@ -22,6 +22,8 @@ var outcome_reason: String = ""
 var eng_reactor_heat: float = 0.0
 var eng_sw_boost_ready_time: float = -1.0
 var eng_dc_active: bool = false
+var eng_tube_repair_active: bool = false
+var eng_tube_repair_progress: float = 0.0
 var eng_overdrive_active: bool = false
 var eng_dc_speed_mult: float = 1.0
 var commander_perk_applied: bool = false
@@ -173,6 +175,27 @@ func _tick_engineering(sim_dt: float) -> void:
 			and flag.starboard_sidewall_hp >= sw_repair_cap - 0.1
 		):
 			eng_dc_active = false
+	if eng_tube_repair_active:
+		if flag.strike_tubes_damaged <= 0:
+			eng_tube_repair_active = false
+			eng_tube_repair_progress = 0.0
+		else:
+			heat_delta += 0.08 * sim_dt
+			var tube_dt: float = sim_dt * eng_dc_speed_mult
+			eng_tube_repair_progress += tube_dt / 25.0
+			while eng_tube_repair_progress >= 1.0 and flag.strike_tubes_damaged > 0:
+				eng_tube_repair_progress -= 1.0
+				flag.strike_tubes_damaged = maxi(0, flag.strike_tubes_damaged - 1)
+				engine.log_event("MISSILE_TUBE_REPAIRED", {
+					"unit_id": flag.unit_id,
+					"display_name": flag.display_name,
+					"active_tubes": flag.get_active_strike_tubes(),
+					"max_tubes": flag.strike_tubes,
+					"remaining_damaged": flag.strike_tubes_damaged
+				})
+			if flag.strike_tubes_damaged <= 0:
+				eng_tube_repair_active = false
+				eng_tube_repair_progress = 0.0
 	if eng_overdrive_active:
 		heat_delta += 0.65 * sim_dt
 		if eng_reactor_heat >= 95.0:
@@ -208,6 +231,24 @@ func toggle_damage_control() -> Dictionary:
 		return {"ok": false, "reason": "Flagship unavailable."}
 	eng_dc_active = not eng_dc_active
 	return {"ok": true, "active": eng_dc_active}
+
+
+func toggle_tube_repair() -> Dictionary:
+	var flag = engine.get_unit(flagship_id)
+	if flag == null or not flag.is_alive():
+		return {"ok": false, "reason": "Flagship unavailable."}
+	if not eng_tube_repair_active and flag.strike_tubes_damaged <= 0:
+		return {"ok": false, "reason": "All missile tubes operational."}
+	eng_tube_repair_active = not eng_tube_repair_active
+	if not eng_tube_repair_active:
+		eng_tube_repair_progress = 0.0
+	else:
+		_cic_log.append({
+			"time": engine.sim_time,
+			"text": "[ENGINEERING] Ordnance repair teams dispatched to restore %d damaged missile tube(s)!" % flag.strike_tubes_damaged,
+			"type": "ENG"
+		})
+	return {"ok": true, "active": eng_tube_repair_active}
 
 
 func toggle_reactor_overdrive() -> Dictionary:
@@ -350,6 +391,49 @@ func _all_hostiles_neutralized() -> bool:
 			if u.is_alive():
 				return false
 	return saw_hostile
+
+
+func are_all_hostiles_neutralized() -> bool:
+	return _all_hostiles_neutralized()
+
+
+func is_clear_orbit_transit_active() -> bool:
+	if scenario == null or outcome != "IN_PROGRESS":
+		return false
+	var rules: Dictionary = scenario.victory_rules
+	if not bool(rules.get("require_orbit", false)):
+		return false
+	if not active_intercept_course.begins_with("ORBIT_"):
+		return false
+	if not _all_hostiles_neutralized():
+		return false
+	if not engine.active_boarding_target_id.is_empty():
+		return false
+	for s in engine.salvos:
+		if s.is_active():
+			return false
+	return true
+
+
+func can_plot_mission_orbit(body_id: String = "") -> Dictionary:
+	var bid: String = body_id
+	if bid.is_empty() and scenario != null:
+		bid = str(scenario.victory_rules.get("orbit_body_id", ""))
+	if bid.is_empty():
+		return {"ok": false, "reason": "No orbital body selected."}
+	if scenario != null:
+		var rules: Dictionary = scenario.victory_rules
+		var is_mission_orbit: bool = (
+			str(rules.get("type", "")) == "NEUTRALIZE_ALL_HOSTILES"
+			and bool(rules.get("require_orbit", false))
+			and bid == str(rules.get("orbit_body_id", ""))
+		)
+		if is_mission_orbit and not _all_hostiles_neutralized():
+			return {
+				"ok": false,
+				"reason": "Defeat all hostile contacts before plotting orbit to %s." % str(rules.get("orbit_body_name", "target planet"))
+			}
+	return {"ok": true, "reason": ""}
 
 
 func has_unboarded_surrendered_hostile() -> bool:
@@ -688,6 +772,7 @@ func get_bridge_tactical_picture() -> Dictionary:
 			"pd_pct": flagship.get_effective_pd_probability() * 100.0,
 			"strike_salvos_remaining": flagship.strike_salvos_remaining,
 			"cm_salvos_remaining": flagship.cm_salvos_remaining,
+			"strike_range_lm": flagship.strike_range_lm,
 			"velocity_c": vel_c,
 			"speed_c": vel_c.length(),
 			"accel_vec": acc_vec,
@@ -977,7 +1062,10 @@ func _event_to_cic_line(ev: Dictionary) -> String:
 		"STRIKE_LAUNCHED":
 			return "[TACTICAL] Salvo %s launched (%d msl): %s -> %s" % [d.get("salvo_id", ""), int(d.get("count", 0)), d.get("launcher_id", ""), d.get("target_id", "")]
 		"CM_LAUNCHED":
-			return "[DEFENSE] Counter-missile salvo %s (%d CM) engaging %s" % [d.get("salvo_id", ""), int(d.get("count", 0)), d.get("target_salvo_id", "")]
+			if bool(d.get("is_friendly", true)):
+				return "[DEFENSE] Counter-missile salvo %s (%d CM) engaging %s" % [d.get("salvo_id", ""), int(d.get("count", 0)), d.get("target_salvo_id", "")]
+			var cm_src: String = str(d.get("launcher_name", d.get("launcher_id", "Hostile")))
+			return "[TACTICAL] Hostile counter-fire: %s launched %d counter-missiles against %s!" % [cm_src, int(d.get("count", 0)), d.get("target_salvo_id", "")]
 		"MISSILE_INTERCEPTED":
 			return "[DEFENSE] Counter-missile intercept confirmed on %s" % d.get("target_salvo_id", "")
 		"CM_SALVO_RESOLVED":
@@ -996,6 +1084,10 @@ func _event_to_cic_line(ev: Dictionary) -> String:
 			return "[PD] Point-defense kill protecting %s" % d.get("target_id", "")
 		"MISSILE_IMPACTED":
 			return "[IMPACT] Warhead impact on %s (SW -%.0f, Hull -%.0f)" % [d.get("target_id", ""), float(d.get("sidewall_absorbed", 0.0)), float(d.get("hull_damage", 0.0))]
+		"MISSILE_TUBES_DAMAGED":
+			return "[ENGINEERING] %s: %d missile tube(s) knocked out of order (%d/%d online)!" % [d.get("display_name", d.get("unit_id", "")), int(d.get("tubes_lost", 1)), int(d.get("active_tubes", 0)), int(d.get("max_tubes", 0))]
+		"MISSILE_TUBE_REPAIRED":
+			return "[ENGINEERING] %s: missile tube restored (%d/%d online)!" % [d.get("display_name", d.get("unit_id", "")), int(d.get("active_tubes", 0)), int(d.get("max_tubes", 0))]
 		"STRIKE_SALVO_RESOLVED":
 			var imp_n: int = int(d.get("impacted", 0))
 			var pd_n: int = int(d.get("pd_killed", 0))

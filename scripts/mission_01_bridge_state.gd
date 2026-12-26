@@ -1116,6 +1116,7 @@ func get_tactical_picture() -> Dictionary:
 
 	var picture: Dictionary = {
 		"friendly_positions": friendly_positions,
+		"missile_range_lm": WARSPITE_BROADSIDE_RANGE_LM,
 		"tracks": tracks,
 		"star_system": star_system_pic,
 		"planet_position_lm": Vector2(10.0, 0.0) - flagship_pos_lm,
