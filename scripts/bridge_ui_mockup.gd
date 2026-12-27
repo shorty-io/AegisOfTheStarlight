@@ -252,9 +252,43 @@ class HolotankView extends Control:
 		var star_screen: Vector2 = _to_screen(sys["star_position_lm"], center, lm_scale)
 		var star_col: Color = sys.get("star_color", Color(1.0, 0.98, 0.90))
 
-		# Dashed amber 16.4 lm Caledon Hyper-Limit arc (real astronomical boundary!)
+		# Dashed amber Hyper-Limit arc (real astronomical boundary!)
 		var hl_r: float = float(sys["hyper_limit_lm"]) * lm_scale
-		_draw_dashed_circle(star_screen, hl_r, Color(COLOR_PREDICTION, 0.34), 1.4, 72)
+		var hyper_on: bool = bool(_picture.get("hyper_out_active", false))
+		_draw_dashed_circle(star_screen, hl_r, Color(COLOR_PREDICTION, 0.78 if hyper_on else 0.34), 2.0 if hyper_on else 1.4, 72)
+		if hyper_on:
+			var b_rel: Vector2 = _picture.get("hyper_boundary_rel_lm", Vector2.ZERO)
+			var b_pt: Vector2 = _to_screen(b_rel, center, lm_scale)
+			_draw_dashed_line(center, b_pt, Color(COLOR_PREDICTION, 0.92))
+			draw_circle(b_pt, 4.5, COLOR_PREDICTION)
+			var h_eta: int = int(ceil(float(_picture.get("hyper_eta_seconds", 0.0))))
+			var h_dist: float = float(_picture.get("hyper_distance_lm", 0.0))
+			var h_mid: Vector2 = (center + b_pt) * 0.5
+			draw_string(
+				ThemeDB.fallback_font,
+				h_mid + Vector2(8.0, -6.0),
+				"HYPER OUT  ·  ETA %02d:%02d (%.2f lm)" % [h_eta / 60, h_eta % 60, h_dist],
+				HORIZONTAL_ALIGNMENT_LEFT,
+				-1.0,
+				10,
+				COLOR_PREDICTION
+			)
+		var conv_st: Dictionary = _picture.get("convoy_status", {})
+		if bool(conv_st.get("active", false)):
+			var g_rel: Vector2 = conv_st.get("gate_rel_lm", Vector2.ZERO)
+			var g_pt: Vector2 = _to_screen(g_rel, center, lm_scale)
+			_draw_dashed_line(center, g_pt, Color(COLOR_FRIENDLY, 0.42))
+			draw_arc(g_pt, 14.0, 0.0, TAU, 32, Color(COLOR_FRIENDLY, 0.92), 2.0, true)
+			draw_circle(g_pt, 4.5, COLOR_FRIENDLY)
+			draw_string(
+				ThemeDB.fallback_font,
+				g_pt + Vector2(16.0, -4.0),
+				"%s  (%d/%d EXTRACTED)" % [str(conv_st.get("gate_label", "VESPERA JUMP GATE")), int(conv_st.get("extracted", 0)), int(conv_st.get("total", 6))],
+				HORIZONTAL_ALIGNMENT_LEFT,
+				-1.0,
+				10,
+				COLOR_FRIENDLY
+			)
 
 		# Subtle orbital rings + bodies (Caledon I, Caledon Prime stations)
 		var font: Font = ThemeDB.fallback_font
@@ -2423,6 +2457,8 @@ func _create_active_mission_state():
 func _create_active_scenario():
 	var MissionScenarioRef = preload("res://scripts/combat/mission_scenario.gd")
 	var camp: Node = get_node_or_null("/root/CampaignState")
+	if camp != null and camp.active_mission_id == "mission_04":
+		return MissionScenarioRef.create_mission_04(6 if bool(camp.m03_glaive_validated) else 4)
 	if camp != null and camp.active_mission_id == "mission_03":
 		return MissionScenarioRef.create_mission_03(
 			int(camp.m03_glaive_salvo_allocation),
@@ -2541,12 +2577,19 @@ func _sync_all_ui() -> void:
 	_select_contact(_selected_contact)
 	_select_station(_selected_station)
 	_refresh_alert_button()
+	if _combat_controller != null:
+		if not _mission_state.is_battle_stations() and _selected_station == "TACTICAL":
+			_select_station("ASTROGATOR")
+		_refresh_combat_engine_ui()
+		_refresh_auto_pause_button()
+		_refresh_speed_buttons()
+		_refresh_station_buttons()
+		_refresh_sfx_button()
+		return
 	if not _mission_state.is_battle_stations() and _selected_station == "TACTICAL":
 		_select_station("ASTROGATOR")
 	else:
 		_refresh_station_buttons()
-	if _combat_controller != null:
-		_refresh_combat_engine_ui()
 	_refresh_auto_pause_button()
 	_refresh_speed_buttons()
 	_refresh_contact_visibility()
@@ -2630,11 +2673,18 @@ func _refresh_combat_engine_ui() -> void:
 		_mission_clock_label.text = "T+%02d:%02d" % [elapsed_s / 60, elapsed_s % 60]
 	var outcome_str: String = str(pic.get("outcome", "IN_PROGRESS"))
 	if _next_event_label != null:
-		_next_event_label.text = (
-			"MISSION %s" % outcome_str
-			if outcome_str != "IN_PROGRESS"
-			else "COMBAT ENGINE · %s" % str(pic.get("mission_id", ""))
-		)
+		var conv_hud: Dictionary = pic.get("convoy_status", {})
+		if outcome_str != "IN_PROGRESS":
+			_next_event_label.text = "MISSION %s" % outcome_str
+		elif bool(conv_hud.get("active", false)):
+			_next_event_label.text = "CONVOY %d/%d ALIVE · %d/%d EXTRACTED" % [
+				int(conv_hud.get("alive", 0)),
+				int(conv_hud.get("total", 6)),
+				int(conv_hud.get("extracted", 0)),
+				int(conv_hud.get("total", 6))
+			]
+		else:
+			_next_event_label.text = "COMBAT ENGINE · %s" % str(pic.get("mission_id", ""))
 	if outcome_str != "IN_PROGRESS" and not _debrief_shown:
 		_debrief_shown = true
 		_paused = true
@@ -2892,10 +2942,21 @@ func _refresh_combat_engine_ui() -> void:
 	for course_key in _intercept_buttons:
 		var ibtn: Button = _intercept_buttons[course_key]
 		ibtn.disabled = not has_unit_target
+	var hyper_active_e: bool = bool(pic.get("hyper_out_active", false))
+	var hyper_eta_e: int = int(ceil(float(pic.get("hyper_eta_seconds", 0.0))))
+	var hyper_dist_e: float = float(pic.get("hyper_distance_lm", 0.0))
 	if _hyper_out_button != null:
 		_hyper_out_button.disabled = false
+		_hyper_out_button.text = (
+			"HYPER OUT ACTIVE  ·  ETA %02d:%02d" % [hyper_eta_e / 60, hyper_eta_e % 60]
+			if hyper_active_e
+			else "EMERGENCY HYPER OUT (CROSS HYPER-LIMIT)"
+		)
 	if _intercept_status_label != null:
-		if has_unit_target:
+		if hyper_active_e:
+			_intercept_status_label.text = "HYPER-LIMIT ESCAPE BURN  ·  ETA %02d:%02d  (%.2f lm to boundary)" % [hyper_eta_e / 60, hyper_eta_e % 60, hyper_dist_e]
+			_intercept_status_label.add_theme_color_override("font_color", COLOR_PREDICTION)
+		elif has_unit_target:
 			var course_note: String = (" · Active: " + _engine_active_course_label) if not _engine_active_course_label.is_empty() else ""
 			_intercept_status_label.text = "INTERCEPT TARGET: %s (%.1f lm)%s" % [str(insp["display_name"]), float(insp["distance_lm"]), course_note]
 			_intercept_status_label.add_theme_color_override("font_color", COLOR_FRIENDLY if not _engine_active_course_label.is_empty() else COLOR_PREDICTION)
@@ -3903,12 +3964,45 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func _dev_trigger_victory(with_intel: bool) -> void:
 	if _combat_controller != null:
-		_combat_controller.outcome = "VICTORY" if with_intel else "PARTIAL_VICTORY"
-		_combat_controller.outcome_reason = (
-			"VHN Q-Ship 'Starlight' surrendered with intact nav-core (DEV)."
-			if with_intel
-			else "VHN Q-Ship 'Starlight' destroyed; partial wreckage intel recovered (DEV)."
-		)
+		var CombatUnitRef = preload("res://scripts/combat/combat_unit.gd")
+		if _combat_controller.mission_id == "M04":
+			if with_intel:
+				for i in range(1, 7):
+					var uf = _combat_controller.engine.get_unit("freighter_%d" % i)
+					if uf != null:
+						uf.status = CombatUnitRef.Status.HYPERED_OUT
+				_combat_controller.outcome = "VICTORY"
+				_combat_controller.outcome_reason = "All 6/6 Caledon electronics freighters safely reached the Vespera Jump Gate (DEV)."
+			else:
+				for i in range(1, 5):
+					var uf_d = _combat_controller.engine.get_unit("freighter_%d" % i)
+					if uf_d != null:
+						uf_d.status = CombatUnitRef.Status.DESTROYED
+				for i in range(5, 7):
+					var uf_s = _combat_controller.engine.get_unit("freighter_%d" % i)
+					if uf_s != null:
+						uf_s.status = CombatUnitRef.Status.HYPERED_OUT
+				_combat_controller.outcome = "PARTIAL_VICTORY"
+				_combat_controller.outcome_reason = "Only 2/6 Caledon electronics freighters reached the Vespera Jump Gate (DEV)."
+		elif _combat_controller.mission_id == "M03":
+			var gb = _combat_controller.engine.get_unit("gate_bastion")
+			if with_intel:
+				if gb != null:
+					gb.status = CombatUnitRef.Status.DESTROYED
+				_combat_controller.outcome = "VICTORY"
+				_combat_controller.outcome_reason = "Gate Bastion destroyed and Task Force translated safely into hyper (DEV)."
+			else:
+				if gb != null:
+					gb.status = CombatUnitRef.Status.ACTIVE
+				_combat_controller.outcome = "ESCAPED"
+				_combat_controller.outcome_reason = "Task Force extracted across the hyper-limit before destroying the Gate Bastion (DEV)."
+		else:
+			_combat_controller.outcome = "VICTORY" if with_intel else "PARTIAL_VICTORY"
+			_combat_controller.outcome_reason = (
+				"VHN Q-Ship 'Starlight' surrendered with intact nav-core (DEV)."
+				if with_intel
+				else "VHN Q-Ship 'Starlight' destroyed; partial wreckage intel recovered (DEV)."
+			)
 		_debrief_shown = true
 		_paused = true
 		if _pause_button != null:
@@ -3998,7 +4092,7 @@ func _on_sector_mission_launch(mission_id: String) -> void:
 	if camp != null:
 		camp.active_mission_id = mission_id
 	_close_sector_map()
-	if mission_id == "mission_01" or mission_id == "mission_02a" or mission_id == "mission_02b":
+	if mission_id == "mission_01" or mission_id == "mission_02a" or mission_id == "mission_02b" or mission_id == "mission_03" or mission_id == "mission_04":
 		_restart_mission()
 
 
@@ -4835,7 +4929,7 @@ func _build_debriefing_overlay() -> void:
 
 	var replay_btn: Button = _make_button("REPLAY MISSION", COLOR_MUTED)
 	replay_btn.custom_minimum_size = Vector2(150.0, 38.0)
-	replay_btn.pressed.connect(_restart_mission)
+	replay_btn.pressed.connect(func() -> void: _restart_mission(true))
 	btn_row.add_child(replay_btn)
 
 	var debrief_sector_btn: Button = _make_button("SECTOR MAP →", COLOR_FRIENDLY)
@@ -4850,7 +4944,7 @@ func _build_debriefing_overlay() -> void:
 
 	var v_modal = CaledonVictoryScript.new()
 	_victory_comm_overlay = v_modal
-	v_modal.replay_requested.connect(_restart_mission)
+	v_modal.replay_requested.connect(func() -> void: _restart_mission(true))
 	v_modal.sector_map_requested.connect(func() -> void: _open_sector_map(true))
 	add_child(_victory_comm_overlay)
 
@@ -4915,8 +5009,26 @@ func _show_debriefing() -> void:
 		var s_pct: float = (flag.starboard_sidewall_hp / maxf(1.0, flag.max_sidewall_hp)) * 100.0 if flag != null else 0.0
 		var camp_c: Node = get_node_or_null("/root/CampaignState")
 		if camp_c != null:
+			# Record hard intelligence for any enemy vessels boarded by Marines during this mission
+			if camp_c.has_method("record_boarded_intel"):
+				for uid_b in _combat_controller.engine.units:
+					var ub = _combat_controller.engine.units[uid_b]
+					if ub != null and ub.boarded and ub.ship_data != null:
+						camp_c.record_boarded_intel(
+							str(ub.ship_data.ship_id),
+							str(ub.ship_data.primary_missile_id),
+							str(ub.ship_data.counter_missile_id)
+						)
 			var rec_out: String = "VICTORY" if (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY") else out_str
-			if _combat_controller.mission_id == "M03":
+			if _combat_controller.mission_id == "M04":
+				var c_st: Dictionary = _combat_controller.get_convoy_status()
+				var m04_kills: int = 0
+				for uid_m4 in _combat_controller.engine.units:
+					var um4 = _combat_controller.engine.units[uid_m4]
+					if um4.iff == 3 and um4.is_neutralized():
+						m04_kills += 1
+				camp_c.record_mission_04_result(out_str, int(c_st.get("extracted", 0)), m04_kills, float(sim_s))
+			elif _combat_controller.mission_id == "M03":
 				var gb = _combat_controller.engine.get_unit("gate_bastion")
 				var m03_kills: int = 0
 				for uid_m3 in _combat_controller.engine.units:
@@ -4979,7 +5091,11 @@ func _show_debriefing() -> void:
 		_debrief_body_label.text = summary_txt
 		var is_muted: bool = _audio != null and _audio.is_muted()
 		if (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY" or out_str == "ESCAPED") and is_instance_valid(_victory_comm_overlay):
-			if _combat_controller.mission_id == "M03" and _victory_comm_overlay.has_method("start_glaive_debrief_call"):
+			if _combat_controller.mission_id == "M04" and (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY") and _victory_comm_overlay.has_method("start_lifeline_debrief_call"):
+				var c_m04: Dictionary = _combat_controller.get_convoy_status()
+				_victory_comm_overlay.start_lifeline_debrief_call(out_str == "VICTORY", int(c_m04.get("extracted", 0)), summary_txt, is_muted)
+				return
+			elif _combat_controller.mission_id == "M03" and _victory_comm_overlay.has_method("start_glaive_debrief_call"):
 				_victory_comm_overlay.start_glaive_debrief_call(out_str == "VICTORY", summary_txt, is_muted)
 				return
 			elif _combat_controller.mission_id == "M02B" and (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY") and _victory_comm_overlay.has_method("start_ghost_trail_debrief_call"):
@@ -5191,7 +5307,30 @@ func _show_debriefing() -> void:
 		_debriefing_overlay.visible = true
 
 
-func _restart_mission() -> void:
+func _get_loaded_campaign_mission_id() -> String:
+	if _combat_controller != null:
+		match str(_combat_controller.mission_id):
+			"M01":
+				return "mission_01"
+			"M02A":
+				return "mission_02a"
+			"M02B":
+				return "mission_02b"
+			"M03":
+				return "mission_03"
+			"M04":
+				return "mission_04"
+	if _mission_state != null:
+		return str(_mission_state.get_mission_id())
+	var camp: Node = get_node_or_null("/root/CampaignState")
+	return str(camp.active_mission_id) if camp != null else "mission_01"
+
+
+func _restart_mission(replay_current: bool = false) -> void:
+	if replay_current:
+		var camp: Node = get_node_or_null("/root/CampaignState")
+		if camp != null:
+			camp.active_mission_id = _get_loaded_campaign_mission_id()
 	_mission_state = _create_active_mission_state()
 	if _holotank != null:
 		_holotank.set_mission_state(_mission_state)
@@ -5209,7 +5348,6 @@ func _restart_mission() -> void:
 		if _briefing_overlay.has_method("stop_briefing"):
 			_briefing_overlay.stop_briefing()
 		_briefing_overlay.queue_free()
-	_build_briefing_overlay()
 	_debrief_header_button.visible = false
 	_selected_contact = (
 		"convoy_alpha" if _mission_state.is_ghost_trail()
@@ -5222,18 +5360,24 @@ func _restart_mission() -> void:
 	_pause_button.disabled = false
 	_pause_button.text = "RESUME"
 	var m_short: String = (
-		"MISSION 02A" if _mission_state.is_operation_starfall()
-		else ("MISSION 02B" if _mission_state.is_ghost_trail() else "MISSION 01")
+		"MISSION 03" if (_combat_controller != null and _get_loaded_campaign_mission_id() == "mission_03" and replay_current)
+		else (
+			"MISSION 02A" if _mission_state.is_operation_starfall()
+			else ("MISSION 02B" if _mission_state.is_ghost_trail() else "MISSION 01")
+		)
 	)
 	_prototype_tag_label.text = "PROTOTYPE  ·  LAYERED DEFENSE  ·  " + m_short
 	_prototype_tag_label.add_theme_color_override("font_color", COLOR_MUTED)
 	_reset_immersion_trackers()
-	_sync_all_ui()
 	_engine_reported_salvos.clear()
 	_engine_active_course_label = ""
 	_engine_cic_seen = 0
+	# Reload the combat controller BEFORE _sync_all_ui() so the previous mission's
+	# concluded outcome cannot immediately re-trigger _show_debriefing().
 	if _combat_controller != null:
 		load_scenario(_create_active_scenario())
+	_sync_all_ui()
+	_build_briefing_overlay()
 	_set_status("%s READY  ·  T+00:00" % m_short, COLOR_FRIENDLY)
 
 
@@ -5595,6 +5739,8 @@ func _refresh_tactical_picture() -> void:
 
 
 func _refresh_ew_status() -> void:
+	if _combat_controller != null:
+		return
 	var ew: Dictionary = _mission_state.get_ew_summary()
 	var is_active: bool = ew["sensor_mode"] == "ACTIVE"
 	var is_transmitting: bool = ew["sensor_order_status"] == "TRANSMITTING"
@@ -5739,6 +5885,8 @@ func _refresh_auto_pause_button() -> void:
 
 
 func _refresh_defense_status() -> void:
+	if _combat_controller != null:
+		return
 	var defense: Dictionary = _mission_state.get_defense_summary()
 	_defense_status_label.text = (
 		"HULL: %.0f%%\nPORT SIDEWALL: %.0f%%\nSTARBOARD SIDEWALL: %.0f%%"
@@ -6121,10 +6269,10 @@ func _order_intercept_course(target_course: int) -> void:
 				_combat_controller.issue_aspect(CombatUnitRef.Aspect.PORT)
 				label_txt = "DEFENSIVE STAND-OFF"
 			Mission01BridgeState.InterceptCourse.HYPER_OUT:
-				_combat_controller.issue_waypoint(flag_pos - dir_v * 12.0)
-				_combat_controller.issue_aspect(CombatUnitRef.Aspect.AFT)
-				_combat_controller.active_intercept_course = "HYPER_OUT"
+				var h_res: Dictionary = _combat_controller.issue_hyper_out()
+				var h_eta_s: int = int(ceil(float(h_res.get("eta_seconds", 0.0))))
 				label_txt = "HYPER-LIMIT ESCAPE BURN"
+				tgt_name = "HYPER-LIMIT (ETA %02d:%02d)" % [h_eta_s / 60, h_eta_s % 60]
 		_engine_active_course_label = "%s -> %s" % [label_txt, tgt_name]
 		if _audio != null:
 			_audio.play_click()
@@ -6167,6 +6315,8 @@ func _order_present_aspect(target_aspect: int) -> void:
 
 
 func _refresh_order_status() -> void:
+	if _combat_controller != null:
+		return
 	if _bearing_status_label != null:
 		_bearing_status_label.text = _mission_state.get_heading_bearing_status_text()
 		var broadside_ok: bool = _mission_state.is_broadside_bearing_on_cruisers()
@@ -6296,6 +6446,8 @@ func _refresh_offensive_salvo_status() -> void:
 
 
 func _refresh_tactical_target_options() -> void:
+	if _combat_controller != null:
+		return
 	if _tactical_options_box == null or _tactical_target_label == null:
 		return
 	var opts: Array[Dictionary] = _mission_state.get_tactical_options_for_target(_selected_contact)
@@ -6595,6 +6747,8 @@ func _refresh_cic_log_drawer() -> void:
 
 
 func _refresh_counter_missile_status() -> void:
+	if _combat_controller != null:
+		return
 	var mag: Dictionary = _mission_state.get_magazine_summary()
 	_update_tube_label(
 		_counter_magazine_label,

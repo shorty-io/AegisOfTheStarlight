@@ -53,9 +53,9 @@ static func create_catalog() -> Dictionary:
 	return {
 		"rans_starlance": create({
 			"missile_id": "rans_starlance",
-			"display_name": "Mk-14 Starlance (2-Stage)",
+			"display_name": "Mk-14 Starlance (Single-Stage)",
 			"faction_id": "RANS",
-			"drive_stages": 2,
+			"drive_stages": 1,
 			"speed_c": 0.52,
 			"max_range_lm": 7.5,
 			"burn_duration_s": 210.0,

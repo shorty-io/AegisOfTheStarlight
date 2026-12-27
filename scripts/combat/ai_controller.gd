@@ -100,7 +100,16 @@ func _update_cold_docked(engine, unit) -> void:
 
 func _update_ambush_lurk(engine, unit) -> void:
 	engine.set_unit_acceleration(unit.unit_id, PackedFloat64Array([0.0, 0.0]))
-	if not unit.ai_alerted:
+	var should_wake: bool = unit.ai_alerted
+	if not should_wake and unit.ai_wake_range_lm > 0.0:
+		var t_near = _find_nearest_hostile(engine, unit)
+		if t_near != null:
+			var d_near: float = engine.distance_lm(unit.unit_id, t_near.unit_id)
+			var eff_wake: float = unit.ai_wake_range_lm * (1.35 if t_near.sensor_mode == CombatUnitRef.SensorMode.ACTIVE else 1.0)
+			if d_near <= eff_wake:
+				should_wake = true
+				unit.ai_alerted = true
+	if not should_wake:
 		return
 
 	# Power up gravity wedge — CombatEngine automatically reveals the wedge spike on sensors!
@@ -114,7 +123,26 @@ func _update_ambush_lurk(engine, unit) -> void:
 
 
 func _update_convoy_transit(engine, unit) -> void:
-	engine.set_unit_acceleration(unit.unit_id, PackedFloat64Array([0.0, 0.0]))
+	if unit.waypoint_active and unit.max_acceleration_mps2 > 0.0:
+		var st: Dictionary = engine.get_unit_state(unit.unit_id)
+		var pos: PackedFloat64Array = st["position"]
+		var vel: PackedFloat64Array = st["velocity"]
+		var dx: float = unit.waypoint_m[0] - pos[0]
+		var dy: float = unit.waypoint_m[1] - pos[1]
+		var dist_m: float = sqrt(dx * dx + dy * dy)
+		if dist_m > 1.0:
+			var ux: float = dx / dist_m
+			var uy: float = dy / dist_m
+			# Steer steadily toward jump gate up to merchant cruise speed cap
+			var desired_vx: float = ux * unit.max_speed_mps
+			var desired_vy: float = uy * unit.max_speed_mps
+			var ax: float = (desired_vx - vel[0]) * 0.08
+			var ay: float = (desired_vy - vel[1]) * 0.08
+			engine.set_unit_acceleration(unit.unit_id, _clamp_accel(ax, ay, unit.max_acceleration_mps2))
+		else:
+			engine.set_unit_acceleration(unit.unit_id, PackedFloat64Array([0.0, 0.0]))
+	else:
+		engine.set_unit_acceleration(unit.unit_id, PackedFloat64Array([0.0, 0.0]))
 	if unit.iff == CombatUnitRef.IFF.HOSTILE:
 		_try_defensive_cm(engine, unit, 1.5)
 
@@ -305,8 +333,12 @@ func _find_nearest_hostile(engine, unit):
 			continue
 		var d: float = engine.distance_lm(unit.unit_id, other_id)
 		var score: float = d
+		# Raiders in convoy-interdiction battles hunt freighters if unopposed,
+		# but switch to intercepting warships that surge out to meet them.
+		if unit.iff == CombatUnitRef.IFF.HOSTILE and other.hull_class == "FREIGHTER" and d <= unit.strike_range_lm + 1.0:
+			score -= 0.6
 		# Capital raiders & Q-Ships prioritize the enemy flagship (within weapon range) instead of dogpiling a forward scout!
-		if prefer_flagship and other.is_flagship and d <= unit.strike_range_lm:
+		elif prefer_flagship and other.is_flagship and d <= unit.strike_range_lm:
 			score -= 2.5
 		elif unit.ai_behavior == CombatUnitRef.AIBehavior.PICKET_DESTROYER and other.is_flagship and unit.unit_id.ends_with("_1") and d <= unit.strike_range_lm:
 			score -= 1.5

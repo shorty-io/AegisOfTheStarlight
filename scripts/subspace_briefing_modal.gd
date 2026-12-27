@@ -244,6 +244,8 @@ func _active_video_path() -> String:
 		return "res://assets/video/briefing_m02b.ogv"
 	if mission_id == "mission_03":
 		return "res://assets/video/briefing_m03.ogv"
+	if mission_id == "mission_04":
+		return "res://assets/video/briefing_m04.ogv"
 	return VIDEO_BRIEFING_PATH
 
 
@@ -254,6 +256,39 @@ func _active_subtitle_cues() -> Array[Dictionary]:
 		return [
 			{"t": 0.0, "sub": "[ADM. VANCE] \"Warspite, deploy to neutral New Geneva. Strict rules of engagement—do not fire on unverified civilian or Kagura ships.\""},
 			{"t": 6.5, "sub": "[CMDR. THORNE] \"Move Spectre within four light-minutes to scan each convoy, unmask the blockade runner, and force it to surrender with its nav-core intact.\""}
+		]
+	if mission_id == "mission_04":
+		return [
+			{
+				"t": 0.0,
+				"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+				"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+				"sub": "[ADM. VANCE] \"Commander. Caledon has agreed to supply the precision electronics our factories in Vespera need to build the Glaive.\""
+			},
+			{
+				"t": 8.0,
+				"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+				"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+				"sub": "[ADM. VANCE] \"Six Talos freighters are waiting at the Caledon Jump Gate in New Geneva.\""
+			},
+			{
+				"t": 15.0,
+				"speaker_1": "COMMANDER CLARA THORNE",
+				"speaker_2": "REPUBLIC NAVAL INTELLIGENCE  (RNI)",
+				"sub": "[CMDR. THORNE] \"Our listening posts in New Geneva have logged suspicious gravitic ghosts along the transit corridor.\""
+			},
+			{
+				"t": 23.0,
+				"speaker_1": "COMMANDER CLARA THORNE",
+				"speaker_2": "REPUBLIC NAVAL INTELLIGENCE  (RNI)",
+				"sub": "[CMDR. THORNE] \"We expect Vaelor to spring a Scythe-armed battlecruiser ambush to stop those parts from reaching Vespera.\""
+			},
+			{
+				"t": 31.0,
+				"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+				"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+				"sub": "[ADM. VANCE] \"Escort the convoy to the Vespera Jump Gate with Task Force 14.2. Ensure the freighters reach their target safely. Vance out.\""
+			}
 		]
 	if mission_id == "mission_03":
 		return [
@@ -688,15 +723,19 @@ func _build_ui() -> void:
 	)
 	hdr_left.add_child(_make_label(recipient_line, 11, COLOR_GHOST))
 	hdr_left.add_child(_make_label(
-		"MISSION 03: OPERATION GLAIVE  —  EYES-ONLY BRIEFING"
-		if mission_id == "mission_03"
+		"MISSION 04: OPERATION LIFELINE  —  EYES-ONLY BRIEFING"
+		if mission_id == "mission_04"
 		else (
-			"MISSION 02A: OPERATION STARFALL  —  EYES-ONLY BRIEFING"
-			if mission_id == "mission_02a"
+			"MISSION 03: OPERATION GLAIVE  —  EYES-ONLY BRIEFING"
+			if mission_id == "mission_03"
 			else (
-				"MISSION 02B: GHOST TRAIL  —  EYES-ONLY BRIEFING"
-				if mission_id == "mission_02b"
-				else "MISSION 01: DIPLOMATIC IMMUNITY  —  EYES-ONLY BRIEFING"
+				"MISSION 02A: OPERATION STARFALL  —  EYES-ONLY BRIEFING"
+				if mission_id == "mission_02a"
+				else (
+					"MISSION 02B: GHOST TRAIL  —  EYES-ONLY BRIEFING"
+					if mission_id == "mission_02b"
+					else "MISSION 01: DIPLOMATIC IMMUNITY  —  EYES-ONLY BRIEFING"
+				)
 			)
 		),
 		18,
@@ -789,7 +828,13 @@ func _build_ui() -> void:
 	rcol.add_theme_constant_override("separation", 10)
 	right_panel.add_child(rcol)
 
-	if mission_id == "mission_03":
+	if mission_id == "mission_04":
+		rcol.add_child(_make_label("TACTICAL SUMMARY  ·  NEW GENEVA CORRIDOR (CALEDON → VESPERA GATE)", 11, COLOR_GHOST))
+		rcol.add_child(_make_label("GLAIVE-EQUIPPED TASK FORCE 14.2 + 6 TALOS FREIGHTERS", 10, COLOR_MUTED))
+		rcol.add_child(_make_label("• Escort 6 slow Caledon electronics freighters from Caledon Gate to Vespera Gate.", 11, COLOR_TEXT, true))
+		rcol.add_child(_make_label("• Expect hidden VHN Scythe-armed Battlecruisers (4 BC + 4 DD) along the flanks.", 11, COLOR_ALERT, true))
+		rcol.add_child(_make_label("• Victory: 3+ freighters extracted (5–6 Decisive). 1–2 Partial. 0 Defeat.", 11, COLOR_FRIENDLY, true))
+	elif mission_id == "mission_03":
 		rcol.add_child(_make_label("TACTICAL SUMMARY  ·  VERIDIAN SYSTEM (NEW GENEVA GATE)", 11, COLOR_GHOST))
 
 		rcol.add_child(_make_label("COMBINED GLAIVE TASK FORCE (VESPERA RENDEZVOUS)", 10, COLOR_MUTED))

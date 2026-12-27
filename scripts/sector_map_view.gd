@@ -2,6 +2,7 @@ class_name SectorMapView
 extends Control
 
 const SectorMapDataScript = preload("res://scripts/resources/sector_map_data.gd")
+const NavalIntelModalScript = preload("res://scripts/naval_intel_modal.gd")
 
 signal closed
 signal mission_launch_requested(mission_id: String)
@@ -41,6 +42,9 @@ var _fac_title_label: Label
 var _fac_role_label: Label
 var _fac_desc_label: Label
 var _fac_stats_box: VBoxContainer
+var _fac_intel_button: Button
+var _selected_faction_id: String = "CSDF"
+var _intel_modal: Control
 var _filter_buttons: Dictionary = {}
 
 
@@ -393,6 +397,8 @@ func set_active_mission_system(system_id: String) -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not visible or not _overlay_mode:
 		return
+	if is_instance_valid(_intel_modal) and _intel_modal.visible:
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 		closed.emit()
 		get_viewport().set_input_as_handled()
@@ -503,6 +509,12 @@ func _build_ui() -> void:
 	)
 	hrow.add_child(reset_camp_btn)
 
+	var intel_btn: Button = _make_button("RNI INTEL DATABASE", COLOR_ACCENT)
+	intel_btn.custom_minimum_size = Vector2(150.0, 32.0)
+	intel_btn.tooltip_text = "Open the RNI Naval Intelligence Compendium (Faction Ships & Weapons)."
+	intel_btn.pressed.connect(func() -> void: _open_intel_database("ALL"))
+	hrow.add_child(intel_btn)
+
 	var reset_btn: Button = _make_button("RESET VIEW", COLOR_ACCENT)
 	reset_btn.custom_minimum_size = Vector2(98.0, 32.0)
 	reset_btn.pressed.connect(func() -> void: _canvas.reset_view())
@@ -611,6 +623,10 @@ func _build_ui() -> void:
 	_fac_stats_box.add_theme_constant_override("separation", 5)
 	dcol.add_child(_fac_stats_box)
 
+	_fac_intel_button = _make_button("FLEET & ORDNANCE INTEL →", COLOR_ACCENT)
+	_fac_intel_button.pressed.connect(func() -> void: _open_intel_database(_selected_faction_id))
+	dcol.add_child(_fac_intel_button)
+
 	# --- BOTTOM FACTION FILTER / LEGEND BAR ---
 	var footer: PanelContainer = PanelContainer.new()
 	footer.add_theme_stylebox_override("panel", _make_style(COLOR_PANEL, COLOR_EDGE, 6, 6))
@@ -636,6 +652,15 @@ func _build_ui() -> void:
 		_filter_buttons[fid] = fb
 
 	_refresh_filter_buttons()
+
+	_intel_modal = NavalIntelModalScript.new()
+	_intel_modal.visible = false
+	add_child(_intel_modal)
+
+
+func _open_intel_database(faction_id: String = "ALL") -> void:
+	if is_instance_valid(_intel_modal):
+		_intel_modal.open_for_faction(faction_id, "ships")
 
 
 func _set_faction_filter(fid: String) -> void:
@@ -761,6 +786,11 @@ func _select_system(system_id: String) -> void:
 		_sys_links_box.add_child(btn)
 
 	# Controlling Faction Strategic Stats (6 core stats from GDD §4.2 & §4.4)
+	_selected_faction_id = fid
+	if is_instance_valid(_fac_intel_button):
+		var fac_tag: String = fac.navy_prefix if fac != null else fid
+		_fac_intel_button.text = "VIEW %s SHIPS & ORDNANCE INTEL →" % fac_tag
+		_fac_intel_button.add_theme_stylebox_override("normal", _make_style(Color(f_col.r * 0.14, f_col.g * 0.14, f_col.b * 0.14), f_col, 5, 6))
 	for c in _fac_stats_box.get_children():
 		c.queue_free()
 	if fac != null:

@@ -366,6 +366,8 @@ var _speed_btn: Button
 var _mute_btn: Button
 var _continue_btn: Button
 var _cam_caption_label: Label
+var _video_clip: Control
+var _video_aspect: AspectRatioContainer
 var _video_player: VideoStreamPlayer
 var _active_box: PanelContainer
 var _active_speaker_label: Label
@@ -784,12 +786,30 @@ func _build_ui() -> void:
 	_viewport_3d.msaa_3d = Viewport.MSAA_2X
 	vpc.add_child(_viewport_3d)
 
+	_video_clip = Control.new()
+	_video_clip.clip_contents = true
+	_video_clip.visible = false
+	_video_clip.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cam_stack.add_child(_video_clip)
+
+	var v_bg: ColorRect = ColorRect.new()
+	v_bg.color = Color(0.01, 0.018, 0.032, 1.0)
+	v_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_video_clip.add_child(v_bg)
+
+	_video_aspect = AspectRatioContainer.new()
+	_video_aspect.ratio = 16.0 / 9.0
+	_video_aspect.stretch_mode = AspectRatioContainer.STRETCH_COVER
+	_video_aspect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_video_clip.add_child(_video_aspect)
+
 	_video_player = VideoStreamPlayer.new()
 	_video_player.expand = true
 	_video_player.visible = false
 	_video_player.volume_db = -80.0 # Audio is routed through CIC_VOX _voice_player for crisp naval radio sync
-	_video_player.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	cam_stack.add_child(_video_player)
+	_video_player.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_video_player.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_video_aspect.add_child(_video_player)
 
 	var cam_overlay: PanelContainer = PanelContainer.new()
 	cam_overlay.position = Vector2(10.0, 8.0)
@@ -1615,6 +1635,15 @@ func _process(delta: float) -> void:
 	_total_time += dt
 	_beat_elapsed += dt
 
+	if _video_player != null and _video_player.visible and _video_aspect != null:
+		var vtex: Texture2D = _video_player.get_video_texture()
+		if vtex != null:
+			var vsz: Vector2 = vtex.get_size()
+			if vsz.x > 1.0 and vsz.y > 1.0:
+				var native_ratio: float = vsz.x / vsz.y
+				if absf(_video_aspect.ratio - native_ratio) > 0.005:
+					_video_aspect.ratio = native_ratio
+
 	var cur_act: int = int(STORY_BEATS[clampi(_beat_index, 0, STORY_BEATS.size() - 1)]["act"])
 	if _holotank != null:
 		_holotank.beat_index = maxi(0, _beat_index)
@@ -1690,6 +1719,8 @@ func _update_beat_video(video_path: String) -> void:
 		return
 	_video_player.stop()
 	_video_player.visible = false
+	if _video_clip != null:
+		_video_clip.visible = false
 	if video_path.is_empty() or DisplayServer.get_name().to_lower().contains("headless"):
 		return
 	var stream: VideoStream = null
@@ -1697,6 +1728,8 @@ func _update_beat_video(video_path: String) -> void:
 		stream = ResourceLoader.load(video_path) as VideoStream
 	if stream != null:
 		_video_player.stream = stream
+		if _video_clip != null:
+			_video_clip.visible = true
 		_video_player.visible = true
 		_video_player.paused = _paused
 		_video_player.play()

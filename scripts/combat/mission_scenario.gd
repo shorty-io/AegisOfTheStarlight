@@ -548,14 +548,14 @@ static func create_mission_03(glaive_salvos: int = 6, hammerfall_intact: bool = 
 		{
 			"unit_id": "valiant",
 			"ship_key": "rans_aegis_bc",
-			"pos_lm": Vector2(-1.40, 0.42),
+			"pos_lm": Vector2(-1.39, 0.0),
 			"vel_c": Vector2(0.002, 0.0),
 			"config": {
 				"display_name": "RANS Valiant (BC-18)",
 				"iff": CombatUnitRef.IFF.FRIENDLY,
 				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
 				"follow_leader_id": "warspite",
-				"formation_offset_lm": Vector2(-0.35, 0.42),
+				"formation_offset_lm": Vector2(-0.34, 0.0),
 				"strike_missile_id": "rans_glaive",
 				"strike_tubes": 6,
 				"strike_salvos_max": bc_salvos,
@@ -567,14 +567,14 @@ static func create_mission_03(glaive_salvos: int = 6, hammerfall_intact: bool = 
 		{
 			"unit_id": "spitfire",
 			"ship_key": "rans_destroyer",
-			"pos_lm": Vector2(-1.27, -0.32),
+			"pos_lm": Vector2(-1.23, 0.28),
 			"vel_c": Vector2(0.002, 0.0),
 			"config": {
 				"display_name": "RANS Spitfire (DD-42)",
 				"iff": CombatUnitRef.IFF.FRIENDLY,
 				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
 				"follow_leader_id": "warspite",
-				"formation_offset_lm": Vector2(-0.22, -0.32),
+				"formation_offset_lm": Vector2(-0.18, 0.28),
 				"strike_missile_id": "rans_glaive",
 				"strike_salvos_max": dd_salvos,
 				"strike_salvos_remaining": dd_salvos,
@@ -585,14 +585,14 @@ static func create_mission_03(glaive_salvos: int = 6, hammerfall_intact: bool = 
 		{
 			"unit_id": "gallant",
 			"ship_key": "rans_destroyer",
-			"pos_lm": Vector2(-0.81, 0.28),
+			"pos_lm": Vector2(-1.23, -0.28),
 			"vel_c": Vector2(0.002, 0.0),
 			"config": {
 				"display_name": "RANS Gallant (DD-47)",
 				"iff": CombatUnitRef.IFF.FRIENDLY,
 				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
 				"follow_leader_id": "warspite",
-				"formation_offset_lm": Vector2(0.24, 0.28),
+				"formation_offset_lm": Vector2(-0.18, -0.28),
 				"strike_missile_id": "rans_glaive",
 				"strike_salvos_max": dd_salvos,
 				"strike_salvos_remaining": dd_salvos,
@@ -603,14 +603,14 @@ static func create_mission_03(glaive_salvos: int = 6, hammerfall_intact: bool = 
 		{
 			"unit_id": "defiant",
 			"ship_key": "rans_destroyer",
-			"pos_lm": Vector2(-0.81, -0.28),
+			"pos_lm": Vector2(-1.43, 0.56),
 			"vel_c": Vector2(0.002, 0.0),
 			"config": {
 				"display_name": "RANS Defiant (DD-51)",
 				"iff": CombatUnitRef.IFF.FRIENDLY,
 				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
 				"follow_leader_id": "warspite",
-				"formation_offset_lm": Vector2(0.24, -0.28),
+				"formation_offset_lm": Vector2(-0.38, 0.56),
 				"strike_missile_id": "rans_glaive",
 				"strike_salvos_max": dd_salvos,
 				"strike_salvos_remaining": dd_salvos,
@@ -621,14 +621,14 @@ static func create_mission_03(glaive_salvos: int = 6, hammerfall_intact: bool = 
 		{
 			"unit_id": "halcyon",
 			"ship_key": "rans_destroyer",
-			"pos_lm": Vector2(-1.53, -0.52),
+			"pos_lm": Vector2(-1.43, -0.56),
 			"vel_c": Vector2(0.002, 0.0),
 			"config": {
 				"display_name": "RANS Halcyon (DD-54)",
 				"iff": CombatUnitRef.IFF.FRIENDLY,
 				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
 				"follow_leader_id": "warspite",
-				"formation_offset_lm": Vector2(-0.48, -0.52),
+				"formation_offset_lm": Vector2(-0.38, -0.56),
 				"strike_missile_id": "rans_glaive",
 				"strike_salvos_max": dd_salvos,
 				"strike_salvos_remaining": dd_salvos,
@@ -802,5 +802,432 @@ static func create_mission_03(glaive_salvos: int = 6, hammerfall_intact: bool = 
 		"target_unit_id": "gate_bastion",
 		"reinforcement_warn_s": 1200.0,
 		"reinforcement_eta_s": 1500.0
+	}
+	return s
+
+
+static func create_mission_04(glaive_salvos: int = 6):
+	var s = new()
+	s.mission_id = "M04"
+	s.mission_title = "MISSION 04: OPERATION LIFELINE"
+	s.flagship_id = "warspite"
+	s.star_system_data = StarSystemData.create_new_geneva_system()
+	var flag_salvos: int = clampi(glaive_salvos, 4, 6)
+	var bc_salvos: int = maxi(4, flag_salvos)
+	var dd_salvos: int = 4 if flag_salvos >= 5 else 3
+
+	# Corridor from Caledon Jump Gate (~(-0.2, 0.5)) toward Vespera Jump Gate (-0.85, -3.15)
+	# ~2.5-3.2 lm convoy run at 0.095c -> ~20 minutes of tense escort combat where missile salvos
+	# actually arrive and detonate during the transit!
+	var gate_pos: Vector2 = Vector2(-0.85, -3.15)
+	var transit_dir: Vector2 = (gate_pos - Vector2(-0.20, 0.50)).normalized()
+	var convoy_vel: Vector2 = transit_dir * 0.080
+
+	s.unit_specs = [
+		# --- Friendly Glaive-Equipped Task Force 14.2 (5-finger V-echelon) ---
+		{
+			"unit_id": "warspite",
+			"ship_key": "rans_warspite_cl",
+			"pos_lm": Vector2(-0.20, 0.50),
+			"vel_c": transit_dir * 0.035,
+			"config": {
+				"display_name": "RANS Warspite (CL-14)",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.PLAYER_CONTROLLED,
+				"is_flagship": true,
+				"strike_missile_id": "rans_glaive",
+				"strike_tubes": 6,
+				"strike_salvos_max": flag_salvos,
+				"strike_salvos_remaining": flag_salvos,
+				"cm_salvos_max": 5,
+				"cm_salvos_remaining": 5,
+				"ew_decoy_charges": 2
+			}
+		},
+		{
+			"unit_id": "valiant",
+			"ship_key": "rans_aegis_bc",
+			"pos_lm": Vector2(-0.12, 0.84),
+			"vel_c": transit_dir * 0.035,
+			"config": {
+				"display_name": "RANS Valiant (BC-18)",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "warspite",
+				"formation_offset_lm": Vector2(0.08, 0.34),
+				"strike_missile_id": "rans_glaive",
+				"strike_tubes": 6,
+				"strike_salvos_max": bc_salvos,
+				"strike_salvos_remaining": bc_salvos,
+				"cm_salvos_max": 5,
+				"cm_salvos_remaining": 5
+			}
+		},
+		{
+			"unit_id": "spitfire",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(-0.48, 0.68),
+			"vel_c": transit_dir * 0.035,
+			"config": {
+				"display_name": "RANS Spitfire (DD-42)",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "warspite",
+				"formation_offset_lm": Vector2(-0.28, 0.18),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": dd_salvos,
+				"strike_salvos_remaining": dd_salvos,
+				"cm_salvos_max": 5,
+				"cm_salvos_remaining": 5
+			}
+		},
+		{
+			"unit_id": "gallant",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(0.08, 0.68),
+			"vel_c": transit_dir * 0.035,
+			"config": {
+				"display_name": "RANS Gallant (DD-47)",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "warspite",
+				"formation_offset_lm": Vector2(0.28, 0.18),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": dd_salvos,
+				"strike_salvos_remaining": dd_salvos,
+				"cm_salvos_max": 4,
+				"cm_salvos_remaining": 4
+			}
+		},
+		{
+			"unit_id": "defiant",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(-0.76, 0.88),
+			"vel_c": transit_dir * 0.035,
+			"config": {
+				"display_name": "RANS Defiant (DD-51)",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "warspite",
+				"formation_offset_lm": Vector2(-0.56, 0.38),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": dd_salvos,
+				"strike_salvos_remaining": dd_salvos,
+				"cm_salvos_max": 4,
+				"cm_salvos_remaining": 4
+			}
+		},
+		{
+			"unit_id": "halcyon",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(0.36, 0.88),
+			"vel_c": transit_dir * 0.035,
+			"config": {
+				"display_name": "RANS Halcyon (DD-54)",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "warspite",
+				"formation_offset_lm": Vector2(0.56, 0.38),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": dd_salvos,
+				"strike_salvos_remaining": dd_salvos,
+				"cm_salvos_max": 4,
+				"cm_salvos_remaining": 4
+			}
+		},
+		# --- Protected Caledon Electronics Convoy (6 Talos Freighters in 2x3 box) ---
+		{
+			"unit_id": "freighter_1",
+			"ship_key": "vhn_blockade_runner",
+			"pos_lm": Vector2(-0.52, -0.25),
+			"vel_c": convoy_vel,
+			"config": {
+				"display_name": "MV Caledon Star (Freighter 1)",
+				"hull_class": "FREIGHTER",
+				"faction_id": "CSDF",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.CONVOY_TRANSIT,
+				"waypoint_lm": gate_pos,
+				"max_hull_hp": 160.0,
+				"max_sidewall_hp": 90.0,
+				"max_acceleration_mps2": 12000.0,
+				"max_speed_c": 0.095,
+				"strike_tubes": 0,
+				"cm_tubes": 0
+			}
+		},
+		{
+			"unit_id": "freighter_2",
+			"ship_key": "vhn_blockade_runner",
+			"pos_lm": Vector2(-0.12, -0.25),
+			"vel_c": convoy_vel,
+			"config": {
+				"display_name": "MV Highlands Pride (Freighter 2)",
+				"hull_class": "FREIGHTER",
+				"faction_id": "CSDF",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.CONVOY_TRANSIT,
+				"waypoint_lm": gate_pos,
+				"max_hull_hp": 160.0,
+				"max_sidewall_hp": 90.0,
+				"max_acceleration_mps2": 12000.0,
+				"max_speed_c": 0.095,
+				"strike_tubes": 0,
+				"cm_tubes": 0
+			}
+		},
+		{
+			"unit_id": "freighter_3",
+			"ship_key": "vhn_blockade_runner",
+			"pos_lm": Vector2(-0.58, -0.62),
+			"vel_c": convoy_vel,
+			"config": {
+				"display_name": "MV Starlight Loom (Freighter 3)",
+				"hull_class": "FREIGHTER",
+				"faction_id": "CSDF",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.CONVOY_TRANSIT,
+				"waypoint_lm": gate_pos,
+				"max_hull_hp": 160.0,
+				"max_sidewall_hp": 90.0,
+				"max_acceleration_mps2": 12000.0,
+				"max_speed_c": 0.095,
+				"strike_tubes": 0,
+				"cm_tubes": 0
+			}
+		},
+		{
+			"unit_id": "freighter_4",
+			"ship_key": "vhn_blockade_runner",
+			"pos_lm": Vector2(-0.18, -0.62),
+			"vel_c": convoy_vel,
+			"config": {
+				"display_name": "MV Talos Venture (Freighter 4)",
+				"hull_class": "FREIGHTER",
+				"faction_id": "CSDF",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.CONVOY_TRANSIT,
+				"waypoint_lm": gate_pos,
+				"max_hull_hp": 160.0,
+				"max_sidewall_hp": 90.0,
+				"max_acceleration_mps2": 12000.0,
+				"max_speed_c": 0.095,
+				"strike_tubes": 0,
+				"cm_tubes": 0
+			}
+		},
+		{
+			"unit_id": "freighter_5",
+			"ship_key": "vhn_blockade_runner",
+			"pos_lm": Vector2(-0.64, -0.98),
+			"vel_c": convoy_vel,
+			"config": {
+				"display_name": "MV Geneva Belle (Freighter 5)",
+				"hull_class": "FREIGHTER",
+				"faction_id": "CSDF",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.CONVOY_TRANSIT,
+				"waypoint_lm": gate_pos,
+				"max_hull_hp": 160.0,
+				"max_sidewall_hp": 90.0,
+				"max_acceleration_mps2": 12000.0,
+				"max_speed_c": 0.095,
+				"strike_tubes": 0,
+				"cm_tubes": 0
+			}
+		},
+		{
+			"unit_id": "freighter_6",
+			"ship_key": "vhn_blockade_runner",
+			"pos_lm": Vector2(-0.24, -0.98),
+			"vel_c": convoy_vel,
+			"config": {
+				"display_name": "MV Boreas Runner (Freighter 6)",
+				"hull_class": "FREIGHTER",
+				"faction_id": "CSDF",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.CONVOY_TRANSIT,
+				"waypoint_lm": gate_pos,
+				"max_hull_hp": 160.0,
+				"max_sidewall_hp": 90.0,
+				"max_acceleration_mps2": 12000.0,
+				"max_speed_c": 0.095,
+				"strike_tubes": 0,
+				"cm_tubes": 0
+			}
+		},
+		# --- Hidden Hegemony Ambush Pincer Alpha (2 Scythe-armed Hammerfall BCs + 2 DDs, Eastern Flank) ---
+		# Positioned ~8.2-8.8 lm off the convoy: close enough for real Scythe vs Glaive duels,
+		# far enough for TF 14.2 to intercept and screen incoming salvos!
+		{
+			"unit_id": "ambush_bc_1",
+			"ship_key": "vhn_hammerfall_bc",
+			"pos_lm": Vector2(6.40, -1.20),
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "VHN Ironclad (BC-09)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"ai_wake_range_lm": 3.2,
+				"strike_missile_id": "vhn_scythe",
+				"strike_tubes": 6,
+				"strike_reload_seconds": 36.0,
+				"strike_salvos_max": 3,
+				"strike_salvos_remaining": 3,
+				"cm_salvos_max": 2,
+				"cm_salvos_remaining": 2
+			}
+		},
+		{
+			"unit_id": "ambush_bc_2",
+			"ship_key": "vhn_hammerfall_bc",
+			"pos_lm": Vector2(6.90, -1.95),
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "VHN Stormbreaker (BC-12)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"ai_wake_range_lm": 3.2,
+				"strike_missile_id": "vhn_scythe",
+				"strike_tubes": 6,
+				"strike_reload_seconds": 36.0,
+				"strike_salvos_max": 3,
+				"strike_salvos_remaining": 3,
+				"cm_salvos_max": 2,
+				"cm_salvos_remaining": 2
+			}
+		},
+		{
+			"unit_id": "ambush_dd_1",
+			"ship_key": "vhn_raider_dd",
+			"pos_lm": Vector2(5.90, -0.85),
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "VHN Jackal-1 (DD)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"ai_wake_range_lm": 3.2,
+				"strike_salvos_max": 2,
+				"strike_salvos_remaining": 2
+			}
+		},
+		{
+			"unit_id": "ambush_dd_2",
+			"ship_key": "vhn_raider_dd",
+			"pos_lm": Vector2(6.25, -2.35),
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "VHN Jackal-2 (DD)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"ai_wake_range_lm": 3.2,
+				"strike_salvos_max": 2,
+				"strike_salvos_remaining": 2
+			}
+		},
+		# --- Hidden Hegemony Ambush Pincer Beta (2 Scythe-armed Hammerfall BCs + 2 DDs, Western / Gate Flank) ---
+		{
+			"unit_id": "ambush_bc_3",
+			"ship_key": "vhn_hammerfall_bc",
+			"pos_lm": Vector2(-6.90, -2.10),
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "VHN Blackspire (BC-15)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"ai_wake_range_lm": 3.2,
+				"strike_missile_id": "vhn_scythe",
+				"strike_tubes": 6,
+				"strike_reload_seconds": 36.0,
+				"strike_salvos_max": 3,
+				"strike_salvos_remaining": 3,
+				"cm_salvos_max": 2,
+				"cm_salvos_remaining": 2
+			}
+		},
+		{
+			"unit_id": "ambush_bc_4",
+			"ship_key": "vhn_hammerfall_bc",
+			"pos_lm": Vector2(-7.40, -2.90),
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "VHN Obsidian (BC-17)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"ai_wake_range_lm": 3.2,
+				"strike_missile_id": "vhn_scythe",
+				"strike_tubes": 6,
+				"strike_reload_seconds": 36.0,
+				"strike_salvos_max": 3,
+				"strike_salvos_remaining": 3,
+				"cm_salvos_max": 2,
+				"cm_salvos_remaining": 2
+			}
+		},
+		{
+			"unit_id": "ambush_dd_3",
+			"ship_key": "vhn_raider_dd",
+			"pos_lm": Vector2(-6.40, -1.75),
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "VHN Jackal-3 (DD)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"ai_wake_range_lm": 3.2,
+				"strike_salvos_max": 2,
+				"strike_salvos_remaining": 2
+			}
+		},
+		{
+			"unit_id": "ambush_dd_4",
+			"ship_key": "vhn_raider_dd",
+			"pos_lm": Vector2(-6.75, -3.25),
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "VHN Jackal-4 (DD)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"ai_wake_range_lm": 3.2,
+				"strike_salvos_max": 2,
+				"strike_salvos_remaining": 2
+			}
+		}
+	]
+	s.triggers = []
+	s.victory_rules = {
+		"type": "ESCORT_CONVOY",
+		"extract_pos_lm": gate_pos,
+		"extract_radius_lm": 0.75,
+		"extract_label": "VESPERA JUMP GATE",
+		"min_victory_survivors": 3,
+		"ghost_warn_s": 35.0,
+		"pincer_a_time_s": 90.0,
+		"pincer_a_ids": ["ambush_bc_1", "ambush_bc_2", "ambush_dd_1", "ambush_dd_2"],
+		"pincer_b_time_s": 220.0,
+		"pincer_b_ids": ["ambush_bc_3", "ambush_bc_4", "ambush_dd_3", "ambush_dd_4"]
 	}
 	return s

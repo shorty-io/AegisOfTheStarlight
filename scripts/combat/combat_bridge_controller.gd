@@ -35,6 +35,9 @@ var _orbit_ready_announced: bool = false
 var _hyper_ready_announced: bool = false
 var _reinf_warn_announced: bool = false
 var _reinf_spawned: bool = false
+var _m04_ghost_warned: bool = false
+var _m04_pincer_a_sprung: bool = false
+var _m04_pincer_b_sprung: bool = false
 var _pending_cues: Array[Dictionary] = []
 var _cic_log: Array[Dictionary] = []
 
@@ -347,6 +350,81 @@ func _evaluate_outcome() -> void:
 			return
 
 	match rtype:
+		"ESCORT_CONVOY":
+			var gate_lm: Vector2 = rules.get("extract_pos_lm", Vector2(-2.6, -11.5))
+			var gate_rad_lm: float = float(rules.get("extract_radius_lm", 0.75))
+			var ghost_t: float = float(rules.get("ghost_warn_s", 45.0))
+			if ghost_t > 0.0 and engine.sim_time >= ghost_t and not _m04_ghost_warned:
+				_m04_ghost_warned = true
+				engine.log_event("GHOST_SIGNAL_ALERT", {
+					"text": "Passive gravitic ghosts detected off the New Geneva transit lane — Hegemony ambush suspected!"
+				})
+			var pincer_a_t: float = float(rules.get("pincer_a_time_s", 140.0))
+			if pincer_a_t > 0.0 and engine.sim_time >= pincer_a_t and not _m04_pincer_a_sprung:
+				_m04_pincer_a_sprung = true
+				for uid_a in rules.get("pincer_a_ids", []):
+					var ua = engine.get_unit(str(uid_a))
+					if ua != null and ua.is_alive():
+						ua.ai_alerted = true
+				engine.log_event("GHOST_SIGNAL_ALERT", {
+					"text": "HEGEMONY AMBUSH PINCER ALPHA UNMASKED! 2 VHN Hammerfall BCs + 2 DDs powering wedges off the eastern flank!"
+				})
+			var pincer_b_t: float = float(rules.get("pincer_b_time_s", 320.0))
+			if pincer_b_t > 0.0 and engine.sim_time >= pincer_b_t and not _m04_pincer_b_sprung:
+				_m04_pincer_b_sprung = true
+				for uid_b in rules.get("pincer_b_ids", []):
+					var ub = engine.get_unit(str(uid_b))
+					if ub != null and ub.is_alive():
+						ub.ai_alerted = true
+				engine.log_event("GHOST_SIGNAL_ALERT", {
+					"text": "SECOND AMBUSH PINCER BETA UNMASKED! 2 more VHN Hammerfall BCs + 2 DDs closing on the Vespera corridor!"
+				})
+			var total_f: int = 0
+			var extracted_f: int = 0
+			var destroyed_f: int = 0
+			var alive_f: int = 0
+			for uid_f in engine.units:
+				var uf = engine.units[uid_f]
+				if uf.iff == CombatUnitRef.IFF.FRIENDLY and uf.hull_class == "FREIGHTER":
+					total_f += 1
+					if uf.is_alive():
+						var fpos_m4: Vector2 = engine.get_unit_position_lm(uid_f)
+						if fpos_m4.distance_to(gate_lm) <= gate_rad_lm:
+							uf.status = CombatUnitRef.Status.HYPERED_OUT
+							engine.set_unit_acceleration(uid_f, PackedFloat64Array([0.0, 0.0]))
+							extracted_f += 1
+							engine.log_event("CONVOY_EXTRACTED", {
+								"unit_id": uid_f,
+								"display_name": uf.display_name,
+								"extracted": extracted_f,
+								"total": total_f
+							})
+						else:
+							alive_f += 1
+					elif uf.status == CombatUnitRef.Status.HYPERED_OUT:
+						extracted_f += 1
+					else:
+						destroyed_f += 1
+			if total_f > 0 and alive_f == 0:
+				var min_vic: int = int(rules.get("min_victory_survivors", 3))
+				var raiders_killed: int = 0
+				for uid_rk in engine.units:
+					var urk = engine.units[uid_rk]
+					if urk.iff == CombatUnitRef.IFF.HOSTILE and urk.is_neutralized():
+						raiders_killed += 1
+				if extracted_f >= min_vic:
+					outcome = "VICTORY"
+					outcome_reason = "%d/%d Caledon electronics freighters safely reached the Vespera Jump Gate! (%d/8 Hegemony raiders neutralized.)" % [
+						extracted_f, total_f, raiders_killed
+					]
+				elif extracted_f >= 1:
+					outcome = "PARTIAL_VICTORY"
+					outcome_reason = "Only %d/%d freighters reached the Vespera Jump Gate — Glaive parts shipment severely depleted (%d/8 raiders neutralized)." % [
+						extracted_f, total_f, raiders_killed
+					]
+				else:
+					outcome = "DEFEAT"
+					outcome_reason = "All %d Caledon electronics freighters were lost before reaching the Vespera Jump Gate." % total_f
 		"DESTROY_AND_HYPER_OUT":
 			var d_tgt = engine.get_unit(str(rules.get("target_unit_id", "")))
 			if d_tgt != null and d_tgt.status == CombatUnitRef.Status.DESTROYED and not _hyper_ready_announced:
@@ -731,6 +809,83 @@ func issue_waypoint(target_lm: Vector2) -> bool:
 	return engine.order_waypoint(flagship_id, target_lm)
 
 
+func issue_hyper_out() -> Dictionary:
+	var flag = engine.get_unit(flagship_id)
+	if flag == null or not flag.is_alive():
+		return {"ok": false, "reason": "Flagship unavailable."}
+	if flag.drive_state == CombatUnitRef.DriveState.OFFLINE:
+		engine.power_up_drive(flagship_id)
+	var f_pos: Vector2 = engine.get_unit_position_lm(flagship_id)
+	var out_dir: Vector2 = Vector2.LEFT
+	var target_wp_lm: Vector2 = f_pos + Vector2(-12.0, 0.0)
+	if star_system_data != null:
+		var star_origin: Vector2 = star_system_data.star_world_origin_lm
+		var radial: Vector2 = f_pos - star_origin
+		out_dir = radial.normalized() if radial.length() > 0.01 else Vector2(-1.0, 0.0)
+		var hl_lm: float = float(star_system_data.hyper_limit_lm)
+		# Place waypoint 8.0 lm BEYOND the circular hyper-limit so critically damped
+		# waypoint guidance accelerates straight through the boundary without braking short.
+		target_wp_lm = star_origin + out_dir * (maxf(radial.length(), hl_lm) + 8.0)
+	var ok: bool = engine.order_waypoint(flagship_id, target_wp_lm)
+	if ok:
+		engine.order_aspect(flagship_id, CombatUnitRef.Aspect.AFT)
+		active_intercept_course = "HYPER_OUT"
+		var h_tel: Dictionary = get_hyper_out_telemetry()
+		var eta_s: int = int(ceil(float(h_tel.get("eta_seconds", 0.0))))
+		_cic_log.append({
+			"time": engine.sim_time,
+			"text": "[ASTROGATOR] HYPER-LIMIT ESCAPE BURN plotted (%.2f lm to boundary · ETA %02d:%02d)." % [
+				float(h_tel.get("distance_lm", 0.0)),
+				eta_s / 60,
+				eta_s % 60
+			],
+			"type": "NAV"
+		})
+		return {
+			"ok": true,
+			"distance_lm": float(h_tel.get("distance_lm", 0.0)),
+			"eta_seconds": float(h_tel.get("eta_seconds", 0.0))
+		}
+	return {"ok": false, "reason": "Unable to plot hyper-out waypoint."}
+
+
+func get_hyper_out_telemetry() -> Dictionary:
+	var flag = engine.get_unit(flagship_id)
+	var is_active: bool = (active_intercept_course == "HYPER_OUT")
+	if flag == null or not flag.is_alive():
+		return {"active": is_active, "distance_lm": 0.0, "eta_seconds": 0.0, "boundary_rel_lm": Vector2.ZERO}
+	var f_pos: Vector2 = engine.get_unit_position_lm(flagship_id)
+	var st: Dictionary = engine.get_unit_state(flagship_id)
+	var fv: PackedFloat64Array = st["velocity"]
+	var out_dir: Vector2 = Vector2.LEFT
+	var dist_lm: float = maxf(0.0, f_pos.x - (-2.5))
+	if star_system_data != null:
+		var star_origin: Vector2 = star_system_data.star_world_origin_lm
+		var radial: Vector2 = f_pos - star_origin
+		var star_dist: float = radial.length()
+		out_dir = (radial / star_dist) if star_dist > 0.01 else Vector2(-1.0, 0.0)
+		dist_lm = maxf(0.0, float(star_system_data.hyper_limit_lm) - star_dist)
+	var dist_m: float = dist_lm * CombatUnitRef.LIGHT_MINUTE_M
+	var eta_s: float = 0.0
+	if dist_m > 1.0:
+		var v_out: float = fv[0] * out_dir.x + fv[1] * out_dir.y
+		var a_eff: float = maxf(1000.0, flag.max_acceleration_mps2)
+		if v_out >= 0.0:
+			eta_s = (-v_out + sqrt(v_out * v_out + 2.0 * a_eff * dist_m)) / a_eff
+		else:
+			var t_brake: float = -v_out / a_eff
+			var d_extra: float = (v_out * v_out) / (2.0 * a_eff)
+			eta_s = t_brake + sqrt(2.0 * (dist_m + d_extra) / a_eff)
+		if flag.drive_state == CombatUnitRef.DriveState.SPINNING_UP:
+			eta_s += maxf(0.0, flag.wedge_ready_time - engine.sim_time)
+	return {
+		"active": is_active,
+		"distance_lm": dist_lm,
+		"eta_seconds": eta_s,
+		"boundary_rel_lm": out_dir * dist_lm
+	}
+
+
 func issue_intercept(target_unit_id: String, mode: String) -> bool:
 	if flagship_id.is_empty():
 		return false
@@ -854,8 +1009,50 @@ func get_bridge_tactical_picture() -> Dictionary:
 
 	pic["intercept_course"] = active_intercept_course
 	pic["intercept_options"] = _build_intercept_options()
+	var hyper_tel: Dictionary = get_hyper_out_telemetry()
+	pic["hyper_out_active"] = bool(hyper_tel["active"])
+	pic["hyper_eta_seconds"] = float(hyper_tel["eta_seconds"])
+	pic["hyper_distance_lm"] = float(hyper_tel["distance_lm"])
+	pic["hyper_boundary_rel_lm"] = hyper_tel["boundary_rel_lm"]
+	pic["convoy_status"] = get_convoy_status()
 
 	return pic
+
+
+func get_convoy_status() -> Dictionary:
+	if scenario == null or str(scenario.victory_rules.get("type", "")) != "ESCORT_CONVOY":
+		return {"active": false}
+	var total: int = 0
+	var extracted: int = 0
+	var destroyed: int = 0
+	var alive: int = 0
+	var min_dist_lm: float = INF
+	var gate_lm: Vector2 = scenario.victory_rules.get("extract_pos_lm", Vector2(-2.6, -11.5))
+	var flag_pos: Vector2 = engine.get_unit_position_lm(flagship_id) if not flagship_id.is_empty() else Vector2.ZERO
+	for uid in engine.units:
+		var u = engine.units[uid]
+		if u.iff == CombatUnitRef.IFF.FRIENDLY and u.hull_class == "FREIGHTER":
+			total += 1
+			if u.status == CombatUnitRef.Status.HYPERED_OUT:
+				extracted += 1
+			elif u.is_alive():
+				alive += 1
+				var d: float = engine.get_unit_position_lm(uid).distance_to(gate_lm)
+				if d < min_dist_lm:
+					min_dist_lm = d
+			else:
+				destroyed += 1
+	return {
+		"active": true,
+		"total": total,
+		"extracted": extracted,
+		"alive": alive,
+		"destroyed": destroyed,
+		"gate_world_lm": gate_lm,
+		"gate_rel_lm": gate_lm - flag_pos,
+		"gate_label": str(scenario.victory_rules.get("extract_label", "VESPERA JUMP GATE")),
+		"lead_dist_lm": min_dist_lm if min_dist_lm < INF else 0.0
+	}
 
 
 func _build_intercept_options() -> Array[Dictionary]:
@@ -1147,6 +1344,12 @@ func _event_to_cic_line(ev: Dictionary) -> String:
 			return "[ASTROGATOR] Space clear — click %s on the Holotank or Plot Orbit in Astrogator to complete mission!" % d.get("body_name", "target planet")
 		"HYPER_OUT_READY":
 			return "[ASTROGATOR] %s DESTROYED! Plot HYPER OUT in Astrogator to extract before Veridian main fleet intercepts!" % d.get("target_name", "Primary target")
+		"CONVOY_EXTRACTED":
+			return "[ASTROGATOR] %s translated safely through the Vespera Jump Gate! (%d/%d extracted)" % [
+				d.get("display_name", "Freighter"), int(d.get("extracted", 0)), int(d.get("total", 6))
+			]
+		"GHOST_SIGNAL_ALERT":
+			return "[SENSORS] %s" % str(d.get("text", "Ghost gravitic transient detected!"))
 		"REINFORCEMENTS_WARNING":
 			var rw_s: int = int(float(d.get("eta_remaining_s", 300.0)))
 			return "[SENSORS] OVERWHELMING VHN MAIN FLEET INBOUND FROM VERIDIAN II — INTERCEPT IN %02d:%02d! EXTRACT NOW!" % [rw_s / 60, rw_s % 60]

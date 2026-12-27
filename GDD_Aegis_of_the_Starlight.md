@@ -375,8 +375,10 @@ Each faction's ordnance is parameterized by **powered envelope (`max_range_lm`)*
 
 | **Faction** | **Standard Anti-Ship Missile** | **Stages** | **Envelope** | **Burn** | **Accel** | **ECCM** | **Damage** | **Armor Pen** | **Doctrine Feel** |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| **Republic (`RANS`)** | *Mk-14 Starlance* | 2 | `7.5 lm` | `210 s` | `42k G` | `0.85` | `34` | `0.45` | Out-ranges Vaelor, pierces jamming, crisp precision salvos |
-| **Vaelor (`VHN`)** | *Iron Pike Mk-IV* | 1 | `5.8 lm` | `175 s` | `31k G` | `0.55` | `44` | `0.35` | Shorter range & decoy-vulnerable, but brutal warhead punch |
+| **Republic (`RANS`)** | *Mk-14 Starlance* | 1 | `7.5 lm` | `210 s` | `42k G` | `0.85` | `58` | `0.55` | Single-stage mainstay; out-ranges Vaelor Iron Pikes with crisp ECCM |
+| **Republic (`RANS`)** | *RANS-M3 Glaive* | 2 | `10.2 lm` | `285 s` | `50k G` | `0.90` | `62` | `0.60` | Act II two-stage standoff missile; edges out Vaelor's *Scythe* |
+| **Vaelor (`VHN`)** | *Iron Pike Mk-IV* | 1 | `5.8 lm` | `175 s` | `31k G` | `0.55` | `42` | `0.35` | Shorter range & decoy-vulnerable, but brutal warhead punch |
+| **Vaelor (`VHN`)** | *VHN-M2 Scythe* | 2 | `9.4 lm` | `265 s` | `44k G` | `0.72` | `52` | `0.52` | Act II two-stage shock standoff weapon fielded during Veridian invasion |
 | **Kagura (`KSDF`)** | *Hayabusa-9* | 3 | `9.2 lm` | `260 s` | `48k G` | `0.95` | `30` | `0.55` | Extreme standoff sniper ordnance; nearly immune to EW |
 | **Caledon (`CSDF`)** | *Claymore-VII* | 2 | `7.0 lm` | `200 s` | `38k G` | `0.80` | `36` | `0.40` | Balanced defensive hyper-junction missile |
 | **Federation (`USFN`)** | *Aegis-XII Heavy* | 2 | `8.0 lm` | `230 s` | `36k G` | `0.75` | `48` | `0.50` | Heavy capital standoff warheads |
@@ -544,3 +546,28 @@ flowchart LR
 * **Fail-Forward Campaign Consequences (`CampaignState`):**
   * **Decisive Victory (`bastion_destroyed = true` + Hyper Out):** Sets `m03_glaive_validated = true`, `m03_bastion_survived = false`; applies `+1 RANS Political Will`, `-1 VHN Industry`; unlocks full fleet-wide Glaive retrofit for Mission 04.
   * **Tactical Withdrawal (`ESCAPED` before destroying Gate Bastion):** Sets `m03_bastion_survived = true`, `m03_glaive_validated = false`; applies `+1 VHN Political Will`, `-1 RANS Political Will`; seals the New Geneva jump gate and delays full Glaive retrofit in Mission 04.
+
+### 8.6 Mission 04: *Operation Lifeline* (Act II Convoy Escort — Implemented)
+* **Launch System & Theater:** Launches from **Caledon** (`caledon`) on the Sector Map; tactical engagement unfolds in **New Geneva** along the **Caledon Jump Gate → Vespera Jump Gate** corridor (`ESCORT_CONVOY` victory rule).
+* **Strategic Backdrop:** Caledon agrees to supply Alcyone with the precision electronics needed by Vespera's orbital factories to mass-produce the *RANS-M3 Glaive*. RNI listening posts in New Geneva detect passive gravitic ghosts along the transit corridor, indicating a Hegemony attempt to choke off the supply line.
+* **Force Composition:**
+  * **Friendly Task Force 14.2 (6 warships, Glaive-armed, RAF 5-finger V-echelon):** *RANS Warspite* (`CL-14`), *RANS Valiant* (`BC-18`), and destroyers *Spitfire*, *Gallant*, *Defiant*, and *Halcyon* (`6` Glaive salvos if `m03_glaive_validated`, `4` if delayed).
+  * **Protected Merchant Convoy (6 Talos Bulk Super-Freighters):** *MV Caledon Star*, *MV Highlands Pride*, *MV Starlight Loom*, *MV Talos Venture*, *MV Geneva Belle*, and *MV Boreas Runner* (`160 HP / 90 SW`, `48.0`-unit 3D super-freighter scale in a wide 6-lane staggered formation) burning steadily toward the Vespera Jump Gate (`~18–20` min transit).
+  * **Hidden Hegemony Ambush Force (8 warships in 2 flanking pincers):** **4 × 2-stage Scythe-armed `vhn_hammerfall_bc`** (*VHN Ironclad*, *VHN Stormbreaker*, *VHN Blackspire*, *VHN Obsidian*; raid loadout `6` tubes / `3` Scythe salvos / `36s` reload / `2` CM salvos) escorted by **4 × `vhn_raider_dd`**. All 8 raiders start dark to build opening tension (`T+00:35` ghost signal alert → `T+01:30` Pincer Alpha eastern flank → `T+03:40` Pincer Beta western flank).
+* **Full-Motion Subspace Briefing & Debriefings:**
+  * **Briefing (`assets/video/briefing_m04.ogv`, `00:40`):** 5-clip lip-synced Vance & Thorne relay with dynamic speaker nameplates and synced subtitles.
+  * **Victory Debrief (`assets/video/victory_m04.ogv`, `00:16`):** Dr. Lindqvist & Admiral Vance confirm Vespera's Glaive factories are at full production.
+  * **Partial Victory Debrief (`assets/video/partial_m04.ogv`, `00:16`):** Admiral Vance & Dr. Lindqvist assess heavy convoy losses and delayed fleet retrofits.
+* **Tiered `ESCORT_CONVOY` Outcomes & Campaign Consequences (`CampaignState`):**
+  * **Decisive Victory (`5–6/6` freighters extracted):** `+2 RANS Industry`, `+1 RANS R&D` — full-rate Glaive mass production.
+  * **Tactical Victory (`3–4/6` freighters extracted):** `+1 RANS Industry` — Glaive assembly sustained.
+  * **Partial Victory (`1–2/6` freighters extracted):** `-1 RANS Political Will` — delayed fleet-wide Glaive retrofits.
+  * **Defeat (`0/6` freighters extracted or Flagship lost):** Mission failed.
+
+### 8.7 RNI Naval Intelligence Compendium (`NavalIntelDB` & `NavalIntelModal`)
+* Reachable from the **Sector Map** header (`RNI INTEL DATABASE`) and contextually from each controlling faction's dossier (`VIEW <FACTION> SHIPS & ORDNANCE INTEL →`).
+* Displays all faction hulls (`ShipData`) and weapons (`MissileData`) with concept artwork (`assets/concepts/`), a `COMPARE VS RANS` reference overlay, and a **4-tier progressive intelligence confidence model**:
+  * **`CONFIRMED`:** Hard telemetry — strictly granted only for own/friendly factions (`RANS`, `CSDF`, `VSDF`; **`USFN` is explicitly excluded**), mission intelligence flags, or **Marine boarding captures** (`boarded_ship_ids` / `boarded_weapon_ids` persisted in `CampaignState`).
+  * **`PARTIAL`:** Externally observable specs shown; internal specs (magazines, reload, armor, ECCM, sidewall regen) remain `???`.
+  * **`ESTIMATED`:** Approximate attaché/survivor ranges (`~` values) where available, `???` elsewhere.
+  * **`UNCONFIRMED`:** Redacted `???` metrics and darkened `? ? ?` concept/wireframe silhouettes (including classified BUWEAPS prototypes like *Glaive* prior to Act II).

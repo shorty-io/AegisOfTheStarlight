@@ -241,6 +241,14 @@ static func from_ship_data(
 	if config.has("formation_offset_lm"):
 		var off: Vector2 = config["formation_offset_lm"]
 		u.formation_offset_m = PackedFloat64Array([off.x * LIGHT_MINUTE_M, off.y * LIGHT_MINUTE_M])
+	if config.has("waypoint_lm"):
+		var wp: Vector2 = config["waypoint_lm"]
+		u.waypoint_m = PackedFloat64Array([wp.x * LIGHT_MINUTE_M, wp.y * LIGHT_MINUTE_M])
+		u.waypoint_active = true
+	if config.has("max_acceleration_mps2"):
+		u.max_acceleration_mps2 = float(config["max_acceleration_mps2"])
+	if config.has("max_speed_c"):
+		u.max_speed_mps = float(config["max_speed_c"]) * LIGHT_SPEED_MPS
 	u.ew_jammer_strength = float(config.get("ew_jammer_strength", 0.0))
 	u.ew_decoy_strength = float(config.get("ew_decoy_strength", 0.0))
 	u.ew_decoy_charges = int(config.get("ew_decoy_charges", 0))

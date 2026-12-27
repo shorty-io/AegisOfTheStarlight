@@ -713,18 +713,18 @@ static func build_talos_freighter() -> Dictionary:
 	# Talos Confederacy Civilian Bulk Ore Freighter (Convoy Alpha — Unarmed Modular Spine Hauler)
 	var glb_result: Dictionary = _try_load_glb_ship(
 		"res://assets/models/talos_freighter.glb",
-		14.0,
+		48.0,
 		Color(1.0, 0.92, 0.70, 1.0),
 		Color(0.96, 0.56, 0.16, 0.88),
 		Color(0.96, 0.72, 0.28),
 		true,
 		[
-			Vector3(-6.95, 0.42, -1.28),
-			Vector3(-6.95, 0.42, 1.28),
-			Vector3(-6.95, -0.42, -1.28),
-			Vector3(-6.95, -0.42, 1.28)
+			Vector3(-23.8, 1.44, -4.39),
+			Vector3(-23.8, 1.44, 4.39),
+			Vector3(-23.8, -1.44, -4.39),
+			Vector3(-23.8, -1.44, 4.39)
 		],
-		0.34,
+		0.75,
 		"",
 		false,
 		[],

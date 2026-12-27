@@ -22,9 +22,12 @@ var m02a_hammerfall_intact: bool = true
 var m03_glaive_salvo_allocation: int = 6
 var m03_bastion_survived: bool = false
 var m03_glaive_validated: bool = false
+var m04_freighters_saved: int = 0
 var veridian_event_pending: bool = false
 var veridian_event_seen: bool = false
 var faction_modifiers: Dictionary = {}
+var boarded_ship_ids: Array[String] = []
+var boarded_weapon_ids: Array[String] = []
 var campaign_log: Array[String] = []
 
 const MISSION_CATALOG: Dictionary = {
@@ -73,6 +76,15 @@ const MISSION_CATALOG: Dictionary = {
 		"summary": "Infiltrate Veridian via hyperspace with the reinforced Vespera taskforce (2 CL/BC + 4 DD, prototype 2-stage Glaives). Destroy the Hegemony jump-gate fortress construction and hyper out before main fleet elements intercept.",
 		"scene_path": "res://scenes/bridge_ui_mockup.tscn",
 		"playable": true
+	},
+	"mission_04": {
+		"id": "mission_04",
+		"title": "MISSION 04: OPERATION LIFELINE",
+		"system_id": "caledon",
+		"branch_label": "ACT II — CALEDON ELECTRONICS CONVOY ESCORT",
+		"summary": "Escort 6 Caledon electronics freighters through New Geneva (Caledon Jump Gate to Vespera Jump Gate) with Glaive-equipped Task Force 14.2. Intercept hidden Hegemony Scythe raiders to keep Alcyone's Glaive factories supplied.",
+		"scene_path": "res://scenes/bridge_ui_mockup.tscn",
+		"playable": true
 	}
 }
 
@@ -105,9 +117,12 @@ func set_commander_profile(profile: Resource, reset_progress: bool = false) -> v
 		m03_glaive_salvo_allocation = 6
 		m03_bastion_survived = false
 		m03_glaive_validated = false
+		m04_freighters_saved = 0
 		veridian_event_pending = false
 		veridian_event_seen = false
 		faction_modifiers.clear()
+		boarded_ship_ids.clear()
+		boarded_weapon_ids.clear()
 		campaign_log.clear()
 	commander_profile = profile if profile != null else CommanderProfileRef.from_preset(0)
 	has_commander_profile = true
@@ -198,6 +213,30 @@ func apply_modifiers_to_factions(factions: Dictionary) -> void:
 		fac.story_modifiers = mods.duplicate()
 
 
+func record_boarded_intel(ship_id: String, primary_missile_id: String = "", counter_missile_id: String = "") -> void:
+	var changed: bool = false
+	if not ship_id.is_empty() and not boarded_ship_ids.has(ship_id):
+		boarded_ship_ids.append(ship_id)
+		changed = true
+	if not primary_missile_id.is_empty() and not boarded_weapon_ids.has(primary_missile_id):
+		boarded_weapon_ids.append(primary_missile_id)
+		changed = true
+	if not counter_missile_id.is_empty() and not boarded_weapon_ids.has(counter_missile_id):
+		boarded_weapon_ids.append(counter_missile_id)
+		changed = true
+	if changed:
+		save_campaign()
+		campaign_updated.emit()
+
+
+func has_boarded_ship(ship_id: String) -> bool:
+	return boarded_ship_ids.has(ship_id)
+
+
+func has_boarded_weapon(weapon_id: String) -> bool:
+	return boarded_weapon_ids.has(weapon_id)
+
+
 func record_mission_01_result(outcome: String, intel_captured: bool, sim_time_seconds: float = 0.0) -> void:
 	if outcome != "VICTORY" and outcome != "ESCAPED":
 		return
@@ -257,6 +296,7 @@ func record_mission_02a_result(
 		m03_glaive_salvo_allocation = 6
 		m03_bastion_survived = false
 		m03_glaive_validated = false
+		m04_freighters_saved = 0
 		set_faction_modifier("VHN", "industry", -2)
 		set_faction_modifier("VHN", "economy", -1)
 		_add_log("M02A DECISIVE VICTORY: Depot 09 (Anvil Station) destroyed in Tarsis Reach! -2 VHN Industry, -1 VHN Economy. R&D buys time for full Glaive prototype batch (6 salvos).")
@@ -316,6 +356,38 @@ func record_mission_03_result(
 		add_faction_modifier("VHN", "political_will", 1)
 		add_faction_modifier("RANS", "political_will", -1)
 		_add_log("M03 TACTICAL WITHDRAWAL: Task Force extracted from Veridian before destroying Gate Bastion (+1 VHN Will, -1 RANS Will) — New Geneva jump gate fortified, Glaive fleet retrofit delayed.")
+	_unlock_mission("mission_04")
+	active_mission_id = "mission_04"
+	_add_log("NEW OPERATION: Caledon electronics convoy ready — Mission 04: Operation Lifeline unlocked from Caledon.")
+	save_campaign()
+	campaign_updated.emit()
+
+
+func record_mission_04_result(
+	outcome: String,
+	freighters_saved: int,
+	raiders_killed: int = 0,
+	sim_time_seconds: float = 0.0
+) -> void:
+	if outcome != "VICTORY" and outcome != "PARTIAL_VICTORY" and outcome != "ESCAPED":
+		return
+	completed_missions["mission_04"] = {
+		"outcome": outcome,
+		"freighters_saved": freighters_saved,
+		"raiders_killed": raiders_killed,
+		"sim_time_seconds": sim_time_seconds
+	}
+	m04_freighters_saved = clampi(freighters_saved, 0, 6)
+	if m04_freighters_saved >= 5:
+		add_faction_modifier("RANS", "industry", 2)
+		add_faction_modifier("RANS", "rd_tier", 1)
+		_add_log("M04 DECISIVE VICTORY: %d/6 Caledon electronics freighters reached Vespera (%d/8 raiders neutralized)! Full Glaive factory surge (+2 RANS Industry, +1 RANS R&D)." % [m04_freighters_saved, raiders_killed])
+	elif m04_freighters_saved >= 3:
+		add_faction_modifier("RANS", "industry", 1)
+		_add_log("M04 TACTICAL VICTORY: %d/6 Caledon electronics freighters reached Vespera (%d/8 raiders neutralized). Glaive production sustained (+1 RANS Industry)." % [m04_freighters_saved, raiders_killed])
+	elif m04_freighters_saved >= 1:
+		add_faction_modifier("RANS", "political_will", -1)
+		_add_log("M04 PARTIAL VICTORY: Only %d/6 freighters reached Vespera (%d/8 raiders neutralized) — Glaive assembly slowed (-1 RANS Political Will)." % [m04_freighters_saved, raiders_killed])
 	save_campaign()
 	campaign_updated.emit()
 
@@ -394,6 +466,26 @@ func get_mission_consequence_lines(mission_id: String, outcome: String) -> Array
 			"• Rushed Prototype Penalty: Warspite receives only an emergency Glaive batch (%d salvos) in Mission 03." % m03_glaive_salvo_allocation,
 			"• VHN Hammerfall remains operational for Act II; Strategic shift: +1 VHN Political Will, -1 RANS Political Will."
 		]
+	elif mid == "m04" or mid == "mission_04":
+		if m04_freighters_saved >= 5:
+			return [
+				"• %d/6 Caledon electronics freighters safely translated through the Vespera Jump Gate!" % m04_freighters_saved,
+				"• Vespera orbital factories enter full-rate RANS-M3 Glaive mass production (+2 RANS Industry, +1 RANS R&D)."
+			]
+		elif m04_freighters_saved >= 3:
+			return [
+				"• %d/6 Caledon electronics freighters safely reached Vespera — minimum war-production quota secured." % m04_freighters_saved,
+				"• Vespera Glaive assembly lines remain online (+1 RANS Industry)."
+			]
+		elif m04_freighters_saved >= 1:
+			return [
+				"• PARTIAL VICTORY: Only %d/6 freighters survived the New Geneva ambush." % m04_freighters_saved,
+				"• Critical electronics shortages delay fleet-wide Glaive retrofits (-1 RANS Political Will)."
+			]
+		return [
+			"• DEFEAT: All Caledon electronics freighters were lost in New Geneva.",
+			"• Vespera Glaive assembly lines stalled pending emergency resupply."
+		]
 	elif mid == "m03" or mid == "mission_03":
 		if outcome == "VICTORY":
 			return [
@@ -444,9 +536,12 @@ func reset_campaign(keep_commander: bool = false) -> void:
 	m03_glaive_salvo_allocation = 6
 	m03_bastion_survived = false
 	m03_glaive_validated = false
+	m04_freighters_saved = 0
 	veridian_event_pending = false
 	veridian_event_seen = false
 	faction_modifiers.clear()
+	boarded_ship_ids.clear()
+	boarded_weapon_ids.clear()
 	campaign_log.clear()
 	if not keep_commander:
 		has_commander_profile = false
@@ -480,9 +575,12 @@ func to_dict() -> Dictionary:
 		"m03_glaive_salvo_allocation": m03_glaive_salvo_allocation,
 		"m03_bastion_survived": m03_bastion_survived,
 		"m03_glaive_validated": m03_glaive_validated,
+		"m04_freighters_saved": m04_freighters_saved,
 		"veridian_event_pending": veridian_event_pending,
 		"veridian_event_seen": veridian_event_seen,
 		"faction_modifiers": faction_modifiers,
+		"boarded_ship_ids": boarded_ship_ids,
+		"boarded_weapon_ids": boarded_weapon_ids,
 		"campaign_log": campaign_log
 	}
 
@@ -514,12 +612,21 @@ func from_dict(data: Dictionary) -> void:
 	m03_glaive_salvo_allocation = int(data.get("m03_glaive_salvo_allocation", 6))
 	m03_bastion_survived = bool(data.get("m03_bastion_survived", false))
 	m03_glaive_validated = bool(data.get("m03_glaive_validated", false))
+	m04_freighters_saved = int(data.get("m04_freighters_saved", 0))
 	veridian_event_pending = bool(data.get("veridian_event_pending", false))
 	veridian_event_seen = bool(data.get("veridian_event_seen", false))
 	if completed_missions.has("mission_02a"):
 		_unlock_mission("story_veridian")
 		_unlock_mission("mission_03")
+	if completed_missions.has("mission_03"):
+		_unlock_mission("mission_04")
 	faction_modifiers = data.get("faction_modifiers", {}).duplicate(true)
+	boarded_ship_ids.clear()
+	for bsid in data.get("boarded_ship_ids", []):
+		boarded_ship_ids.append(str(bsid))
+	boarded_weapon_ids.clear()
+	for bwid in data.get("boarded_weapon_ids", []):
+		boarded_weapon_ids.append(str(bwid))
 	campaign_log.clear()
 	for item in data.get("campaign_log", []):
 		campaign_log.append(str(item))

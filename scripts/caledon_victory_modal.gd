@@ -23,6 +23,8 @@ const VIDEO_M02B_VICTORY_PATH: String = "res://assets/video/victory_m02b.ogv"
 const VIDEO_M02B_PARTIAL_PATH: String = "res://assets/video/partial_m02b.ogv"
 const VIDEO_M03_VICTORY_PATH: String = "res://assets/video/victory_m03.ogv"
 const VIDEO_M03_ABORTED_PATH: String = "res://assets/video/aborted_m03.ogv"
+const VIDEO_M04_VICTORY_PATH: String = "res://assets/video/victory_m04.ogv"
+const VIDEO_M04_PARTIAL_PATH: String = "res://assets/video/partial_m04.ogv"
 
 const CUES_INTEL: Array[Dictionary] = [
 	{"t": 0.0, "sub": "[MACALLISTER] \"Welcome to Caledon Prime orbit, Warspite. Please accept our deepest apologies that our pickets failed to detect and pursue those raiders ourselves.\""},
@@ -78,6 +80,36 @@ const CUES_M03_ABORTED: Array[Dictionary] = [
 	}
 ]
 
+const CUES_M04_VICTORY: Array[Dictionary] = [
+	{
+		"t": 0.0,
+		"speaker_1": "DR. HENRIK LINDQVIST",
+		"speaker_2": "ALCYONE NAVY R&D DIRECTORATE  (BUWEAPS)",
+		"sub": "[DR. LINDQVIST] \"Commander, the Caledon electronics have reached our orbital factories in Vespera. Full-scale Glaive missile production is now underway.\""
+	},
+	{
+		"t": 8.0,
+		"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+		"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+		"sub": "[ADM. VANCE] \"Outstanding escort work in New Geneva, Commander. With the Glaive in mass production, the Republic can finally hit back. Vance out.\""
+	}
+]
+
+const CUES_M04_PARTIAL: Array[Dictionary] = [
+	{
+		"t": 0.0,
+		"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+		"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+		"sub": "[ADM. VANCE] \"You fought hard in New Geneva, Commander, but losing so many freighters is a painful blow to our war effort.\""
+	},
+	{
+		"t": 8.0,
+		"speaker_1": "DR. HENRIK LINDQVIST",
+		"speaker_2": "ALCYONE NAVY R&D DIRECTORATE  (BUWEAPS)",
+		"sub": "[DR. LINDQVIST] \"We salvaged enough Caledon electronics to keep Vespera running, though full fleet Glaive retrofits will be delayed.\""
+	}
+]
+
 var _portrait_rect: TextureRect
 var _video_player: VideoStreamPlayer
 var _stream_intel: VideoStreamTheora
@@ -88,6 +120,8 @@ var _stream_m02b_victory: VideoStreamTheora
 var _stream_m02b_partial: VideoStreamTheora
 var _stream_m03_victory: VideoStreamTheora
 var _stream_m03_aborted: VideoStreamTheora
+var _stream_m04_victory: VideoStreamTheora
+var _stream_m04_partial: VideoStreamTheora
 var _feed_overlay: CaledonFeedOverlay
 var _header_sub_label: Label
 var _header_title_label: Label
@@ -105,6 +139,9 @@ var _ghost_trail_mode: bool = false
 var _ghost_trail_full_victory: bool = false
 var _glaive_mode: bool = false
 var _glaive_victory: bool = true
+var _lifeline_mode: bool = false
+var _lifeline_victory: bool = true
+var _lifeline_saved: int = 0
 var _muted: bool = false
 var _elapsed: float = 0.0
 var _speech_level: float = 0.0
@@ -230,6 +267,8 @@ func _preload_videos() -> void:
 
 
 func _active_cues() -> Array[Dictionary]:
+	if _lifeline_mode:
+		return CUES_M04_VICTORY if _lifeline_victory else CUES_M04_PARTIAL
 	if _glaive_mode:
 		return CUES_M03_VICTORY if _glaive_victory else CUES_M03_ABORTED
 	if _ghost_trail_mode:
@@ -240,6 +279,7 @@ func _active_cues() -> Array[Dictionary]:
 
 
 func start_victory_call(intel_captured: bool, summary_text: String, muted: bool = false) -> void:
+	_lifeline_mode = false
 	_glaive_mode = false
 	_starfall_mode = false
 	_ghost_trail_mode = false
@@ -271,6 +311,7 @@ func start_victory_call(intel_captured: bool, summary_text: String, muted: bool 
 
 
 func start_starfall_debrief_call(is_victory: bool, summary_text: String, muted: bool = false) -> void:
+	_lifeline_mode = false
 	_glaive_mode = false
 	_starfall_mode = true
 	_ghost_trail_mode = false
@@ -314,6 +355,7 @@ func start_starfall_debrief_call(is_victory: bool, summary_text: String, muted: 
 
 
 func start_ghost_trail_debrief_call(full_victory: bool, summary_text: String, muted: bool = false) -> void:
+	_lifeline_mode = false
 	_glaive_mode = false
 	_starfall_mode = false
 	_ghost_trail_mode = true
@@ -357,6 +399,7 @@ func start_ghost_trail_debrief_call(full_victory: bool, summary_text: String, mu
 
 
 func start_glaive_debrief_call(is_victory: bool, summary_text: String, muted: bool = false) -> void:
+	_lifeline_mode = false
 	_glaive_mode = true
 	_glaive_victory = is_victory
 	_starfall_mode = false
@@ -406,6 +449,64 @@ func start_glaive_debrief_call(is_victory: bool, summary_text: String, muted: bo
 
 	var active_stream: VideoStreamTheora = _stream_m03_victory if is_victory else _stream_m03_aborted
 	_start_stream(active_stream, "INCOMING HOME FLEET DEBRIEF — OPERATION GLAIVE")
+
+
+func start_lifeline_debrief_call(is_victory: bool, freighters_saved: int, summary_text: String, muted: bool = false) -> void:
+	_lifeline_mode = true
+	_lifeline_victory = is_victory
+	_lifeline_saved = freighters_saved
+	_glaive_mode = false
+	_starfall_mode = false
+	_ghost_trail_mode = false
+	_muted = muted
+	_summary_label.text = summary_text
+	if _header_sub_label != null:
+		_header_sub_label.text = "HOME FLEET & BUWEAPS SUBSPACE DEBRIEF  ·  VESPERA ORBITAL FOUNDRIES"
+	if _header_title_label != null:
+		_header_title_label.text = (
+			("OPERATION LIFELINE — DECISIVE VICTORY (%d/6 FREIGHTERS)" % freighters_saved)
+			if (is_victory and freighters_saved >= 5)
+			else (
+				("OPERATION LIFELINE — TACTICAL VICTORY (%d/6 FREIGHTERS)" % freighters_saved)
+				if is_victory
+				else ("OPERATION LIFELINE — PARTIAL VICTORY (%d/6 FREIGHTERS)" % freighters_saved)
+			)
+		)
+		_header_title_label.add_theme_color_override("font_color", COLOR_CALEDON if is_victory else COLOR_GOLD)
+	if _replay_btn != null:
+		_replay_btn.text = "REPLAY M04"
+	if _intel_badge_label != null:
+		_intel_badge_label.text = (
+			"CALEDON ELECTRONICS DELIVERED · VESPERA GLAIVE PRODUCTION AT FULL CAPACITY"
+			if is_victory
+			else "HEAVY CONVOY LOSSES · GLAIVE FLEET RETROFIT SCHEDULE DELAYED"
+		)
+		_intel_badge_label.add_theme_color_override("font_color", COLOR_CALEDON if is_victory else COLOR_GOLD)
+	if _feed_overlay != null:
+		_feed_overlay.relay_live_text = "LIVE QUANTUM RELAY  ·  VESPERA FOUNDRIES / HIGHGATE"
+		_feed_overlay.relay_end_text = (
+			"TRANSMISSION ENDED  ·  CONVOY DELIVERY LOGGED"
+			if is_victory
+			else "TRANSMISSION ENDED  ·  PARTIAL SHIPMENT LOGGED"
+		)
+		_feed_overlay.channel_text = "HOME FLEET // LIFELINE"
+		if is_victory:
+			_feed_overlay.speaker_line_1 = "DR. HENRIK LINDQVIST"
+			_feed_overlay.speaker_line_2 = "ALCYONE NAVY R&D DIRECTORATE  (BUWEAPS)"
+		else:
+			_feed_overlay.speaker_line_1 = "FLEET ADMIRAL ALISTAIR VANCE"
+			_feed_overlay.speaker_line_2 = "CINC REPUBLIC HOME FLEET  (RANS)"
+	_load_portrait("res://assets/portraits/dr_lindqvist.jpg" if is_victory else "res://assets/portraits/admiral_vance.jpg")
+
+	if _stream_m04_victory == null and (ResourceLoader.exists(VIDEO_M04_VICTORY_PATH) or FileAccess.file_exists(ProjectSettings.globalize_path(VIDEO_M04_VICTORY_PATH))):
+		_stream_m04_victory = VideoStreamTheora.new()
+		_stream_m04_victory.file = VIDEO_M04_VICTORY_PATH
+	if _stream_m04_partial == null and (ResourceLoader.exists(VIDEO_M04_PARTIAL_PATH) or FileAccess.file_exists(ProjectSettings.globalize_path(VIDEO_M04_PARTIAL_PATH))):
+		_stream_m04_partial = VideoStreamTheora.new()
+		_stream_m04_partial.file = VIDEO_M04_PARTIAL_PATH
+
+	var active_stream: VideoStreamTheora = _stream_m04_victory if is_victory else _stream_m04_partial
+	_start_stream(active_stream, "INCOMING HOME FLEET DEBRIEF — OPERATION LIFELINE")
 
 
 func _start_stream(active_stream: VideoStreamTheora, status_txt: String) -> void:
@@ -460,12 +561,16 @@ func _on_video_finished() -> void:
 		_feed_overlay.transmission_ended = true
 		_feed_overlay.speaking = false
 	_status_label.text = (
-		("TRANSMISSION COMPLETE — OPERATION GLAIVE ACCOMPLISHED!" if _glaive_victory else "TRANSMISSION COMPLETE — TASK FORCE EXTRACTED.")
-		if _glaive_mode
+		("TRANSMISSION COMPLETE — OPERATION LIFELINE ACCOMPLISHED!" if _lifeline_victory else "TRANSMISSION COMPLETE — PARTIAL CONVOY DELIVERED.")
+		if _lifeline_mode
 		else (
-			("TRANSMISSION COMPLETE — OPERATION STARFALL ACCOMPLISHED!" if _starfall_victory else "TRANSMISSION COMPLETE — TASK GROUP EXTRACTED.")
-			if _starfall_mode
-			else "TRANSMISSION COMPLETE — MISSION 01 ACCOMPLISHED!"
+			("TRANSMISSION COMPLETE — OPERATION GLAIVE ACCOMPLISHED!" if _glaive_victory else "TRANSMISSION COMPLETE — TASK FORCE EXTRACTED.")
+			if _glaive_mode
+			else (
+				("TRANSMISSION COMPLETE — OPERATION STARFALL ACCOMPLISHED!" if _starfall_victory else "TRANSMISSION COMPLETE — TASK GROUP EXTRACTED.")
+				if _starfall_mode
+				else "TRANSMISSION COMPLETE — MISSION 01 ACCOMPLISHED!"
+			)
 		)
 	)
 	_status_label.add_theme_color_override("font_color", COLOR_CALEDON)
@@ -694,7 +799,9 @@ func _build_ui() -> void:
 	replay_comm_btn.custom_minimum_size = Vector2(122.0, 38.0)
 	replay_comm_btn.pressed.connect(
 		func() -> void:
-			if _glaive_mode:
+			if _lifeline_mode:
+				start_lifeline_debrief_call(_lifeline_victory, _lifeline_saved, _summary_label.text, _muted)
+			elif _glaive_mode:
 				start_glaive_debrief_call(_glaive_victory, _summary_label.text, _muted)
 			elif _ghost_trail_mode:
 				start_ghost_trail_debrief_call(_ghost_trail_full_victory, _summary_label.text, _muted)

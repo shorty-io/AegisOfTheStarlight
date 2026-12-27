@@ -553,6 +553,7 @@ func _rebuild_engine_3d_fleet() -> void:
 	_hide_legacy_ship_nodes()
 
 	var friendly_dd_idx: int = 0
+	var friendly_freighter_idx: int = 0
 	var hostile_idx: int = 0
 	var neutral_idx: int = 0
 
@@ -572,19 +573,44 @@ func _rebuild_engine_3d_fleet() -> void:
 				pos_3d = Vector3.ZERO if u.is_flagship else Vector3(-8.0, 0.0, -14.0)
 			elif hc == "BC":
 				built = ShipMeshBuilder.build_republic_battlecruiser("BC-04")
-				pos_3d = Vector3.ZERO if u.is_flagship else Vector3(-6.0, 0.0, 12.0)
+				pos_3d = Vector3.ZERO if u.is_flagship else Vector3(-9.5, -0.6, 0.0)
 			elif u.is_flagship or hc == "CL":
 				built = ShipMeshBuilder.build_republic_cruiser("CL-14")
 				pos_3d = Vector3.ZERO
 			elif hc == "FF":
 				built = ShipMeshBuilder.build_republic_frigate("FF-19")
 				pos_3d = Vector3(5.8, 2.2, -8.2)
+			elif hc == "FREIGHTER":
+				built = ShipMeshBuilder.build_talos_freighter()
+				# Wide, staggered 6-lane merchant convoy well ahead of Task Force 14.2 so no
+				# freighter exhaust plume ever washes over another freighter or the escorts.
+				var convoy_slots: Array[Vector3] = [
+					Vector3(120.0, -3.0, -18.0),
+					Vector3(120.0, -3.0, 18.0),
+					Vector3(96.0, 3.5, -44.0),
+					Vector3(96.0, 3.5, 44.0),
+					Vector3(72.0, -1.5, -70.0),
+					Vector3(72.0, -1.5, 70.0)
+				]
+				if friendly_freighter_idx < convoy_slots.size():
+					pos_3d = convoy_slots[friendly_freighter_idx]
+				else:
+					var extra_i: int = friendly_freighter_idx - convoy_slots.size()
+					var sgn: float = -1.0 if (extra_i % 2 == 0) else 1.0
+					pos_3d = Vector3(64.0 + float(extra_i / 2) * 14.0, 0.0, sgn * (12.0 + float(extra_i / 2) * 10.0))
+				friendly_freighter_idx += 1
 			else:
-				var h_tag: String = "DD-42" if friendly_dd_idx == 0 else "DD-47"
+				var dd_tags: Array[String] = ["DD-42", "DD-47", "DD-51", "DD-54"]
+				var h_tag: String = dd_tags[friendly_dd_idx % dd_tags.size()]
 				built = ShipMeshBuilder.build_republic_destroyer(h_tag)
-				var z_side: float = -9.2 if (friendly_dd_idx % 2 == 0) else 9.2
-				var y_off: float = 1.2 if (friendly_dd_idx % 2 == 0) else -1.2
-				pos_3d = Vector3(-6.2 - float(friendly_dd_idx / 2) * 5.0, y_off, z_side)
+				# Classic RAF 5-finger V-echelon: inner pair flanks flagship, outer pair fans
+				# outward laterally and slightly astern rather than stacking directly behind.
+				var tier: int = friendly_dd_idx / 2
+				var side_sign: float = -1.0 if (friendly_dd_idx % 2 == 0) else 1.0
+				var z_side: float = side_sign * (9.5 + float(tier) * 9.0)
+				var y_off: float = -side_sign * (1.2 + float(tier) * 1.2)
+				var x_off: float = -5.5 - float(tier) * 5.0
+				pos_3d = Vector3(x_off, y_off, z_side)
 				friendly_dd_idx += 1
 		elif hc == "STATION":
 			if u.model_id == "gate_bastion_construction":
