@@ -656,11 +656,16 @@ func order_counter_missile(launcher_id: String, target_salvo_id: String) -> Dict
 	launcher.weapon_flare_until = maxf(launcher.weapon_flare_until, sim_time + 120.0)
 	salvos.append(cm_salvo)
 
+	var cm_tgt_launcher = units.get(target_salvo.launcher_id, null) if target_salvo != null else null
+	var cm_tgt_is_player_tf: bool = (cm_tgt_launcher == null or str(cm_tgt_launcher.faction_id) == "RANS")
 	log_event("CM_LAUNCHED", {
 		"salvo_id": cm_salvo.salvo_id,
 		"launcher_id": launcher_id,
 		"launcher_name": launcher.display_name,
+		"launcher_faction": str(launcher.faction_id),
 		"is_friendly": cm_salvo.is_friendly,
+		"is_player_tf": str(launcher.faction_id) == "RANS",
+		"target_is_player_tf": cm_tgt_is_player_tf,
 		"target_salvo_id": target_salvo_id,
 		"count": cm_count
 	})
@@ -918,9 +923,13 @@ func _tick_strike_salvo(salvo, dt: float) -> void:
 	if not salvo.is_active() and not salvo.resolved_logged:
 		salvo.resolved_logged = true
 		var sc: Dictionary = salvo.get_counts()
+		var strike_launcher = units.get(salvo.launcher_id, null)
+		var strike_is_player_tf: bool = (strike_launcher == null or str(strike_launcher.faction_id) == "RANS")
 		log_event("STRIKE_SALVO_RESOLVED", {
 			"salvo_id": salvo.salvo_id,
+			"launcher_id": salvo.launcher_id,
 			"is_friendly": salvo.is_friendly,
+			"is_player_tf": strike_is_player_tf,
 			"target_id": target.unit_id,
 			"target_name": target.display_name,
 			"target_hull_class": target.hull_class,
@@ -986,6 +995,7 @@ func _resolve_strike_impact(salvo, missile: Dictionary, target) -> void:
 			"unit_id": target.unit_id,
 			"display_name": target.display_name,
 			"is_friendly": target.iff == CombatUnitRef.IFF.FRIENDLY,
+			"is_player_tf": str(target.faction_id) == "RANS",
 			"tubes_lost": int(dmg_res["tubes_damaged"]),
 			"active_tubes": target.get_active_strike_tubes(),
 			"max_tubes": target.strike_tubes
@@ -1078,10 +1088,14 @@ func _tick_cm_salvo(cm_salvo, dt: float) -> void:
 	if not cm_salvo.is_active():
 		var cm_counts: Dictionary = cm_salvo.get_counts()
 		var tgt_counts: Dictionary = target_salvo.get_counts()
+		var cm_res_launcher = units.get(cm_salvo.launcher_id, null)
+		var cm_res_tgt_launcher = units.get(target_salvo.launcher_id, null)
 		log_event("CM_SALVO_RESOLVED", {
 			"cm_salvo_id": cm_salvo.salvo_id,
 			"target_salvo_id": target_salvo.salvo_id,
 			"is_friendly": cm_salvo.is_friendly,
+			"is_player_tf": cm_res_launcher == null or str(cm_res_launcher.faction_id) == "RANS",
+			"target_is_player_tf": cm_res_tgt_launcher == null or str(cm_res_tgt_launcher.faction_id) == "RANS",
 			"intercepted": int(cm_counts.get("impacted", 0)),
 			"total_targets": int(tgt_counts.get("total", 0)),
 			"surviving_targets": int(tgt_counts.get("active", 0))

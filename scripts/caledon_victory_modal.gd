@@ -25,6 +25,7 @@ const VIDEO_M03_VICTORY_PATH: String = "res://assets/video/victory_m03.ogv"
 const VIDEO_M03_ABORTED_PATH: String = "res://assets/video/aborted_m03.ogv"
 const VIDEO_M04_VICTORY_PATH: String = "res://assets/video/victory_m04.ogv"
 const VIDEO_M04_PARTIAL_PATH: String = "res://assets/video/partial_m04.ogv"
+const VIDEO_M05_VICTORY_PATH: String = "res://assets/video/victory_m05.ogv"
 
 const CUES_INTEL: Array[Dictionary] = [
 	{"t": 0.0, "sub": "[MACALLISTER] \"Welcome to Caledon Prime orbit, Warspite. Please accept our deepest apologies that our pickets failed to detect and pursue those raiders ourselves.\""},
@@ -110,6 +111,21 @@ const CUES_M04_PARTIAL: Array[Dictionary] = [
 	}
 ]
 
+const CUES_M05_VICTORY: Array[Dictionary] = [
+	{
+		"t": 0.0,
+		"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+		"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+		"sub": "[ADM. VANCE] \"Outstanding work, Captain. The USFN Herald translated safely into hyper, and the Federal investigators witnessed the ambush firsthand.\""
+	},
+	{
+		"t": 9.0,
+		"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+		"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+		"sub": "[ADM. VANCE] \"We can only hope Concordia will wake up now and see the truth. Stand by for new orders.\""
+	}
+]
+
 var _portrait_rect: TextureRect
 var _video_player: VideoStreamPlayer
 var _stream_intel: VideoStreamTheora
@@ -122,6 +138,7 @@ var _stream_m03_victory: VideoStreamTheora
 var _stream_m03_aborted: VideoStreamTheora
 var _stream_m04_victory: VideoStreamTheora
 var _stream_m04_partial: VideoStreamTheora
+var _stream_m05_victory: VideoStreamTheora
 var _feed_overlay: CaledonFeedOverlay
 var _header_sub_label: Label
 var _header_title_label: Label
@@ -142,6 +159,8 @@ var _glaive_victory: bool = true
 var _lifeline_mode: bool = false
 var _lifeline_victory: bool = true
 var _lifeline_saved: int = 0
+var _witness_mode: bool = false
+var _witness_false_flag_proven: bool = false
 var _muted: bool = false
 var _elapsed: float = 0.0
 var _speech_level: float = 0.0
@@ -267,6 +286,8 @@ func _preload_videos() -> void:
 
 
 func _active_cues() -> Array[Dictionary]:
+	if _witness_mode:
+		return CUES_M05_VICTORY
 	if _lifeline_mode:
 		return CUES_M04_VICTORY if _lifeline_victory else CUES_M04_PARTIAL
 	if _glaive_mode:
@@ -279,6 +300,7 @@ func _active_cues() -> Array[Dictionary]:
 
 
 func start_victory_call(intel_captured: bool, summary_text: String, muted: bool = false) -> void:
+	_witness_mode = false
 	_lifeline_mode = false
 	_glaive_mode = false
 	_starfall_mode = false
@@ -311,6 +333,7 @@ func start_victory_call(intel_captured: bool, summary_text: String, muted: bool 
 
 
 func start_starfall_debrief_call(is_victory: bool, summary_text: String, muted: bool = false) -> void:
+	_witness_mode = false
 	_lifeline_mode = false
 	_glaive_mode = false
 	_starfall_mode = true
@@ -355,6 +378,7 @@ func start_starfall_debrief_call(is_victory: bool, summary_text: String, muted: 
 
 
 func start_ghost_trail_debrief_call(full_victory: bool, summary_text: String, muted: bool = false) -> void:
+	_witness_mode = false
 	_lifeline_mode = false
 	_glaive_mode = false
 	_starfall_mode = false
@@ -399,6 +423,7 @@ func start_ghost_trail_debrief_call(full_victory: bool, summary_text: String, mu
 
 
 func start_glaive_debrief_call(is_victory: bool, summary_text: String, muted: bool = false) -> void:
+	_witness_mode = false
 	_lifeline_mode = false
 	_glaive_mode = true
 	_glaive_victory = is_victory
@@ -452,6 +477,7 @@ func start_glaive_debrief_call(is_victory: bool, summary_text: String, muted: bo
 
 
 func start_lifeline_debrief_call(is_victory: bool, freighters_saved: int, summary_text: String, muted: bool = false) -> void:
+	_witness_mode = false
 	_lifeline_mode = true
 	_lifeline_victory = is_victory
 	_lifeline_saved = freighters_saved
@@ -509,6 +535,49 @@ func start_lifeline_debrief_call(is_victory: bool, freighters_saved: int, summar
 	_start_stream(active_stream, "INCOMING HOME FLEET DEBRIEF — OPERATION LIFELINE")
 
 
+func start_witness_debrief_call(false_flag_proven: bool, summary_text: String, muted: bool = false) -> void:
+	_witness_mode = true
+	_witness_false_flag_proven = false_flag_proven
+	_lifeline_mode = false
+	_glaive_mode = false
+	_starfall_mode = false
+	_ghost_trail_mode = false
+	_intel_captured = false_flag_proven
+	_muted = muted
+	_summary_label.text = summary_text
+	if _header_sub_label != null:
+		_header_sub_label.text = "INCOMING QUANTUM COMM  ·  REPUBLIC HOME FLEET COMMAND"
+	if _header_title_label != null:
+		_header_title_label.text = (
+			"SOVEREIGN WITNESS — DECISIVE VICTORY (FALSE FLAG PROVEN)"
+			if false_flag_proven
+			else "SOVEREIGN WITNESS — MISSION ACCOMPLISHED (VIP ESCAPED)"
+		)
+		_header_title_label.add_theme_color_override("font_color", COLOR_CALEDON)
+	if _replay_btn != null:
+		_replay_btn.text = "REPLAY M05"
+	if _intel_badge_label != null:
+		_intel_badge_label.text = (
+			"USFN HERALD ESCAPED · CAPTURED VAELOR NAV-CORES PROVE FALSE FLAG (+3 USFN WILL)"
+			if false_flag_proven
+			else "USFN HERALD ESCAPED · FEDERAL WITNESSES REFUTE FALSE FLAG (+2 USFN WILL)"
+		)
+		_intel_badge_label.add_theme_color_override("font_color", COLOR_GOLD if false_flag_proven else COLOR_CALEDON)
+	if _feed_overlay != null:
+		_feed_overlay.relay_live_text = "LIVE QUANTUM RELAY  ·  HOME FLEET COMMAND / NEW GENEVA"
+		_feed_overlay.relay_end_text = "TRANSMISSION ENDED  ·  DIPLOMATIC WITNESS REPORT LOGGED"
+		_feed_overlay.channel_text = "HOME FLEET // WITNESS"
+		_feed_overlay.speaker_line_1 = "FLEET ADMIRAL ALISTAIR VANCE"
+		_feed_overlay.speaker_line_2 = "CINC REPUBLIC HOME FLEET  (RANS)"
+	_load_portrait("res://assets/portraits/admiral_vance.jpg")
+
+	if _stream_m05_victory == null and (ResourceLoader.exists(VIDEO_M05_VICTORY_PATH) or FileAccess.file_exists(ProjectSettings.globalize_path(VIDEO_M05_VICTORY_PATH))):
+		_stream_m05_victory = VideoStreamTheora.new()
+		_stream_m05_victory.file = VIDEO_M05_VICTORY_PATH
+
+	_start_stream(_stream_m05_victory, "INCOMING HOME FLEET DEBRIEF — SOVEREIGN WITNESS")
+
+
 func _start_stream(active_stream: VideoStreamTheora, status_txt: String) -> void:
 	_has_video = active_stream != null
 	if _feed_overlay != null:
@@ -561,15 +630,19 @@ func _on_video_finished() -> void:
 		_feed_overlay.transmission_ended = true
 		_feed_overlay.speaking = false
 	_status_label.text = (
-		("TRANSMISSION COMPLETE — OPERATION LIFELINE ACCOMPLISHED!" if _lifeline_victory else "TRANSMISSION COMPLETE — PARTIAL CONVOY DELIVERED.")
-		if _lifeline_mode
+		"TRANSMISSION COMPLETE — SOVEREIGN WITNESS ACCOMPLISHED!"
+		if _witness_mode
 		else (
-			("TRANSMISSION COMPLETE — OPERATION GLAIVE ACCOMPLISHED!" if _glaive_victory else "TRANSMISSION COMPLETE — TASK FORCE EXTRACTED.")
-			if _glaive_mode
+			("TRANSMISSION COMPLETE — OPERATION LIFELINE ACCOMPLISHED!" if _lifeline_victory else "TRANSMISSION COMPLETE — PARTIAL CONVOY DELIVERED.")
+			if _lifeline_mode
 			else (
-				("TRANSMISSION COMPLETE — OPERATION STARFALL ACCOMPLISHED!" if _starfall_victory else "TRANSMISSION COMPLETE — TASK GROUP EXTRACTED.")
-				if _starfall_mode
-				else "TRANSMISSION COMPLETE — MISSION 01 ACCOMPLISHED!"
+				("TRANSMISSION COMPLETE — OPERATION GLAIVE ACCOMPLISHED!" if _glaive_victory else "TRANSMISSION COMPLETE — TASK FORCE EXTRACTED.")
+				if _glaive_mode
+				else (
+					("TRANSMISSION COMPLETE — OPERATION STARFALL ACCOMPLISHED!" if _starfall_victory else "TRANSMISSION COMPLETE — TASK GROUP EXTRACTED.")
+					if _starfall_mode
+					else "TRANSMISSION COMPLETE — MISSION 01 ACCOMPLISHED!"
+				)
 			)
 		)
 	)

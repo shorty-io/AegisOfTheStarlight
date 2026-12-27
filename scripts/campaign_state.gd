@@ -23,6 +23,8 @@ var m03_glaive_salvo_allocation: int = 6
 var m03_bastion_survived: bool = false
 var m03_glaive_validated: bool = false
 var m04_freighters_saved: int = 0
+var m05_picket_escaped: bool = false
+var m05_false_flag_proven: bool = false
 var veridian_event_pending: bool = false
 var veridian_event_seen: bool = false
 var faction_modifiers: Dictionary = {}
@@ -85,6 +87,15 @@ const MISSION_CATALOG: Dictionary = {
 		"summary": "Escort 6 Caledon electronics freighters through New Geneva (Caledon Jump Gate to Vespera Jump Gate) with Glaive-equipped Task Force 14.2. Intercept hidden Hegemony Scythe raiders to keep Alcyone's Glaive factories supplied.",
 		"scene_path": "res://scenes/bridge_ui_mockup.tscn",
 		"playable": true
+	},
+	"mission_05": {
+		"id": "mission_05",
+		"title": "MISSION 05: SOVEREIGN WITNESS",
+		"system_id": "new_geneva",
+		"branch_label": "ACT II — USFN FACT-FINDING DELEGATION RESCUE",
+		"summary": "Police the New Geneva transit corridor as a United Star Federation fact-finding force travels from Concordia toward Veridian. Intercept anonymous false-flag raiders and ensure the USFN Investigator Picket escapes to hyper.",
+		"scene_path": "res://scenes/bridge_ui_mockup.tscn",
+		"playable": true
 	}
 }
 
@@ -118,6 +129,8 @@ func set_commander_profile(profile: Resource, reset_progress: bool = false) -> v
 		m03_bastion_survived = false
 		m03_glaive_validated = false
 		m04_freighters_saved = 0
+		m05_picket_escaped = false
+		m05_false_flag_proven = false
 		veridian_event_pending = false
 		veridian_event_seen = false
 		faction_modifiers.clear()
@@ -388,6 +401,41 @@ func record_mission_04_result(
 	elif m04_freighters_saved >= 1:
 		add_faction_modifier("RANS", "political_will", -1)
 		_add_log("M04 PARTIAL VICTORY: Only %d/6 freighters reached Vespera (%d/8 raiders neutralized) — Glaive assembly slowed (-1 RANS Political Will)." % [m04_freighters_saved, raiders_killed])
+	_unlock_mission("mission_05")
+	active_mission_id = "mission_05"
+	_add_log("NEW OPERATION: USFN fact-finding delegation entering New Geneva — Mission 05: Sovereign Witness unlocked.")
+	save_campaign()
+	campaign_updated.emit()
+
+
+func record_mission_05_result(
+	outcome: String,
+	picket_escaped: bool,
+	false_flag_proven: bool = false,
+	raiders_killed: int = 0,
+	sim_time_seconds: float = 0.0
+) -> void:
+	if outcome != "VICTORY" and outcome != "ESCAPED":
+		return
+	completed_missions["mission_05"] = {
+		"outcome": outcome,
+		"picket_escaped": picket_escaped,
+		"false_flag_proven": false_flag_proven,
+		"raiders_killed": raiders_killed,
+		"sim_time_seconds": sim_time_seconds
+	}
+	m05_picket_escaped = (outcome == "VICTORY" and picket_escaped)
+	m05_false_flag_proven = m05_picket_escaped and false_flag_proven
+	if m05_picket_escaped:
+		add_faction_modifier("USFN", "political_will", 3 if m05_false_flag_proven else 2)
+		add_faction_modifier("RANS", "political_will", 1)
+		if m05_false_flag_proven:
+			_add_log("M05 DECISIVE VICTORY: USFN Herald escaped with Veridian investigators AND captured nav-cores prove Vaelor's false flag! (+3 USFN Will, +1 RANS Will, %d/6 raiders neutralized)." % raiders_killed)
+		else:
+			_add_log("M05 VICTORY: USFN Herald escaped into hyper with Veridian investigators! Federal witnesses refute Vaelor's false flag (+2 USFN Will, +1 RANS Will, %d/6 raiders neutralized)." % raiders_killed)
+	else:
+		add_faction_modifier("RANS", "political_will", -1)
+		_add_log("M05 WITHDRAWAL: Task Force withdrew before securing the USFN delegation (-1 RANS Political Will).")
 	save_campaign()
 	campaign_updated.emit()
 
@@ -466,6 +514,20 @@ func get_mission_consequence_lines(mission_id: String, outcome: String) -> Array
 			"• Rushed Prototype Penalty: Warspite receives only an emergency Glaive batch (%d salvos) in Mission 03." % m03_glaive_salvo_allocation,
 			"• VHN Hammerfall remains operational for Act II; Strategic shift: +1 VHN Political Will, -1 RANS Political Will."
 		]
+	elif mid == "m05" or mid == "mission_05":
+		if m05_picket_escaped and m05_false_flag_proven:
+			return [
+				"• USFN Herald escaped to hyper with the Veridian investigators — AND Marine-captured nav-cores prove Vaelor's false flag!",
+				"• Outraged Federal Senate shifts decisively toward intervention (+3 USFN Political Will, +1 RANS Political Will)."
+			]
+		elif m05_picket_escaped:
+			return [
+				"• USFN Herald translated safely into hyper with the Veridian fact-finding investigators!",
+				"• Federal survivors testify that Alcyone rescued them from unflagged raiders (+2 USFN Political Will, +1 RANS Political Will)."
+			]
+		return [
+			"• DEFEAT: USFN Herald was lost — no Federal witnesses survived to refute Vaelor's false-flag narrative."
+		]
 	elif mid == "m04" or mid == "mission_04":
 		if m04_freighters_saved >= 5:
 			return [
@@ -537,6 +599,8 @@ func reset_campaign(keep_commander: bool = false) -> void:
 	m03_bastion_survived = false
 	m03_glaive_validated = false
 	m04_freighters_saved = 0
+	m05_picket_escaped = false
+	m05_false_flag_proven = false
 	veridian_event_pending = false
 	veridian_event_seen = false
 	faction_modifiers.clear()
@@ -576,6 +640,8 @@ func to_dict() -> Dictionary:
 		"m03_bastion_survived": m03_bastion_survived,
 		"m03_glaive_validated": m03_glaive_validated,
 		"m04_freighters_saved": m04_freighters_saved,
+		"m05_picket_escaped": m05_picket_escaped,
+		"m05_false_flag_proven": m05_false_flag_proven,
 		"veridian_event_pending": veridian_event_pending,
 		"veridian_event_seen": veridian_event_seen,
 		"faction_modifiers": faction_modifiers,
@@ -613,6 +679,8 @@ func from_dict(data: Dictionary) -> void:
 	m03_bastion_survived = bool(data.get("m03_bastion_survived", false))
 	m03_glaive_validated = bool(data.get("m03_glaive_validated", false))
 	m04_freighters_saved = int(data.get("m04_freighters_saved", 0))
+	m05_picket_escaped = bool(data.get("m05_picket_escaped", false))
+	m05_false_flag_proven = bool(data.get("m05_false_flag_proven", false))
 	veridian_event_pending = bool(data.get("veridian_event_pending", false))
 	veridian_event_seen = bool(data.get("veridian_event_seen", false))
 	if completed_missions.has("mission_02a"):
@@ -620,6 +688,8 @@ func from_dict(data: Dictionary) -> void:
 		_unlock_mission("mission_03")
 	if completed_missions.has("mission_03"):
 		_unlock_mission("mission_04")
+	if completed_missions.has("mission_04"):
+		_unlock_mission("mission_05")
 	faction_modifiers = data.get("faction_modifiers", {}).duplicate(true)
 	boarded_ship_ids.clear()
 	for bsid in data.get("boarded_ship_ids", []):

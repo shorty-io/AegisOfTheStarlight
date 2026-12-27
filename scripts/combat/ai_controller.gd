@@ -333,10 +333,10 @@ func _find_nearest_hostile(engine, unit):
 			continue
 		var d: float = engine.distance_lm(unit.unit_id, other_id)
 		var score: float = d
-		# Raiders in convoy-interdiction battles hunt freighters if unopposed,
+		# Raiders in convoy-interdiction or VIP-hunt battles pursue freighters/pickets if unopposed,
 		# but switch to intercepting warships that surge out to meet them.
-		if unit.iff == CombatUnitRef.IFF.HOSTILE and other.hull_class == "FREIGHTER" and d <= unit.strike_range_lm + 1.0:
-			score -= 0.6
+		if unit.iff == CombatUnitRef.IFF.HOSTILE and (other.hull_class == "FREIGHTER" or other.hull_class == "PKT") and d <= unit.strike_range_lm + 1.5:
+			score -= 0.75
 		# Capital raiders & Q-Ships prioritize the enemy flagship (within weapon range) instead of dogpiling a forward scout!
 		elif prefer_flagship and other.is_flagship and d <= unit.strike_range_lm:
 			score -= 2.5

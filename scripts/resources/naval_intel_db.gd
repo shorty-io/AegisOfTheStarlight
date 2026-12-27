@@ -29,7 +29,10 @@ const SHIP_CONCEPT_ART: Dictionary = {
 	"vhn_hammerfall_bc": "res://assets/concepts/vaelor_battlecruiser_hammerfall.jpg",
 	"vhn_tyrant_bb": "res://assets/concepts/vaelor_battleship_tyrant.jpg",
 	"vhn_dominion_lha": "res://assets/concepts/vaelor_lha_dominion.jpg",
-	"vhn_assault_lander": "res://assets/concepts/vaelor_assault_lander.jpg"
+	"vhn_assault_lander": "res://assets/concepts/vaelor_assault_lander.jpg",
+	"usfn_patrol_cruiser": "res://assets/concepts/usfn_patrol_cruiser.jpg",
+	"usfn_destroyer": "res://assets/concepts/usfn_destroyer.jpg",
+	"usfn_fast_picket": "res://assets/concepts/usfn_fast_picket.jpg"
 }
 
 const WEAPON_CONCEPT_ART: Dictionary = {
@@ -88,6 +91,26 @@ const SHIP_ESTIMATES: Dictionary = {
 		"max_hull_hp": "~20–30",
 		"max_acceleration_g": "~320–360 G",
 		"broadside_tubes": "0 (Unarmed)"
+	},
+	"usfn_patrol_cruiser": {
+		"max_hull_hp": "~180–210",
+		"max_sidewall_hp": "~150–180",
+		"max_acceleration_g": "~310–350 G",
+		"broadside_tubes": "8",
+		"primary_missile_id": "Aegis-XII Heavy Standoff"
+	},
+	"usfn_destroyer": {
+		"max_hull_hp": "~85–105",
+		"max_sidewall_hp": "~80–100",
+		"max_acceleration_g": "~430–470 G",
+		"broadside_tubes": "4",
+		"primary_missile_id": "Aegis-XII Heavy Standoff"
+	},
+	"usfn_fast_picket": {
+		"max_hull_hp": "~60–80",
+		"max_sidewall_hp": "~50–70",
+		"max_acceleration_g": "~550–610 G",
+		"broadside_tubes": "0 (Unarmed)"
 	}
 }
 
@@ -128,7 +151,10 @@ const SHIP_NOTES: Dictionary = {
 	"vhn_dominion_lha": "Amphibious planetary assault carrier designed to push orbital drop landers under heavy point-defense cover.",
 	"vhn_assault_lander": "Lightly shielded Vaelor troop dropship deployed from Dominion-class LHAs during planetary invasions.",
 	"ksdf_corvette": "Kagura R&D Tier 9 precision escort. Extreme 600 G agility and point-defense; internal thresholds remain classified.",
-	"vhn_blockade_runner": "Disguised Vaelor munitions transport operating under spoofed Talos Confederacy transponders."
+	"vhn_blockade_runner": "Disguised Vaelor munitions transport operating under spoofed Talos Confederacy transponders.",
+	"usfn_patrol_cruiser": "Heavy Federal frontier treaty cruiser. Imposing broadside weight and armored ceramic hull, though politically cautious in border disputes.",
+	"usfn_destroyer": "Sturdy Federal escort destroyer built for frontier deterrence and diplomatic convoy screening.",
+	"usfn_fast_picket": "Unarmed high-G Federal diplomatic courier built around an oversized quad-thruster drive pack for rapid hyper-limit sprint escapes."
 }
 
 const WEAPON_NOTES: Dictionary = {
@@ -248,6 +274,14 @@ static func get_ship_intel(ship_data: Resource, campaign: Node) -> Dictionary:
 		"ksdf_corvette":
 			tier = Tier.PARTIAL
 			source = "New Geneva Treaty Transponder & Public Jane's (Internal Specs Classified)"
+		"usfn_patrol_cruiser", "usfn_destroyer", "usfn_fast_picket":
+			# USFN is explicitly NOT friendly -> never auto-CONFIRMED
+			if comp.has("mission_05"):
+				tier = Tier.PARTIAL
+				source = "New Geneva Joint Rescue Sensor Logs (USFN Internal Specs Classified)"
+			else:
+				tier = Tier.ESTIMATED
+				source = "Diplomatic Attaché Brief (Concordia Patrols — No Tech Sharing)"
 		_:
 			tier = Tier.UNCONFIRMED
 			source = "No Confirmed RNI Telemetry on File"
@@ -364,10 +398,18 @@ static func resolve_metric(
 static func get_concept_texture(item_id: String, is_weapon: bool) -> Texture2D:
 	var table: Dictionary = WEAPON_CONCEPT_ART if is_weapon else SHIP_CONCEPT_ART
 	var path: String = str(table.get(item_id, ""))
-	if path.is_empty() or not ResourceLoader.exists(path):
+	if path.is_empty():
 		return null
-	var res: Resource = load(path)
-	return res as Texture2D
+	if ResourceLoader.exists(path):
+		var res: Resource = load(path)
+		if res is Texture2D:
+			return res as Texture2D
+	var abs_path: String = ProjectSettings.globalize_path(path)
+	if FileAccess.file_exists(abs_path):
+		var img: Image = Image.load_from_file(abs_path)
+		if img != null and not img.is_empty():
+			return ImageTexture.create_from_image(img)
+	return null
 
 
 static func get_tactical_note(item_id: String, tier: int, is_weapon: bool) -> String:

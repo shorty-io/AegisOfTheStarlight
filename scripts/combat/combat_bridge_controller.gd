@@ -38,6 +38,8 @@ var _reinf_spawned: bool = false
 var _m04_ghost_warned: bool = false
 var _m04_pincer_a_sprung: bool = false
 var _m04_pincer_b_sprung: bool = false
+var _m05_usfn_hailed: bool = false
+var _m05_ambush_sprung: bool = false
 var _pending_cues: Array[Dictionary] = []
 var _cic_log: Array[Dictionary] = []
 
@@ -350,6 +352,97 @@ func _evaluate_outcome() -> void:
 			return
 
 	match rtype:
+		"RESCUE_VIP":
+			var vip_id: String = str(rules.get("vip_unit_id", "usfn_herald"))
+			var extract_lm: Vector2 = rules.get("extract_pos_lm", Vector2(-1.85, 2.35))
+			var extract_rad: float = float(rules.get("extract_radius_lm", 0.75))
+			var hail_t: float = float(rules.get("usfn_hail_s", 20.0))
+			if hail_t > 0.0 and engine.sim_time >= hail_t and not _m05_usfn_hailed:
+				_m05_usfn_hailed = true
+				engine.log_event("GHOST_SIGNAL_ALERT", {
+					"speaker": "USFN ARBITER (CA-01)",
+					"voice_id": "usfn_arbiter_hail",
+					"urgent": false,
+					"text": "Republic vessels, this is USFN Arbiter. Maintain treaty separation — the Federation requires no Alcyone escort in New Geneva."
+				})
+			var ambush_t: float = float(rules.get("ambush_time_s", 70.0))
+			if ambush_t > 0.0 and engine.sim_time >= ambush_t and not _m05_ambush_sprung:
+				_m05_ambush_sprung = true
+				# Pursuit wing just expended their opening ambush salvo destroying USFN Arbiter;
+				# stagger their reload timers so TF 14.2 has a genuine Glaive intercept window.
+				var ambush_reload_offsets: Dictionary = {
+					"raider_dd_1": 50.0,
+					"raider_dd_2": 65.0,
+					"raider_dd_3": 80.0,
+					"raider_bc_1": 60.0,
+					"blocker_bc_1": 65.0,
+					"blocker_bc_2": 80.0
+				}
+				for uid_r in engine.units:
+					var ur = engine.units[uid_r]
+					if ur.iff == CombatUnitRef.IFF.HOSTILE and ur.is_alive():
+						ur.ai_alerted = true
+						var off_s: float = float(ambush_reload_offsets.get(uid_r, 85.0))
+						ur.strike_reload_ready_time = engine.sim_time + off_s
+						ur.ai_next_fire_time = engine.sim_time + off_s
+				# Dramatic Beat 2: point-blank surprise salvo destroys the lead USFN cruiser before TF 14.2 can intervene
+				var doomed_id: String = str(rules.get("doomed_cruiser_id", "usfn_arbiter"))
+				var doomed_u = engine.get_unit(doomed_id)
+				if doomed_u != null and doomed_u.is_alive():
+					doomed_u.port_sidewall_hp = 0.0
+					doomed_u.starboard_sidewall_hp = 0.0
+					doomed_u.hull_hp = 0.0
+					doomed_u.status = CombatUnitRef.Status.DESTROYED
+					engine.set_unit_acceleration(doomed_id, PackedFloat64Array([0.0, 0.0]))
+					engine.log_event("UNIT_DESTROYED", {
+						"unit_id": doomed_id,
+						"display_name": doomed_u.display_name,
+						"killer_id": "raider_bc_1",
+						"weapon": "AMBUSH SALVO",
+						"target_friendly": true
+					})
+				var vip_u = engine.get_unit(vip_id)
+				if vip_u != null and vip_u.is_alive():
+					vip_u.waypoint_m = PackedFloat64Array([
+						extract_lm.x * CombatUnitRef.LIGHT_MINUTE_M,
+						extract_lm.y * CombatUnitRef.LIGHT_MINUTE_M
+					])
+					vip_u.waypoint_active = true
+				engine.log_event("GHOST_SIGNAL_ALERT", {
+					"speaker": "MAYDAY — USFN HERALD",
+					"voice_id": "usfn_herald_mayday",
+					"urgent": true,
+					"text": "Unflagged raiders just destroyed Arbiter! Breaking for the hyper-limit with the Veridian investigators — Republic ships, intercept them!"
+				})
+			var vip = engine.get_unit(vip_id)
+			if vip == null or vip.status == CombatUnitRef.Status.DESTROYED:
+				outcome = "DEFEAT"
+				outcome_reason = "USFN Herald was destroyed before reaching the hyper-limit. No Federal witnesses survived to refute Vaelor's false-flag claims."
+				return
+			if vip.is_alive():
+				var vpos: Vector2 = engine.get_unit_position_lm(vip_id)
+				if vpos.distance_to(extract_lm) <= extract_rad:
+					vip.status = CombatUnitRef.Status.HYPERED_OUT
+					engine.set_unit_acceleration(vip_id, PackedFloat64Array([0.0, 0.0]))
+					engine.log_event("CONVOY_EXTRACTED", {
+						"unit_id": vip_id,
+						"display_name": vip.display_name,
+						"extracted": 1,
+						"total": 1
+					})
+					var boarded_proof: bool = engine.intel_captured
+					var raiders_k: int = 0
+					for uid_k5 in engine.units:
+						var uk5 = engine.units[uid_k5]
+						if uk5.iff == CombatUnitRef.IFF.HOSTILE and uk5.is_neutralized():
+							raiders_k += 1
+					outcome = "VICTORY"
+					outcome_reason = (
+						"USFN Herald escaped into hyper with the Veridian investigators AND captured raider nav-cores prove Vaelor's false flag! (%d/6 raiders neutralized.)" % raiders_k
+						if boarded_proof
+						else "USFN Herald translated safely into hyper with the Veridian investigators! Federal witnesses confirm Republic rescue against unflagged raiders (%d/6 neutralized)." % raiders_k
+					)
+					return
 		"ESCORT_CONVOY":
 			var gate_lm: Vector2 = rules.get("extract_pos_lm", Vector2(-2.6, -11.5))
 			var gate_rad_lm: float = float(rules.get("extract_radius_lm", 0.75))
@@ -1015,8 +1108,40 @@ func get_bridge_tactical_picture() -> Dictionary:
 	pic["hyper_distance_lm"] = float(hyper_tel["distance_lm"])
 	pic["hyper_boundary_rel_lm"] = hyper_tel["boundary_rel_lm"]
 	pic["convoy_status"] = get_convoy_status()
+	pic["vip_status"] = get_vip_status()
 
 	return pic
+
+
+func get_vip_status() -> Dictionary:
+	if scenario == null or str(scenario.victory_rules.get("type", "")) != "RESCUE_VIP":
+		return {"active": false}
+	var vip_id: String = str(scenario.victory_rules.get("vip_unit_id", "usfn_herald"))
+	var extract_lm: Vector2 = scenario.victory_rules.get("extract_pos_lm", Vector2(-1.85, 2.35))
+	var flag_pos: Vector2 = engine.get_unit_position_lm(flagship_id) if not flagship_id.is_empty() else Vector2.ZERO
+	var vip = engine.get_unit(vip_id)
+	var dist_lm: float = 0.0
+	var hp_pct: float = 0.0
+	var alive: bool = false
+	var extracted: bool = false
+	if vip != null:
+		extracted = (vip.status == CombatUnitRef.Status.HYPERED_OUT)
+		alive = vip.is_alive()
+		hp_pct = (vip.hull_hp / maxf(1.0, vip.max_hull_hp)) * 100.0
+		if alive:
+			dist_lm = engine.get_unit_position_lm(vip_id).distance_to(extract_lm)
+	return {
+		"active": true,
+		"ambush_triggered": _m05_ambush_sprung,
+		"vip_id": vip_id,
+		"display_name": vip.display_name if vip != null else "USFN Herald",
+		"alive": alive,
+		"extracted": extracted,
+		"hull_pct": hp_pct,
+		"dist_to_hyper_lm": dist_lm,
+		"extract_rel_lm": extract_lm - flag_pos,
+		"extract_label": str(scenario.victory_rules.get("extract_label", "USFN HYPER-LIMIT ESCAPE"))
+	}
 
 
 func get_convoy_status() -> Dictionary:
@@ -1213,7 +1338,7 @@ func _pick_best_strike_escort(target_unit_id: String) -> String:
 		if uid == flagship_id:
 			continue
 		var u = engine.units[uid]
-		if u.iff == CombatUnitRef.IFF.FRIENDLY and u.can_fire_strike(engine.sim_time):
+		if u.iff == CombatUnitRef.IFF.FRIENDLY and str(u.faction_id) == "RANS" and u.can_fire_strike(engine.sim_time):
 			var d: float = engine.distance_lm(uid, target_unit_id)
 			if d <= u.strike_range_lm and d < best_dist:
 				best_dist = d
@@ -1227,7 +1352,7 @@ func _pick_best_cm_launcher() -> String:
 		if uid == flagship_id:
 			continue
 		var u = engine.units[uid]
-		if u.iff == CombatUnitRef.IFF.FRIENDLY and u.can_fire_cm(engine.sim_time):
+		if u.iff == CombatUnitRef.IFF.FRIENDLY and str(u.faction_id) == "RANS" and u.can_fire_cm(engine.sim_time):
 			return uid
 	var flag = engine.get_unit(flagship_id)
 	if flag != null and flag.can_fire_cm(engine.sim_time):

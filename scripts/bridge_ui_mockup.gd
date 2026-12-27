@@ -137,6 +137,14 @@ class HolotankView extends Control:
 			queue_redraw()
 		elif (
 			event is InputEventMouseButton
+			and event.button_index == MOUSE_BUTTON_RIGHT
+			and event.pressed
+			and not _system_map_mode
+		):
+			waypoint_plotted.emit(_screen_to_lm(event.position))
+			queue_redraw()
+		elif (
+			event is InputEventMouseButton
 			and event.button_index == MOUSE_BUTTON_LEFT
 		):
 			if event.pressed:
@@ -289,6 +297,46 @@ class HolotankView extends Control:
 				10,
 				COLOR_FRIENDLY
 			)
+		var vip_st: Dictionary = _picture.get("vip_status", {})
+		if bool(vip_st.get("active", false)) and bool(vip_st.get("ambush_triggered", false)):
+			var v_rel: Vector2 = vip_st.get("extract_rel_lm", Vector2.ZERO)
+			var v_pt: Vector2 = _to_screen(v_rel, center, lm_scale)
+			draw_arc(v_pt, 15.0, 0.0, TAU, 32, Color(COLOR_PREDICTION, 0.95), 2.0, true)
+			draw_circle(v_pt, 4.5, COLOR_PREDICTION)
+			draw_string(
+				ThemeDB.fallback_font,
+				v_pt + Vector2(16.0, -4.0),
+				"%s  (%.2f lm)" % [str(vip_st.get("extract_label", "USFN HYPER-LIMIT ESCAPE")), float(vip_st.get("dist_to_hyper_lm", 0.0))],
+				HORIZONTAL_ALIGNMENT_LEFT,
+				-1.0,
+				10,
+				COLOR_PREDICTION
+			)
+		var flag_wp_info: Dictionary = _picture.get("flagship", {})
+		if bool(flag_wp_info.get("waypoint_active", false)) and not bool(_picture.get("hyper_out_active", false)):
+			var wp_rel: Vector2 = flag_wp_info.get("waypoint_rel_lm", Vector2.ZERO)
+			if wp_rel.length() > 0.08:
+				var wp_pt: Vector2 = _to_screen(wp_rel, center, lm_scale)
+				_draw_dashed_line(center, wp_pt, Color(COLOR_PREDICTION, 0.72))
+				var wp_diamond: PackedVector2Array = PackedVector2Array([
+					wp_pt + Vector2(0.0, -7.0),
+					wp_pt + Vector2(7.0, 0.0),
+					wp_pt + Vector2(0.0, 7.0),
+					wp_pt + Vector2(-7.0, 0.0),
+					wp_pt + Vector2(0.0, -7.0)
+				])
+				draw_polyline(wp_diamond, COLOR_PREDICTION, 1.8, true)
+				draw_circle(wp_pt, 2.5, COLOR_PREDICTION)
+				var wp_eta: int = int(ceil(float(flag_wp_info.get("waypoint_eta_s", 0.0))))
+				draw_string(
+					ThemeDB.fallback_font,
+					wp_pt + Vector2(11.0, -4.0),
+					"NAV WAYPOINT (%.1f lm · ETA %02d:%02d)" % [wp_rel.length(), wp_eta / 60, wp_eta % 60],
+					HORIZONTAL_ALIGNMENT_LEFT,
+					-1.0,
+					10,
+					COLOR_PREDICTION
+				)
 
 		# Subtle orbital rings + bodies (Caledon I, Caledon Prime stations)
 		var font: Font = ThemeDB.fallback_font
@@ -2457,6 +2505,8 @@ func _create_active_mission_state():
 func _create_active_scenario():
 	var MissionScenarioRef = preload("res://scripts/combat/mission_scenario.gd")
 	var camp: Node = get_node_or_null("/root/CampaignState")
+	if camp != null and camp.active_mission_id == "mission_05":
+		return MissionScenarioRef.create_mission_05(6 if int(camp.m04_freighters_saved) >= 3 else 4)
 	if camp != null and camp.active_mission_id == "mission_04":
 		return MissionScenarioRef.create_mission_04(6 if bool(camp.m03_glaive_validated) else 4)
 	if camp != null and camp.active_mission_id == "mission_03":
@@ -2674,8 +2724,17 @@ func _refresh_combat_engine_ui() -> void:
 	var outcome_str: String = str(pic.get("outcome", "IN_PROGRESS"))
 	if _next_event_label != null:
 		var conv_hud: Dictionary = pic.get("convoy_status", {})
+		var vip_hud: Dictionary = pic.get("vip_status", {})
 		if outcome_str != "IN_PROGRESS":
 			_next_event_label.text = "MISSION %s" % outcome_str
+		elif bool(vip_hud.get("active", false)):
+			if bool(vip_hud.get("ambush_triggered", false)):
+				_next_event_label.text = "VIP: USFN HERALD (%.0f%% HP · %.2f lm to Hyper)" % [
+					float(vip_hud.get("hull_pct", 0.0)),
+					float(vip_hud.get("dist_to_hyper_lm", 0.0))
+				]
+			else:
+				_next_event_label.text = "PATROL: NEW GENEVA CORRIDOR (MAINTAIN TREATY SEPARATION)"
 		elif bool(conv_hud.get("active", false)):
 			_next_event_label.text = "CONVOY %d/%d ALIVE · %d/%d EXTRACTED" % [
 				int(conv_hud.get("alive", 0)),
@@ -3235,7 +3294,7 @@ func _handle_combat_engine_alerts(fresh_events: Array[Dictionary]) -> void:
 		var d2: Dictionary = ev.get("data", {})
 		if et2 == "CM_LAUNCHED":
 			var cm_is_friendly: bool = bool(d2.get("is_friendly", false))
-			if not cm_is_friendly:
+			if not cm_is_friendly and bool(d2.get("target_is_player_tf", true)):
 				if _audio != null:
 					_audio.play_option_ready()
 					_audio.play_voice("tactical_enemy_cm", true)
@@ -3249,6 +3308,8 @@ func _handle_combat_engine_alerts(fresh_events: Array[Dictionary]) -> void:
 			var n_tot: int = maxi(1, int(d2.get("total_targets", n_int)))
 			var n_surv: int = int(d2.get("surviving_targets", 0))
 			if bool(d2.get("is_friendly", false)):
+				if not bool(d2.get("is_player_tf", true)):
+					continue
 				if _audio != null:
 					var v_id: String = "tac_int_partial_gen"
 					if n_surv <= 0 and n_int > 0:
@@ -3272,6 +3333,8 @@ func _handle_combat_engine_alerts(fresh_events: Array[Dictionary]) -> void:
 				_show_officer_callout("TACTICAL", cm_msg, COLOR_FRIENDLY if n_surv <= 0 else COLOR_PREDICTION)
 				_set_status(cm_msg, COLOR_FRIENDLY if n_surv <= 0 else COLOR_PREDICTION)
 			else:
+				if not bool(d2.get("target_is_player_tf", true)):
+					continue
 				if _audio != null:
 					var ev_id: String = "tac_ecm_partial"
 					if n_surv <= 0 and n_int > 0:
@@ -3317,6 +3380,8 @@ func _handle_combat_engine_alerts(fresh_events: Array[Dictionary]) -> void:
 			_engine_active_course_label = "HOLDING POSITION (TARGET LOST)"
 		elif et2 == "MISSILE_TUBES_DAMAGED":
 			if bool(d2.get("is_friendly", false)):
+				if not bool(d2.get("is_player_tf", true)):
+					continue
 				if _audio != null:
 					_audio.play_voice("eng_tubes_damaged", true)
 				var t_lost: int = int(d2.get("tubes_lost", 1))
@@ -3354,6 +3419,21 @@ func _handle_combat_engine_alerts(fresh_events: Array[Dictionary]) -> void:
 			var rw_rem: int = int(float(d2.get("eta_remaining_s", 300.0)))
 			_show_officer_callout("SENSORS", "OVERWHELMING VHN MAIN FLEET INBOUND — INTERCEPT IN %02d:%02d! EXTRACT NOW!" % [rw_rem / 60, rw_rem % 60], COLOR_ALERT)
 			_set_status("WARNING · VHN MAIN FLEET INBOUND (%02d:%02d) — HYPER OUT!" % [rw_rem / 60, rw_rem % 60], COLOR_ALERT)
+		elif et2 == "GHOST_SIGNAL_ALERT":
+			var g_speaker: String = str(d2.get("speaker", "SENSORS")).to_upper()
+			var g_text: String = str(d2.get("text", "Ghost gravitic transient detected!"))
+			var g_voice: String = str(d2.get("voice_id", ""))
+			var g_urgent: bool = bool(d2.get("urgent", false))
+			if _audio != null:
+				if g_urgent:
+					_audio.play_klaxon()
+				else:
+					_audio.play_comms_reply()
+				if not g_voice.is_empty():
+					_audio.play_voice(g_voice, true)
+			var g_col: Color = COLOR_ALERT if g_urgent else COLOR_GHOST
+			_show_officer_callout(g_speaker, g_text, g_col)
+			_set_status("%s · %s" % [g_speaker, g_text], g_col)
 		elif et2 == "REINFORCEMENTS_ARRIVED":
 			if _audio != null:
 				_audio.play_klaxon()
@@ -3370,6 +3450,8 @@ func _handle_combat_engine_alerts(fresh_events: Array[Dictionary]) -> void:
 			var tgt_dead: bool = bool(d2.get("target_destroyed", false))
 			var sw_down: bool = bool(d2.get("target_sw_collapsed", false))
 			if bool(d2.get("is_friendly", false)):
+				if not bool(d2.get("is_player_tf", true)):
+					continue
 				if _audio != null:
 					if tgt_dead:
 						_audio.play_voice("tac_bda_dd_killed" if tgt_hc in ["DD", "FF", "CT"] else "tac_bda_cl_killed", true)
@@ -3965,7 +4047,18 @@ func _unhandled_key_input(event: InputEvent) -> void:
 func _dev_trigger_victory(with_intel: bool) -> void:
 	if _combat_controller != null:
 		var CombatUnitRef = preload("res://scripts/combat/combat_unit.gd")
-		if _combat_controller.mission_id == "M04":
+		if _combat_controller.mission_id == "M05":
+			var vh = _combat_controller.engine.get_unit("usfn_herald")
+			if vh != null:
+				vh.status = CombatUnitRef.Status.HYPERED_OUT
+			_combat_controller.engine.intel_captured = with_intel
+			_combat_controller.outcome = "VICTORY"
+			_combat_controller.outcome_reason = (
+				"USFN Herald escaped into hyper AND captured raider nav-cores prove Vaelor's false flag (DEV)."
+				if with_intel
+				else "USFN Herald escaped into hyper with the Veridian investigators (DEV)."
+			)
+		elif _combat_controller.mission_id == "M04":
 			if with_intel:
 				for i in range(1, 7):
 					var uf = _combat_controller.engine.get_unit("freighter_%d" % i)
@@ -4092,7 +4185,7 @@ func _on_sector_mission_launch(mission_id: String) -> void:
 	if camp != null:
 		camp.active_mission_id = mission_id
 	_close_sector_map()
-	if mission_id == "mission_01" or mission_id == "mission_02a" or mission_id == "mission_02b" or mission_id == "mission_03" or mission_id == "mission_04":
+	if mission_id == "mission_01" or mission_id == "mission_02a" or mission_id == "mission_02b" or mission_id == "mission_03" or mission_id == "mission_04" or mission_id == "mission_05":
 		_restart_mission()
 
 
@@ -5020,7 +5113,15 @@ func _show_debriefing() -> void:
 							str(ub.ship_data.counter_missile_id)
 						)
 			var rec_out: String = "VICTORY" if (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY") else out_str
-			if _combat_controller.mission_id == "M04":
+			if _combat_controller.mission_id == "M05":
+				var v_st: Dictionary = _combat_controller.get_vip_status()
+				var m05_kills: int = 0
+				for uid_m5 in _combat_controller.engine.units:
+					var um5 = _combat_controller.engine.units[uid_m5]
+					if um5.iff == 3 and um5.is_neutralized():
+						m05_kills += 1
+				camp_c.record_mission_05_result(out_str, bool(v_st.get("extracted", false)), _combat_controller.engine.intel_captured, m05_kills, float(sim_s))
+			elif _combat_controller.mission_id == "M04":
 				var c_st: Dictionary = _combat_controller.get_convoy_status()
 				var m04_kills: int = 0
 				for uid_m4 in _combat_controller.engine.units:
@@ -5091,7 +5192,10 @@ func _show_debriefing() -> void:
 		_debrief_body_label.text = summary_txt
 		var is_muted: bool = _audio != null and _audio.is_muted()
 		if (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY" or out_str == "ESCAPED") and is_instance_valid(_victory_comm_overlay):
-			if _combat_controller.mission_id == "M04" and (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY") and _victory_comm_overlay.has_method("start_lifeline_debrief_call"):
+			if _combat_controller.mission_id == "M05" and out_str == "VICTORY" and _victory_comm_overlay.has_method("start_witness_debrief_call"):
+				_victory_comm_overlay.start_witness_debrief_call(_combat_controller.engine.intel_captured, summary_txt, is_muted)
+				return
+			elif _combat_controller.mission_id == "M04" and (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY") and _victory_comm_overlay.has_method("start_lifeline_debrief_call"):
 				var c_m04: Dictionary = _combat_controller.get_convoy_status()
 				_victory_comm_overlay.start_lifeline_debrief_call(out_str == "VICTORY", int(c_m04.get("extracted", 0)), summary_txt, is_muted)
 				return
@@ -5320,6 +5424,8 @@ func _get_loaded_campaign_mission_id() -> String:
 				return "mission_03"
 			"M04":
 				return "mission_04"
+			"M05":
+				return "mission_05"
 	if _mission_state != null:
 		return str(_mission_state.get_mission_id())
 	var camp: Node = get_node_or_null("/root/CampaignState")
@@ -6881,8 +6987,15 @@ func _scan_selected_transponder() -> void:
 
 func _plot_custom_waypoint(target_lm: Vector2) -> void:
 	if _combat_controller != null:
-		if _combat_controller.issue_waypoint(target_lm):
-			_set_status("HELM PLOTTED WAYPOINT (%.1f, %.1f lm)" % [target_lm.x, target_lm.y], COLOR_PREDICTION)
+		var flag_id: String = _combat_controller.flagship_id
+		var flag_pos: Vector2 = _combat_controller.engine.get_unit_position_lm(flag_id)
+		var world_lm: Vector2 = flag_pos + target_lm
+		if _combat_controller.issue_waypoint(world_lm):
+			_engine_active_course_label = "CUSTOM NAV WAYPOINT (%.1f lm)" % target_lm.length()
+			if _audio != null:
+				_audio.play_click()
+			_set_status("HELM PLOTTED CUSTOM WAYPOINT (%.1f lm bearing)" % target_lm.length(), COLOR_PREDICTION)
+			_refresh_combat_engine_ui()
 		return
 	if not _mission_state.plot_custom_waypoint_lm(target_lm):
 		return

@@ -1231,3 +1231,331 @@ static func create_mission_04(glaive_salvos: int = 6):
 		"pincer_b_ids": ["ambush_bc_3", "ambush_bc_4", "ambush_dd_3", "ambush_dd_4"]
 	}
 	return s
+
+
+static func create_mission_05(glaive_salvos: int = 6):
+	var s = new()
+	s.mission_id = "M05"
+	s.mission_title = "MISSION 05: SOVEREIGN WITNESS"
+	s.flagship_id = "warspite"
+	s.star_system_data = StarSystemData.create_new_geneva_system()
+	var flag_salvos: int = clampi(glaive_salvos, 4, 6)
+	var bc_salvos: int = maxi(4, flag_salvos)
+	var dd_salvos: int = 4 if flag_salvos >= 5 else 3
+
+	# USFN fact-finding delegation transits New Geneva from Caledon Gate toward Veridian Gate,
+	# inside New Geneva's 10.1 lm hyper-limit circle (centered at star_world_origin_lm = (5.12, -7.94)).
+	# Upon ambush at T+01:10, USFN Herald breaks radially outward (NNW) straight to the exact 10.1 lm hyper-limit line.
+	var veridian_dir: Vector2 = Vector2(0.92, -0.39).normalized()
+	var shift_lm: Vector2 = Vector2(2.05, -0.65)
+	var herald_start_lm: Vector2 = Vector2(-0.10, 0.45) + shift_lm
+	var star_origin_lm: Vector2 = s.star_system_data.star_world_origin_lm
+	var radial_out: Vector2 = (herald_start_lm - star_origin_lm).normalized()
+	var vip_escape_lm: Vector2 = star_origin_lm + radial_out * float(s.star_system_data.hyper_limit_lm)
+
+	s.unit_specs = [
+		# --- Friendly Task Force 14.2 (Policing patrol offset ~2.5 lm SW of the USFN lane, inside hyper-limit, 5-finger V-echelon) ---
+		{
+			"unit_id": "warspite",
+			"ship_key": "rans_warspite_cl",
+			"pos_lm": Vector2(-1.85, -1.25) + shift_lm,
+			"vel_c": Vector2(0.02, 0.01),
+			"config": {
+				"display_name": "RANS Warspite (CL-14)",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.PLAYER_CONTROLLED,
+				"is_flagship": true,
+				"strike_missile_id": "rans_glaive",
+				"strike_tubes": 6,
+				"strike_salvos_max": flag_salvos,
+				"strike_salvos_remaining": flag_salvos,
+				"cm_salvos_max": 5,
+				"cm_salvos_remaining": 5,
+				"ew_decoy_charges": 2
+			}
+		},
+		{
+			"unit_id": "valiant",
+			"ship_key": "rans_aegis_bc",
+			"pos_lm": Vector2(-2.19, -1.25) + shift_lm,
+			"vel_c": Vector2(0.02, 0.01),
+			"config": {
+				"display_name": "RANS Valiant (BC-18)",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "warspite",
+				"formation_offset_lm": Vector2(-0.34, 0.0),
+				"strike_missile_id": "rans_glaive",
+				"strike_tubes": 6,
+				"strike_salvos_max": bc_salvos,
+				"strike_salvos_remaining": bc_salvos,
+				"cm_salvos_max": 5,
+				"cm_salvos_remaining": 5
+			}
+		},
+		{
+			"unit_id": "spitfire",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(-2.03, -0.97) + shift_lm,
+			"vel_c": Vector2(0.02, 0.01),
+			"config": {
+				"display_name": "RANS Spitfire (DD-42)",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "warspite",
+				"formation_offset_lm": Vector2(-0.18, 0.28),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": dd_salvos,
+				"strike_salvos_remaining": dd_salvos,
+				"cm_salvos_max": 5,
+				"cm_salvos_remaining": 5
+			}
+		},
+		{
+			"unit_id": "gallant",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(-2.03, -1.53) + shift_lm,
+			"vel_c": Vector2(0.02, 0.01),
+			"config": {
+				"display_name": "RANS Gallant (DD-47)",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "warspite",
+				"formation_offset_lm": Vector2(-0.18, -0.28),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": dd_salvos,
+				"strike_salvos_remaining": dd_salvos,
+				"cm_salvos_max": 4,
+				"cm_salvos_remaining": 4
+			}
+		},
+		{
+			"unit_id": "defiant",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(-2.23, -0.69) + shift_lm,
+			"vel_c": Vector2(0.02, 0.01),
+			"config": {
+				"display_name": "RANS Defiant (DD-51)",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "warspite",
+				"formation_offset_lm": Vector2(-0.38, 0.56),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": dd_salvos,
+				"strike_salvos_remaining": dd_salvos,
+				"cm_salvos_max": 4,
+				"cm_salvos_remaining": 4
+			}
+		},
+		{
+			"unit_id": "halcyon",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(-2.23, -1.81) + shift_lm,
+			"vel_c": Vector2(0.02, 0.01),
+			"config": {
+				"display_name": "RANS Halcyon (DD-54)",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "warspite",
+				"formation_offset_lm": Vector2(-0.38, -0.56),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": dd_salvos,
+				"strike_salvos_remaining": dd_salvos,
+				"cm_salvos_max": 4,
+				"cm_salvos_remaining": 4
+			}
+		},
+		# --- USFN Fact-Finding Delegation (Caledon Gate -> Veridian Gate) ---
+		{
+			"unit_id": "usfn_arbiter",
+			"ship_key": "usfn_patrol_cruiser",
+			"pos_lm": Vector2(0.45, 0.25) + shift_lm,
+			"vel_c": veridian_dir * 0.008,
+			"config": {
+				"display_name": "USFN Arbiter (CA-01)",
+				"faction_id": "USFN",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.CONVOY_TRANSIT,
+				"waypoint_lm": Vector2(8.0, -3.0) + shift_lm,
+				"max_speed_c": 0.045
+			}
+		},
+		{
+			"unit_id": "usfn_valour",
+			"ship_key": "usfn_destroyer",
+			"pos_lm": Vector2(0.15, -0.10) + shift_lm,
+			"vel_c": veridian_dir * 0.008,
+			"config": {
+				"display_name": "USFN Valour (DD-11)",
+				"faction_id": "USFN",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER,
+				"max_hull_hp": 80.0,
+				"max_sidewall_hp": 65.0
+			}
+		},
+		{
+			"unit_id": "usfn_herald",
+			"ship_key": "usfn_fast_picket",
+			"pos_lm": herald_start_lm,
+			"vel_c": veridian_dir * 0.008,
+			"config": {
+				"display_name": "USFN Herald (Investigator Picket — VIP)",
+				"hull_class": "PKT",
+				"faction_id": "USFN",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.CONVOY_TRANSIT,
+				"waypoint_lm": Vector2(8.0, -3.0) + shift_lm,
+				"max_hull_hp": 125.0,
+				"max_sidewall_hp": 105.0,
+				"ew_jammer_strength": 0.15,
+				"max_acceleration_mps2": 72000.0,
+				"max_speed_c": 0.118,
+				"strike_tubes": 0,
+				"cm_tubes": 0
+			}
+		},
+		# --- Anonymous / Unflagged False-Flag Raiders (Hidden until T+01:10) ---
+		# Pursuit Wing: 1 Raider BC + 3 Fast Raider DDs hunting USFN Herald (2 salvos remaining after Arbiter ambush)
+		{
+			"unit_id": "raider_bc_1",
+			"ship_key": "vhn_raider_bc",
+			"pos_lm": Vector2(2.20, 0.85) + shift_lm,
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "Unflagged Raider BC-1",
+				"true_display_name": "VHN Shadowblade (BC)",
+				"faction_id": "UNIDENTIFIED",
+				"true_faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"ai_wake_range_lm": 1.8,
+				"strike_reload_seconds": 240.0,
+				"strike_salvos_max": 2,
+				"strike_salvos_remaining": 2
+			}
+		},
+		{
+			"unit_id": "raider_dd_1",
+			"ship_key": "vhn_raider_dd",
+			"pos_lm": Vector2(1.90, 1.25) + shift_lm,
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "Unflagged Raider DD-1",
+				"true_display_name": "VHN Jackal-Alpha (DD)",
+				"faction_id": "UNIDENTIFIED",
+				"true_faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"ai_wake_range_lm": 1.8,
+				"strike_reload_seconds": 240.0,
+				"strike_salvos_max": 2,
+				"strike_salvos_remaining": 2
+			}
+		},
+		{
+			"unit_id": "raider_dd_2",
+			"ship_key": "vhn_raider_dd",
+			"pos_lm": Vector2(2.15, 1.60) + shift_lm,
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "Unflagged Raider DD-2",
+				"true_display_name": "VHN Jackal-Beta (DD)",
+				"faction_id": "UNIDENTIFIED",
+				"true_faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"ai_wake_range_lm": 1.8,
+				"strike_reload_seconds": 240.0,
+				"strike_salvos_max": 2,
+				"strike_salvos_remaining": 2
+			}
+		},
+		{
+			"unit_id": "raider_dd_3",
+			"ship_key": "vhn_raider_dd",
+			"pos_lm": Vector2(2.40, 0.45) + shift_lm,
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "Unflagged Raider DD-3",
+				"true_display_name": "VHN Jackal-Gamma (DD)",
+				"faction_id": "UNIDENTIFIED",
+				"true_faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"ai_wake_range_lm": 1.8,
+				"strike_reload_seconds": 240.0,
+				"strike_salvos_max": 2,
+				"strike_salvos_remaining": 2
+			}
+		},
+		# Blocking Wing: 2 Scythe-armed Hammerfall BCs screening TF 14.2
+		{
+			"unit_id": "blocker_bc_1",
+			"ship_key": "vhn_hammerfall_bc",
+			"pos_lm": Vector2(1.45, -1.95) + shift_lm,
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "Unflagged Heavy BC-2",
+				"true_display_name": "VHN Ironspire (BC)",
+				"faction_id": "UNIDENTIFIED",
+				"true_faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"ai_wake_range_lm": 2.0,
+				"strike_missile_id": "vhn_scythe",
+				"strike_tubes": 4,
+				"strike_reload_seconds": 45.0,
+				"strike_salvos_max": 2,
+				"strike_salvos_remaining": 2,
+				"cm_salvos_max": 2,
+				"cm_salvos_remaining": 2
+			}
+		},
+		{
+			"unit_id": "blocker_bc_2",
+			"ship_key": "vhn_hammerfall_bc",
+			"pos_lm": Vector2(1.90, -2.55) + shift_lm,
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "Unflagged Heavy BC-3",
+				"true_display_name": "VHN Bloodforge (BC)",
+				"faction_id": "UNIDENTIFIED",
+				"true_faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"ai_wake_range_lm": 2.0,
+				"strike_missile_id": "vhn_scythe",
+				"strike_tubes": 4,
+				"strike_reload_seconds": 45.0,
+				"strike_salvos_max": 2,
+				"strike_salvos_remaining": 2,
+				"cm_salvos_max": 2,
+				"cm_salvos_remaining": 2
+			}
+		}
+	]
+	s.triggers = []
+	s.victory_rules = {
+		"type": "RESCUE_VIP",
+		"vip_unit_id": "usfn_herald",
+		"doomed_cruiser_id": "usfn_arbiter",
+		"extract_pos_lm": vip_escape_lm,
+		"extract_radius_lm": 0.85,
+		"extract_label": "USFN HERALD HYPER-LIMIT ESCAPE",
+		"usfn_hail_s": 20.0,
+		"ambush_time_s": 70.0
+	}
+	return s

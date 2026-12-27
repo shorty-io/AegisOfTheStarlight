@@ -52,6 +52,12 @@ func _test_intel_tiers_and_rules() -> void:
 	_assert(usfn_intel["tier"] != NavalIntelDBRef.Tier.CONFIRMED, "USFN must NOT be auto-CONFIRMED as friendly")
 	_assert(usfn_intel["tier"] == NavalIntelDBRef.Tier.ESTIMATED, "USFN Aegis-XII should be ESTIMATED")
 
+	# USFN ships (added for Mission 05) must start at ESTIMATED, never auto-CONFIRMED
+	for usfn_key in ["usfn_patrol_cruiser", "usfn_destroyer", "usfn_fast_picket"]:
+		_assert(ships.has(usfn_key), "ShipData catalog must include " + usfn_key)
+		var ui: Dictionary = NavalIntelDBRef.get_ship_intel(ships[usfn_key], camp)
+		_assert(ui["tier"] == NavalIntelDBRef.Tier.ESTIMATED, "%s should start at ESTIMATED, not CONFIRMED" % usfn_key)
+
 	# 3. Neutral & Hostile not CONFIRMED at start
 	var ksdf_intel: Dictionary = NavalIntelDBRef.get_ship_intel(ships["ksdf_corvette"], camp)
 	_assert(ksdf_intel["tier"] == NavalIntelDBRef.Tier.PARTIAL, "KSDF Corvette should be PARTIAL")
@@ -89,6 +95,15 @@ func _test_intel_tiers_and_rules() -> void:
 	var scythe_boarded: Dictionary = NavalIntelDBRef.get_weapon_intel(weapons["vhn_scythe"], camp_reloaded)
 	_assert(scythe_boarded["tier"] == NavalIntelDBRef.Tier.CONFIRMED, "Boarded VHN Scythe should be CONFIRMED")
 
+	# 7. Mission 05 promotes USFN ships from ESTIMATED -> PARTIAL (still not CONFIRMED unless boarded)
+	camp_reloaded.record_mission_05_result("VICTORY", true, false, 3, 450.0)
+	for usfn_key in ["usfn_patrol_cruiser", "usfn_destroyer", "usfn_fast_picket"]:
+		var u_m05: Dictionary = NavalIntelDBRef.get_ship_intel(ships[usfn_key], camp_reloaded)
+		_assert(u_m05["tier"] == NavalIntelDBRef.Tier.PARTIAL, "%s should promote to PARTIAL after M05" % usfn_key)
+	camp_reloaded.record_boarded_intel("usfn_patrol_cruiser", "")
+	var u_boarded: Dictionary = NavalIntelDBRef.get_ship_intel(ships["usfn_patrol_cruiser"], camp_reloaded)
+	_assert(u_boarded["tier"] == NavalIntelDBRef.Tier.CONFIRMED, "Boarded USFN Patrol Cruiser should be CONFIRMED")
+
 
 func _test_metric_resolution_and_art() -> void:
 	# UNCONFIRMED -> "???"
@@ -112,6 +127,9 @@ func _test_metric_resolution_and_art() -> void:
 	_assert(NavalIntelDBRef.get_concept_texture("vhn_hammerfall_bc", false) != null, "Hammerfall concept artwork should load")
 	_assert(NavalIntelDBRef.get_concept_texture("rans_glaive", true) != null, "Glaive concept artwork should load")
 	_assert(NavalIntelDBRef.get_concept_texture("vhn_scythe", true) != null, "Scythe concept artwork should load")
+	_assert(NavalIntelDBRef.get_concept_texture("usfn_patrol_cruiser", false) != null, "USFN Patrol Cruiser concept artwork should load")
+	_assert(NavalIntelDBRef.get_concept_texture("usfn_destroyer", false) != null, "USFN Destroyer concept artwork should load")
+	_assert(NavalIntelDBRef.get_concept_texture("usfn_fast_picket", false) != null, "USFN Fast Picket concept artwork should load")
 
 
 func _test_modal_and_sector_map_instantiation() -> void:

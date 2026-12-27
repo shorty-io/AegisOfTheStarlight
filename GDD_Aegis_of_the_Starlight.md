@@ -564,10 +564,34 @@ flowchart LR
   * **Partial Victory (`1–2/6` freighters extracted):** `-1 RANS Political Will` — delayed fleet-wide Glaive retrofits.
   * **Defeat (`0/6` freighters extracted or Flagship lost):** Mission failed.
 
-### 8.7 RNI Naval Intelligence Compendium (`NavalIntelDB` & `NavalIntelModal`)
+### 8.7 Mission 05: *Sovereign Witness* (Act II Diplomatic Rescue — Implemented)
+* **Launch System & Theater:** Anchored on **New Geneva** (`new_geneva`, unlocked upon completing Mission 04); tactical engagement unfolds inside New Geneva's `10.1 lm` hyper-limit along the **Caledon Jump Gate → Veridian Jump Gate** corridor (`RESCUE_VIP` victory rule).
+* **Strategic Backdrop:** The United Star Federation (`USFN`) dispatches a small fact-finding delegation from Concordia Station to investigate the Veridian incident via New Geneva. RNI suspects Vaelor will ambush the delegation with unflagged raiders to silence the investigators and frame Alcyone. Because the USFN refuses Republic escort, Task Force 14.2 polices the corridor at treaty separation (`~2.5 lm` SW of the transit lane).
+* **Force Composition & New USFN 3D PBR Assets:**
+  * **Friendly Task Force 14.2 (6 warships, Glaive-armed, RAF 5-finger V-echelon):** *RANS Warspite* (`CL-14`), *RANS Valiant* (`BC-18`), and destroyers *Spitfire*, *Gallant*, *Defiant*, and *Halcyon* (`6` Glaive salvos if `m04_freighters_saved >= 3`, else `4`).
+  * **USFN Fact-Finding Delegation (3 new Meshy 7.5 2K PBR hulls + custom `pd_turret_usfn.glb`):**
+    * *USFN Arbiter* (`CA-01`, `usfn_patrol_cruiser` — *Sovereign Monolith*, 4 × `pd_turret_usfn.glb`): destroyed in the scripted `T+01:10` opening ambush before TF 14.2 can intervene.
+    * *USFN Valour* (`DD-11`, `usfn_destroyer` — *Bastion Escort*, 2 × `pd_turret_usfn.glb`): autonomous Federal escort (isolated from TF 14.2 comms/fire control).
+    * *USFN Herald* (`PKT-07`, `usfn_fast_picket` — *Needle Dart*, strictly **unarmed**: 0 strike tubes, 0 CM tubes, 0 PDS turrets): VIP courier carrying the Veridian investigators (`125 HP / 105 SW`, `0.118c`, `72,000 m/s²`, `15%` courier ECM).
+  * **Anonymous / Unflagged False-Flag Raiders (6 warships, `UNIDENTIFIED` / `true_faction_id = "VHN"`, hidden until `T+01:10`):**
+    * **Pursuit Wing (NE):** `1` × `vhn_raider_bc` + `3` × `vhn_raider_dd` (`2` Iron Pike salvos remaining after the *Arbiter* ambush, `240s` reload, AI prioritizes `PKT` targets).
+    * **Blocking Wing (SE):** `2` × Scythe-armed `vhn_hammerfall_bc` (`4` tubes, `2` salvos each) screening TF 14.2.
+* **Scripted Audio & Tactical Beats:**
+  * **`T+00:20` — USFN Treaty Hail (`usfn_arbiter_hail.mp3`):** Spoken radio hail + callout banner from *USFN Arbiter* ordering TF 14.2 to maintain treaty separation.
+  * **`T+01:10` — False-Flag Ambush & Mayday (`usfn_herald_mayday.mp3`):** Raiders unmask, *USFN Arbiter* is destroyed, *USFN Herald* broadcasts an emergency Mayday and breaks radially outward to the **`USFN HERALD HYPER-LIMIT ESCAPE`** beacon (revealed only after the Mayday, positioned dead-center on New Geneva's `10.1 lm` hyper-limit ring).
+  * **Player Counterplay:** Right-click anywhere on the Tactical Holotank to plot custom navigation waypoints before enemies appear; close NNE to screen *Herald* with Sparrow Counter-Missiles (`3.2 lm` range) while split-firing Glaive salvos to neutralize the NE Pursuit Wing before their second wave.
+* **Full-Motion Subspace Briefing & Debriefing:**
+  * **Briefing (`assets/video/briefing_m05.ogv`, `00:29`):** 3-clip captain-agnostic Vance & Thorne briefing with synced subtitles.
+  * **Victory Debrief (`assets/video/victory_m05.ogv`, `00:17`):** 2-clip Admiral Vance debrief confirming the Federal investigators' escape and hoping Concordia wakes up to the truth.
+* **Outcomes & Campaign Consequences (`CampaignState`):**
+  * **Decisive Victory (*Herald* escapes + Marine boarding of a surrendered raider):** `m05_picket_escaped = true`, `m05_false_flag_proven = true` → `+3 USFN Political Will`, `+1 RANS Political Will`.
+  * **Victory (*Herald* escapes to hyper):** `m05_picket_escaped = true` → `+2 USFN Political Will`, `+1 RANS Political Will`.
+  * **Defeat (*USFN Herald* destroyed or Flagship lost):** Mission failed.
+
+### 8.8 RNI Naval Intelligence Compendium (`NavalIntelDB` & `NavalIntelModal`)
 * Reachable from the **Sector Map** header (`RNI INTEL DATABASE`) and contextually from each controlling faction's dossier (`VIEW <FACTION> SHIPS & ORDNANCE INTEL →`).
-* Displays all faction hulls (`ShipData`) and weapons (`MissileData`) with concept artwork (`assets/concepts/`), a `COMPARE VS RANS` reference overlay, and a **4-tier progressive intelligence confidence model**:
-  * **`CONFIRMED`:** Hard telemetry — strictly granted only for own/friendly factions (`RANS`, `CSDF`, `VSDF`; **`USFN` is explicitly excluded**), mission intelligence flags, or **Marine boarding captures** (`boarded_ship_ids` / `boarded_weapon_ids` persisted in `CampaignState`).
+* Displays all faction hulls (`ShipData`, including the 3 new `USFN` classes with concept artwork) and weapons (`MissileData`) with concept artwork (`assets/concepts/`), a `COMPARE VS RANS` reference overlay, and a **4-tier progressive intelligence confidence model**:
+  * **`CONFIRMED`:** Hard telemetry — strictly granted only for own/friendly factions (`RANS`, `CSDF`, `VSDF`; **`USFN` is explicitly excluded** — USFN hulls start `ESTIMATED`, promote to `PARTIAL` after Mission 05, and reach `CONFIRMED` only via Marine boarding), mission intelligence flags, or **Marine boarding captures** (`boarded_ship_ids` / `boarded_weapon_ids` persisted in `CampaignState`).
   * **`PARTIAL`:** Externally observable specs shown; internal specs (magazines, reload, armor, ECCM, sidewall regen) remain `???`.
   * **`ESTIMATED`:** Approximate attaché/survivor ranges (`~` values) where available, `???` elsewhere.
   * **`UNCONFIRMED`:** Redacted `???` metrics and darkened `? ? ?` concept/wireframe silhouettes (including classified BUWEAPS prototypes like *Glaive* prior to Act II).

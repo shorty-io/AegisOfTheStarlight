@@ -568,7 +568,17 @@ func _rebuild_engine_3d_fleet() -> void:
 		var is_cap: bool = hc in ["CL", "CA", "BC", "BB", "DN", "SD", "LHA", "STATION", "Q-SHIP"]
 
 		if is_friendly:
-			if hc in ["BB", "DN", "SD"]:
+			if str(u.faction_id) == "USFN":
+				if hc == "PKT":
+					built = ShipMeshBuilder.build_usfn_fast_picket("PKT-07")
+					pos_3d = Vector3(54.0, 2.2, -16.0)
+				elif hc == "CA":
+					built = ShipMeshBuilder.build_usfn_patrol_cruiser("CA-01")
+					pos_3d = Vector3(46.0, 0.0, 14.0)
+				else:
+					built = ShipMeshBuilder.build_usfn_destroyer("DD-11")
+					pos_3d = Vector3(38.0, -1.6, 26.0)
+			elif hc in ["BB", "DN", "SD"]:
 				built = ShipMeshBuilder.build_republic_battleship("BB-01")
 				pos_3d = Vector3.ZERO if u.is_flagship else Vector3(-8.0, 0.0, -14.0)
 			elif hc == "BC":

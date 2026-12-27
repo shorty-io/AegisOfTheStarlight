@@ -709,6 +709,106 @@ static func build_anvil_station() -> Dictionary:
 	}
 
 
+static func build_usfn_patrol_cruiser(hull_number: String = "CA-01") -> Dictionary:
+	# USFN Concordia-class Patrol Cruiser (CA) — Sovereign Monolith + USFN quad-barrel PDS turrets
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/usfn_patrol_cruiser.glb",
+		26.0,
+		Color(0.96, 0.92, 0.72, 1.0),
+		Color(0.95, 0.78, 0.34, 0.92),
+		Color(1.0, 0.88, 0.48),
+		true,
+		[
+			Vector3(-12.2, 0.85, -3.2),
+			Vector3(-12.2, 0.85, 3.2),
+			Vector3(-12.2, -0.85, -3.2),
+			Vector3(-12.2, -0.85, 3.2)
+		],
+		0.46,
+		hull_number,
+		false,
+		[
+			Vector2(5.2, -2.4),
+			Vector2(5.2, 2.4),
+			Vector2(-2.0, -2.4),
+			Vector2(-2.0, 2.4)
+		],
+		false,
+		false,
+		0.72,
+		true,
+		0.0,
+		"res://assets/models/pd_turret_usfn.glb"
+	)
+	if not glb_result.is_empty():
+		return glb_result
+	return build_republic_battlecruiser(hull_number)
+
+
+static func build_usfn_destroyer(hull_number: String = "DD-11") -> Dictionary:
+	# USFN Valour-class Treaty Patrol Destroyer (DD) — Bastion Escort + USFN PDS turrets
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/usfn_destroyer.glb",
+		14.5,
+		Color(0.96, 0.92, 0.72, 1.0),
+		Color(0.95, 0.78, 0.34, 0.92),
+		Color(1.0, 0.88, 0.48),
+		true,
+		[
+			Vector3(-6.8, 0.45, -1.8),
+			Vector3(-6.8, 0.45, 1.8),
+			Vector3(-6.8, -0.45, -1.8),
+			Vector3(-6.8, -0.45, 1.8)
+		],
+		0.32,
+		hull_number,
+		false,
+		[
+			Vector2(2.6, -1.2),
+			Vector2(2.6, 1.2)
+		],
+		false,
+		false,
+		0.52,
+		true,
+		0.0,
+		"res://assets/models/pd_turret_usfn.glb"
+	)
+	if not glb_result.is_empty():
+		return glb_result
+	return build_republic_destroyer(hull_number)
+
+
+static func build_usfn_fast_picket(hull_number: String = "PKT-07") -> Dictionary:
+	# USFN Mercury-class Fast Diplomatic Courier (PKT) — Needle Dart (UNARMED, zero PDS turrets)
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/usfn_fast_picket.glb",
+		13.0,
+		Color(0.98, 0.95, 0.80, 1.0),
+		Color(0.56, 0.88, 1.0, 0.95),
+		Color(1.0, 0.88, 0.48),
+		true,
+		[
+			Vector3(-6.2, 0.38, -1.05),
+			Vector3(-6.2, 0.38, 1.05),
+			Vector3(-6.2, -0.38, -1.05),
+			Vector3(-6.2, -0.38, 1.05)
+		],
+		0.38,
+		hull_number,
+		false,
+		[],
+		true,
+		false,
+		0.0,
+		false,
+		0.0
+	)
+	if not glb_result.is_empty():
+		return glb_result
+	return build_republic_frigate(hull_number)
+
+
 static func build_talos_freighter() -> Dictionary:
 	# Talos Confederacy Civilian Bulk Ore Freighter (Convoy Alpha — Unarmed Modular Spine Hauler)
 	var glb_result: Dictionary = _try_load_glb_ship(
@@ -1622,7 +1722,8 @@ static func _try_load_glb_ship(
 	skip_plumes: bool = false,
 	turret_scale_override: float = 0.0,
 	use_heavy_pd_turrets: bool = false,
-	yaw_override_deg: float = -999.0
+	yaw_override_deg: float = -999.0,
+	custom_turret_path: String = ""
 ) -> Dictionary:
 	var model_3d: Node3D = null
 	var aabb: AABB = AABB()
@@ -1757,7 +1858,7 @@ static func _try_load_glb_ship(
 				sample_rad
 			)
 			var seat_pos: Vector3 = Vector3(mx, top_y - 0.06 * turret_scale + y_lift, mz)
-			pd_turrets.append(_create_glb_pd_turret(root, seat_pos, pd_color, is_raider, turret_scale, use_heavy_pd_turrets))
+			pd_turrets.append(_create_glb_pd_turret(root, seat_pos, pd_color, is_raider, turret_scale, use_heavy_pd_turrets, custom_turret_path))
 
 	if not hull_number.is_empty():
 		_apply_republic_glb_decals(root, hull_number, is_cruiser, target_length, hull_tris, hull_verts)
@@ -2055,18 +2156,24 @@ static func _sample_hull_top_y(
 	return top_ys[int(top_ys.size() * 0.72)]
 
 
-static func _load_glb_turret_template(is_raider: bool, is_heavy: bool = false) -> Node3D:
+static func _load_glb_turret_template(is_raider: bool, is_heavy: bool = false, custom_turret_path: String = "") -> Node3D:
 	var cache_key: String = (
-		("RAIDER_HEAVY" if is_raider else "REPUBLIC_HEAVY") if is_heavy
-		else ("RAIDER" if is_raider else "REPUBLIC")
+		custom_turret_path if not custom_turret_path.is_empty()
+		else (
+			("RAIDER_HEAVY" if is_raider else "REPUBLIC_HEAVY") if is_heavy
+			else ("RAIDER" if is_raider else "REPUBLIC")
+		)
 	)
 	if _turret_glb_cache.has(cache_key):
 		var cached = _turret_glb_cache[cache_key]
 		if cached != null and is_instance_valid(cached):
 			return (cached as Node3D).duplicate()
 	var res_path: String = (
-		("res://assets/models/pd_turret_vaelor_heavy.glb" if is_raider else "res://assets/models/pd_turret_republic_heavy.glb") if is_heavy
-		else ("res://assets/models/pd_turret_raider.glb" if is_raider else "res://assets/models/pd_turret_republic.glb")
+		custom_turret_path if not custom_turret_path.is_empty()
+		else (
+			("res://assets/models/pd_turret_vaelor_heavy.glb" if is_raider else "res://assets/models/pd_turret_republic_heavy.glb") if is_heavy
+			else ("res://assets/models/pd_turret_raider.glb" if is_raider else "res://assets/models/pd_turret_republic.glb")
+		)
 	)
 	var model_instance: Node = null
 	if ResourceLoader.exists(res_path):
@@ -2095,10 +2202,11 @@ static func _create_glb_pd_turret(
 	accent_color: Color,
 	is_raider: bool,
 	turret_scale: float = 0.85,
-	is_heavy: bool = false
+	is_heavy: bool = false,
+	custom_turret_path: String = ""
 ) -> Node3D:
 	# High-detail Meshy PBR twin/quad-railgun turret that slews in yaw, pitches slightly, recoils, and fires from exact barrel tips!
-	var model_3d: Node3D = _load_glb_turret_template(is_raider, is_heavy)
+	var model_3d: Node3D = _load_glb_turret_template(is_raider, is_heavy, custom_turret_path)
 	if model_3d == null and is_heavy:
 		model_3d = _load_glb_turret_template(is_raider, false)
 		is_heavy = false

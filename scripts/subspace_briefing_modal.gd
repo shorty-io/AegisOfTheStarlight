@@ -246,6 +246,8 @@ func _active_video_path() -> String:
 		return "res://assets/video/briefing_m03.ogv"
 	if mission_id == "mission_04":
 		return "res://assets/video/briefing_m04.ogv"
+	if mission_id == "mission_05":
+		return "res://assets/video/briefing_m05.ogv"
 	return VIDEO_BRIEFING_PATH
 
 
@@ -256,6 +258,27 @@ func _active_subtitle_cues() -> Array[Dictionary]:
 		return [
 			{"t": 0.0, "sub": "[ADM. VANCE] \"Warspite, deploy to neutral New Geneva. Strict rules of engagement—do not fire on unverified civilian or Kagura ships.\""},
 			{"t": 6.5, "sub": "[CMDR. THORNE] \"Move Spectre within four light-minutes to scan each convoy, unmask the blockade runner, and force it to surrender with its nav-core intact.\""}
+		]
+	if mission_id == "mission_05":
+		return [
+			{
+				"t": 0.0,
+				"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+				"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+				"sub": "[ADM. VANCE] \"Commander, the United Star Federation has dispatched a fact-finding delegation from Concordia through New Geneva to investigate Veridian.\""
+			},
+			{
+				"t": 10.0,
+				"speaker_1": "COMMANDER CLARA THORNE",
+				"speaker_2": "REPUBLIC NAVAL INTELLIGENCE  (RNI)",
+				"sub": "[CMDR. THORNE] \"RNI intercepts indicate Vaelor plans an unflagged ambush in New Geneva to silence the investigators and frame Alcyone.\""
+			},
+			{
+				"t": 19.0,
+				"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+				"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+				"sub": "[ADM. VANCE] \"The Federation refuses our escort, so police the corridor at treaty separation. If raiders strike, ensure their investigator picket reaches hyper safely. Vance out.\""
+			}
 		]
 	if mission_id == "mission_04":
 		return [
@@ -723,18 +746,22 @@ func _build_ui() -> void:
 	)
 	hdr_left.add_child(_make_label(recipient_line, 11, COLOR_GHOST))
 	hdr_left.add_child(_make_label(
-		"MISSION 04: OPERATION LIFELINE  —  EYES-ONLY BRIEFING"
-		if mission_id == "mission_04"
+		"MISSION 05: SOVEREIGN WITNESS  —  EYES-ONLY BRIEFING"
+		if mission_id == "mission_05"
 		else (
-			"MISSION 03: OPERATION GLAIVE  —  EYES-ONLY BRIEFING"
-			if mission_id == "mission_03"
+			"MISSION 04: OPERATION LIFELINE  —  EYES-ONLY BRIEFING"
+			if mission_id == "mission_04"
 			else (
-				"MISSION 02A: OPERATION STARFALL  —  EYES-ONLY BRIEFING"
-				if mission_id == "mission_02a"
+				"MISSION 03: OPERATION GLAIVE  —  EYES-ONLY BRIEFING"
+				if mission_id == "mission_03"
 				else (
-					"MISSION 02B: GHOST TRAIL  —  EYES-ONLY BRIEFING"
-					if mission_id == "mission_02b"
-					else "MISSION 01: DIPLOMATIC IMMUNITY  —  EYES-ONLY BRIEFING"
+					"MISSION 02A: OPERATION STARFALL  —  EYES-ONLY BRIEFING"
+					if mission_id == "mission_02a"
+					else (
+						"MISSION 02B: GHOST TRAIL  —  EYES-ONLY BRIEFING"
+						if mission_id == "mission_02b"
+						else "MISSION 01: DIPLOMATIC IMMUNITY  —  EYES-ONLY BRIEFING"
+					)
 				)
 			)
 		),
@@ -828,7 +855,13 @@ func _build_ui() -> void:
 	rcol.add_theme_constant_override("separation", 10)
 	right_panel.add_child(rcol)
 
-	if mission_id == "mission_04":
+	if mission_id == "mission_05":
+		rcol.add_child(_make_label("TACTICAL SUMMARY  ·  NEW GENEVA POLICING PATROL (CALEDON → VERIDIAN)", 11, COLOR_GHOST))
+		rcol.add_child(_make_label("USFN DELEGATION (ARBITER, VALOUR, HERALD) + TASK FORCE 14.2", 10, COLOR_MUTED))
+		rcol.add_child(_make_label("• USFN refuses Republic escort; stay ready to surge in when anonymous raiders strike.", 11, COLOR_TEXT, true))
+		rcol.add_child(_make_label("• Intercept the pursuit wing and ensure VIP picket USFN Herald reaches the hyper-limit.", 11, COLOR_FRIENDLY, true))
+		rcol.add_child(_make_label("• Bonus: Board a surrendered raider with Marines for hard proof of Vaelor's false flag.", 11, COLOR_GOLD, true))
+	elif mission_id == "mission_04":
 		rcol.add_child(_make_label("TACTICAL SUMMARY  ·  NEW GENEVA CORRIDOR (CALEDON → VESPERA GATE)", 11, COLOR_GHOST))
 		rcol.add_child(_make_label("GLAIVE-EQUIPPED TASK FORCE 14.2 + 6 TALOS FREIGHTERS", 10, COLOR_MUTED))
 		rcol.add_child(_make_label("• Escort 6 slow Caledon electronics freighters from Caledon Gate to Vespera Gate.", 11, COLOR_TEXT, true))
