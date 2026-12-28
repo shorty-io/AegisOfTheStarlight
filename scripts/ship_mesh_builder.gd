@@ -809,6 +809,64 @@ static func build_usfn_fast_picket(hull_number: String = "PKT-07") -> Dictionary
 	return build_republic_frigate(hull_number)
 
 
+static func build_rans_fast_picket(hull_number: String = "PKT-04") -> Dictionary:
+	# Republic of Alcyone Swift-class Diplomatic Fast Picket (PKT — Twin-Hull Catamaran, unarmed)
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/rans_fast_picket.glb",
+		13.0,
+		Color(0.86, 0.92, 0.98, 1.0),
+		Color(0.32, 0.86, 1.0, 0.95),
+		Color(0.36, 0.88, 1.0),
+		true,
+		[
+			Vector3(-6.42, 0.40, -4.15),
+			Vector3(-6.42, -0.44, -4.15),
+			Vector3(-6.42, 0.40, 4.15),
+			Vector3(-6.42, -0.44, 4.15)
+		],
+		0.36,
+		hull_number,
+		false,
+		[],
+		true,
+		false,
+		0.0,
+		false,
+		180.0
+	)
+	if not glb_result.is_empty():
+		return glb_result
+	return build_republic_frigate(hull_number)
+
+
+static func build_tdf_lac() -> Dictionary:
+	# Cinder Ash-Wasp Orbital Light Attack Craft (LAC — Industrial Stinger twin-boom striker)
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/tdf_lac.glb",
+		5.8,
+		Color(0.96, 0.84, 0.72, 1.0),
+		Color(1.0, 0.56, 0.20, 0.95),
+		Color(1.0, 0.62, 0.24),
+		false,
+		[
+			Vector3(-2.78, -0.08, -0.99),
+			Vector3(-2.78, -0.08, 0.99)
+		],
+		0.32,
+		"",
+		false,
+		[],
+		true,
+		false,
+		0.0,
+		false,
+		180.0
+	)
+	if not glb_result.is_empty():
+		return glb_result
+	return build_raider_destroyer()
+
+
 static func build_talos_freighter() -> Dictionary:
 	# Talos Confederacy Civilian Bulk Ore Freighter (Convoy Alpha — Unarmed Modular Spine Hauler)
 	var glb_result: Dictionary = _try_load_glb_ship(
@@ -2601,6 +2659,10 @@ static func missile_id_to_3d_variant(missile_id: String, stage: int = 1) -> Stri
 			return "REPUBLIC_GLAIVE_STAGE2" if stage >= 2 else "REPUBLIC_GLAIVE"
 		"vhn_iron_pike":
 			return "RAIDER"
+		"tdf_frontier":
+			return "TDF_FRONTIER"
+		"ashari_viper":
+			return "ASHARI_VIPER"
 		"vhn_talon_cm":
 			return "RAIDER_CM"
 		"rans_sparrow_cm":
@@ -2616,7 +2678,9 @@ static func _try_load_glb_missile(variant: String) -> Node3D:
 	var is_scythe_s2: bool = (variant == "VAELOR_SCYTHE_STAGE2")
 	var is_glaive: bool = (variant == "REPUBLIC_GLAIVE")
 	var is_glaive_s2: bool = (variant == "REPUBLIC_GLAIVE_STAGE2")
-	var is_raider: bool = (variant == "RAIDER" or is_scythe or is_scythe_s2)
+	var is_tdf_frontier: bool = (variant == "TDF_FRONTIER")
+	var is_ashari_viper: bool = (variant == "ASHARI_VIPER")
+	var is_raider: bool = (variant == "RAIDER" or is_scythe or is_scythe_s2 or is_tdf_frontier or is_ashari_viper)
 	var res_path: String = "res://assets/models/missile_republic_strike.glb"
 	var target_len: float = 0.92
 	var plume_len: float = 1.75
@@ -2627,6 +2691,18 @@ static func _try_load_glb_missile(variant: String) -> Node3D:
 		target_len = 0.64
 		plume_len = 1.25
 		plume_rad = 0.048
+	elif is_tdf_frontier:
+		res_path = "res://assets/models/missile_tdf_frontier.glb"
+		target_len = 0.78
+		plume_len = 1.45
+		plume_rad = 0.062
+		yaw_deg = 180.0
+	elif is_ashari_viper:
+		res_path = "res://assets/models/missile_ashari_viper.glb"
+		target_len = 0.90
+		plume_len = 1.85
+		plume_rad = 0.068
+		yaw_deg = 180.0
 	elif is_scythe:
 		res_path = "res://assets/models/missile_vaelor_scythe.glb"
 		target_len = 1.32

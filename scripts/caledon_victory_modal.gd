@@ -26,6 +26,7 @@ const VIDEO_M03_ABORTED_PATH: String = "res://assets/video/aborted_m03.ogv"
 const VIDEO_M04_VICTORY_PATH: String = "res://assets/video/victory_m04.ogv"
 const VIDEO_M04_PARTIAL_PATH: String = "res://assets/video/partial_m04.ogv"
 const VIDEO_M05_VICTORY_PATH: String = "res://assets/video/victory_m05.ogv"
+const VIDEO_M06_VICTORY_PATH: String = "res://assets/video/victory_m06.ogv"
 
 const CUES_INTEL: Array[Dictionary] = [
 	{"t": 0.0, "sub": "[MACALLISTER] \"Welcome to Caledon Prime orbit, Warspite. Please accept our deepest apologies that our pickets failed to detect and pursue those raiders ourselves.\""},
@@ -139,6 +140,7 @@ var _stream_m03_aborted: VideoStreamTheora
 var _stream_m04_victory: VideoStreamTheora
 var _stream_m04_partial: VideoStreamTheora
 var _stream_m05_victory: VideoStreamTheora
+var _stream_m06_victory: VideoStreamTheora
 var _feed_overlay: CaledonFeedOverlay
 var _header_sub_label: Label
 var _header_title_label: Label
@@ -161,6 +163,8 @@ var _lifeline_victory: bool = true
 var _lifeline_saved: int = 0
 var _witness_mode: bool = false
 var _witness_false_flag_proven: bool = false
+var _twilight_mode: bool = false
+var _twilight_tender_boarded: bool = false
 var _muted: bool = false
 var _elapsed: float = 0.0
 var _speech_level: float = 0.0
@@ -286,6 +290,24 @@ func _preload_videos() -> void:
 
 
 func _active_cues() -> Array[Dictionary]:
+	if _twilight_mode:
+		if _twilight_tender_boarded:
+			return [
+				{
+					"t": 0.0,
+					"speaker_1": "GOVERNOR TAREK SOLIS",
+					"speaker_2": "ELECTED PLANETARY GOVERNOR  ·  CINDER I (ASHFALL)",
+					"sub": "[GOV. SOLIS] \"Welcome to Ashfall orbit, Task Force 14.2! Your Marines' capture of Vaelor arms manifests aboard Furnace Queen has shattered the Brotherhood's lies. Cinder stands with Alcyone!\""
+				}
+			]
+		return [
+			{
+				"t": 0.0,
+				"speaker_1": "GOVERNOR TAREK SOLIS",
+				"speaker_2": "ELECTED PLANETARY GOVERNOR  ·  CINDER I (ASHFALL)",
+				"sub": "[GOV. SOLIS] \"Welcome to Ashfall orbit, Warspite! You broke the Brotherhood's LAC swarm, eliminated Furnace Queen, and delivered Mercury intact. Cinder is proud to sign the Alliance and Superconductor Accord!\""
+			}
+		]
 	if _witness_mode:
 		return CUES_M05_VICTORY
 	if _lifeline_mode:
@@ -301,6 +323,7 @@ func _active_cues() -> Array[Dictionary]:
 
 func start_victory_call(intel_captured: bool, summary_text: String, muted: bool = false) -> void:
 	_witness_mode = false
+	_twilight_mode = false
 	_lifeline_mode = false
 	_glaive_mode = false
 	_starfall_mode = false
@@ -334,6 +357,7 @@ func start_victory_call(intel_captured: bool, summary_text: String, muted: bool 
 
 func start_starfall_debrief_call(is_victory: bool, summary_text: String, muted: bool = false) -> void:
 	_witness_mode = false
+	_twilight_mode = false
 	_lifeline_mode = false
 	_glaive_mode = false
 	_starfall_mode = true
@@ -379,6 +403,7 @@ func start_starfall_debrief_call(is_victory: bool, summary_text: String, muted: 
 
 func start_ghost_trail_debrief_call(full_victory: bool, summary_text: String, muted: bool = false) -> void:
 	_witness_mode = false
+	_twilight_mode = false
 	_lifeline_mode = false
 	_glaive_mode = false
 	_starfall_mode = false
@@ -424,6 +449,7 @@ func start_ghost_trail_debrief_call(full_victory: bool, summary_text: String, mu
 
 func start_glaive_debrief_call(is_victory: bool, summary_text: String, muted: bool = false) -> void:
 	_witness_mode = false
+	_twilight_mode = false
 	_lifeline_mode = false
 	_glaive_mode = true
 	_glaive_victory = is_victory
@@ -478,6 +504,7 @@ func start_glaive_debrief_call(is_victory: bool, summary_text: String, muted: bo
 
 func start_lifeline_debrief_call(is_victory: bool, freighters_saved: int, summary_text: String, muted: bool = false) -> void:
 	_witness_mode = false
+	_twilight_mode = false
 	_lifeline_mode = true
 	_lifeline_victory = is_victory
 	_lifeline_saved = freighters_saved
@@ -576,6 +603,48 @@ func start_witness_debrief_call(false_flag_proven: bool, summary_text: String, m
 		_stream_m05_victory.file = VIDEO_M05_VICTORY_PATH
 
 	_start_stream(_stream_m05_victory, "INCOMING HOME FLEET DEBRIEF — SOVEREIGN WITNESS")
+
+
+func start_twilight_debrief_call(tender_boarded: bool, summary_text: String, muted: bool = false) -> void:
+	_twilight_mode = true
+	_twilight_tender_boarded = tender_boarded
+	_witness_mode = false
+	_lifeline_mode = false
+	_glaive_mode = false
+	_starfall_mode = false
+	_ghost_trail_mode = false
+	_intel_captured = tender_boarded
+	_muted = muted
+	_summary_label.text = summary_text
+	if _header_sub_label != null:
+		_header_sub_label.text = "INCOMING ORBITAL COMM  ·  ASHFALL PLANETARY GOVERNMENT (CINDER I)"
+	if _header_title_label != null:
+		_header_title_label.text = (
+			"TWILIGHT ENVOY — DECISIVE VICTORY (VAELOR ARMS EXPOSED)"
+			if tender_boarded
+			else "TWILIGHT ENVOY — CINDER ALLIANCE SIGNED"
+		)
+		_header_title_label.add_theme_color_override("font_color", COLOR_CALEDON)
+	if _replay_btn != null:
+		_replay_btn.text = "REPLAY M06"
+	if _intel_badge_label != null:
+		_intel_badge_label.text = (
+			"RANS MERCURY IN ORBIT · FURNACE QUEEN BOARDED (+1 RANS EW, +1 RANS WILL, +1 TDF WILL)"
+			if tender_boarded
+			else "RANS MERCURY IN ORBIT · FURNACE QUEEN NEUTRALIZED (+1 RANS EW, +1 RANS WILL)"
+		)
+		_intel_badge_label.add_theme_color_override("font_color", COLOR_GOLD if tender_boarded else COLOR_CALEDON)
+	if _feed_overlay != null:
+		_feed_overlay.relay_live_text = "ORBITAL RELAY  ·  ASHFALL GOVERNOR'S TOWER (CINDER I)"
+		_feed_overlay.relay_end_text = "TRANSMISSION ENDED  ·  CINDER–ALCYONE ACCORD SIGNED"
+		_feed_overlay.channel_text = "ASHFALL // DIPLOMATIC"
+		_feed_overlay.speaker_line_1 = "GOVERNOR TAREK SOLIS"
+		_feed_overlay.speaker_line_2 = "ELECTED PLANETARY GOVERNOR  ·  CINDER I (ASHFALL)"
+	_load_portrait("res://assets/portraits/governor_solis.jpg")
+	if _stream_m06_victory == null and (ResourceLoader.exists(VIDEO_M06_VICTORY_PATH) or FileAccess.file_exists(ProjectSettings.globalize_path(VIDEO_M06_VICTORY_PATH))):
+		_stream_m06_victory = VideoStreamTheora.new()
+		_stream_m06_victory.file = VIDEO_M06_VICTORY_PATH
+	_start_stream(_stream_m06_victory, "INCOMING ORBITAL HAIL — GOVERNOR TAREK SOLIS (ASHFALL)")
 
 
 func _start_stream(active_stream: VideoStreamTheora, status_txt: String) -> void:

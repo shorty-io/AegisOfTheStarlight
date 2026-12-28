@@ -40,6 +40,11 @@ var _m04_pincer_a_sprung: bool = false
 var _m04_pincer_b_sprung: bool = false
 var _m05_usfn_hailed: bool = false
 var _m05_ambush_sprung: bool = false
+var _m06_governor_hailed: bool = false
+var _m06_wave1_sprung: bool = false
+var _m06_wave2_sprung: bool = false
+var _m06_wave3_sprung: bool = false
+var _m06_mercury_arrived: bool = false
 var _pending_cues: Array[Dictionary] = []
 var _cic_log: Array[Dictionary] = []
 
@@ -352,6 +357,128 @@ func _evaluate_outcome() -> void:
 			return
 
 	match rtype:
+		"ESCORT_AND_ELIMINATE":
+			var vip_id6: String = str(rules.get("vip_unit_id", "rans_mercury"))
+			var mand_id: String = str(rules.get("mandatory_target_id", "furnace_queen"))
+			var orbit_lm: Vector2 = rules.get("extract_pos_lm", Vector2(3.80, 0.50))
+			var orbit_rad: float = float(rules.get("extract_radius_lm", 0.65))
+
+			var gov_t: float = float(rules.get("governor_hail_s", 25.0))
+			if gov_t > 0.0 and engine.sim_time >= gov_t and not _m06_governor_hailed:
+				_m06_governor_hailed = true
+				engine.log_event("GHOST_SIGNAL_ALERT", {
+					"speaker": "GOVERNOR TAREK SOLIS (ASHFALL)",
+					"voice_id": "ashfall_governor_hail",
+					"urgent": false,
+					"text": "Task Force 14.2, welcome to Cinder! Be advised: Brotherhood of Ashfall militants have hijacked orbital defense LAC hangars and gone dark in the mining belt. Keep RANS Mercury safe!"
+				})
+
+			var w1_t: float = float(rules.get("wave_1_time_s", 65.0))
+			if w1_t > 0.0 and engine.sim_time >= w1_t and not _m06_wave1_sprung:
+				_m06_wave1_sprung = true
+				var w1_ids: Array = rules.get("wave_1_ids", [])
+				var idx1: int = 0
+				for uid1 in w1_ids:
+					var u1 = engine.get_unit(str(uid1))
+					if u1 != null and u1.is_alive():
+						u1.ai_alerted = true
+						u1.drive_state = CombatUnitRef.DriveState.ONLINE
+						u1.visible_on_sensors = true
+						var fire_delay: float = 20.0 + float(idx1) * 8.0
+						u1.strike_reload_ready_time = engine.sim_time + fire_delay
+						u1.ai_next_fire_time = engine.sim_time + fire_delay
+						idx1 += 1
+				engine.log_event("GHOST_SIGNAL_ALERT", {
+					"speaker": "SENSORS — CINDER BELT",
+					"urgent": true,
+					"text": "Three high-G LAC wedges flaring dead ahead! Brotherhood Ash-Wasp Flight Alpha inbound at 820 G!"
+				})
+
+			var w2_t: float = float(rules.get("wave_2_time_s", 260.0))
+			if w2_t > 0.0 and engine.sim_time >= w2_t and not _m06_wave2_sprung:
+				_m06_wave2_sprung = true
+				var w2_ids: Array = rules.get("wave_2_ids", [])
+				var idx2: int = 0
+				for uid2 in w2_ids:
+					var u2 = engine.get_unit(str(uid2))
+					if u2 != null and u2.is_alive():
+						u2.ai_alerted = true
+						u2.drive_state = CombatUnitRef.DriveState.ONLINE
+						u2.visible_on_sensors = true
+						var fire_delay2: float = 25.0 + float(idx2 % 4) * 10.0
+						u2.strike_reload_ready_time = engine.sim_time + fire_delay2
+						u2.ai_next_fire_time = engine.sim_time + fire_delay2
+						idx2 += 1
+				engine.log_event("GHOST_SIGNAL_ALERT", {
+					"speaker": "SENSORS — TWILIGHT PINCER",
+					"urgent": true,
+					"text": "Multiple stealth LACs lighting up on BOTH flanks! Five Brotherhood Ash-Wasps converging on RANS Mercury!"
+				})
+
+			var w3_t: float = float(rules.get("wave_3_time_s", 510.0))
+			if w3_t > 0.0 and engine.sim_time >= w3_t and not _m06_wave3_sprung:
+				_m06_wave3_sprung = true
+				var w3_ids: Array = rules.get("wave_3_ids", [])
+				var idx3: int = 0
+				for uid3 in w3_ids:
+					var u3 = engine.get_unit(str(uid3))
+					if u3 != null and u3.is_alive():
+						u3.ai_alerted = true
+						u3.drive_state = CombatUnitRef.DriveState.ONLINE
+						u3.visible_on_sensors = true
+						u3.unmasked = true
+						var fire_delay3: float = 22.0 + float(idx3) * 10.0
+						u3.strike_reload_ready_time = engine.sim_time + fire_delay3
+						u3.ai_next_fire_time = engine.sim_time + fire_delay3
+						idx3 += 1
+				engine.log_event("GHOST_SIGNAL_ALERT", {
+					"speaker": "TACTICAL — MANDATORY TARGET",
+					"urgent": true,
+					"text": "Brotherhood LAC Tender BNS Furnace Queen unmasked behind Ashfall's terminator with two Hunter LACs! Neutralize Furnace Queen to secure Ashfall orbit!"
+				})
+
+			var vip6 = engine.get_unit(vip_id6)
+			if vip6 == null or vip6.status == CombatUnitRef.Status.DESTROYED:
+				outcome = "DEFEAT"
+				outcome_reason = "RANS Mercury was destroyed before delivering the Republic diplomatic delegation to Cinder I (Ashfall)."
+				return
+
+			var mand_u = engine.get_unit(mand_id)
+			var mand_neutralized: bool = (mand_u != null and mand_u.is_neutralized())
+			var mand_boarded: bool = (mand_u != null and mand_u.boarded)
+
+			if vip6.is_alive() and not _m06_mercury_arrived:
+				var vpos6: Vector2 = engine.get_unit_position_lm(vip_id6)
+				if vpos6.distance_to(orbit_lm) <= orbit_rad:
+					_m06_mercury_arrived = true
+					vip6.waypoint_active = false
+					engine.set_unit_acceleration(vip_id6, PackedFloat64Array([0.0, 0.0]))
+					engine.log_event("CONVOY_EXTRACTED", {
+						"unit_id": vip_id6,
+						"display_name": vip6.display_name,
+						"extracted": 1,
+						"total": 1
+					})
+					if not mand_neutralized:
+						engine.log_event("GHOST_SIGNAL_ALERT", {
+							"speaker": "RANS MERCURY (PKT-04)",
+							"urgent": false,
+							"text": "We have reached Ashfall holding orbit! Neutralize BNS Furnace Queen so our shuttles can safely dock with the Governor's tether!"
+						})
+
+			if _m06_mercury_arrived and mand_neutralized:
+				var lacs_k: int = 0
+				for uid_l in engine.units:
+					var ul = engine.units[uid_l]
+					if ul.iff == CombatUnitRef.IFF.HOSTILE and ul.hull_class == "LAC" and ul.is_neutralized():
+						lacs_k += 1
+				outcome = "VICTORY"
+				outcome_reason = (
+					"RANS Mercury reached Ashfall orbit AND Marine boarding of BNS Furnace Queen captured Vaelor arms manifests! Cinder signs the Alliance Accord (%d/10 LACs neutralized)." % lacs_k
+					if mand_boarded
+					else "RANS Mercury safely delivered the Republic delegation to Ashfall orbit and BNS Furnace Queen is neutralized! Cinder signs the Alliance Accord (%d/10 LACs neutralized)." % lacs_k
+				)
+				return
 		"RESCUE_VIP":
 			var vip_id: String = str(rules.get("vip_unit_id", "usfn_herald"))
 			var extract_lm: Vector2 = rules.get("extract_pos_lm", Vector2(-1.85, 2.35))
@@ -1114,7 +1241,10 @@ func get_bridge_tactical_picture() -> Dictionary:
 
 
 func get_vip_status() -> Dictionary:
-	if scenario == null or str(scenario.victory_rules.get("type", "")) != "RESCUE_VIP":
+	if scenario == null:
+		return {"active": false}
+	var rtype: String = str(scenario.victory_rules.get("type", ""))
+	if rtype != "RESCUE_VIP" and rtype != "ESCORT_AND_ELIMINATE":
 		return {"active": false}
 	var vip_id: String = str(scenario.victory_rules.get("vip_unit_id", "usfn_herald"))
 	var extract_lm: Vector2 = scenario.victory_rules.get("extract_pos_lm", Vector2(-1.85, 2.35))
@@ -1125,23 +1255,40 @@ func get_vip_status() -> Dictionary:
 	var alive: bool = false
 	var extracted: bool = false
 	if vip != null:
-		extracted = (vip.status == CombatUnitRef.Status.HYPERED_OUT)
+		extracted = (vip.status == CombatUnitRef.Status.HYPERED_OUT) or (rtype == "ESCORT_AND_ELIMINATE" and _m06_mercury_arrived)
 		alive = vip.is_alive()
 		hp_pct = (vip.hull_hp / maxf(1.0, vip.max_hull_hp)) * 100.0
 		if alive:
 			dist_lm = engine.get_unit_position_lm(vip_id).distance_to(extract_lm)
-	return {
+	var out: Dictionary = {
 		"active": true,
-		"ambush_triggered": _m05_ambush_sprung,
+		"ambush_triggered": _m05_ambush_sprung if rtype == "RESCUE_VIP" else true,
 		"vip_id": vip_id,
-		"display_name": vip.display_name if vip != null else "USFN Herald",
+		"display_name": vip.display_name if vip != null else "VIP Picket",
 		"alive": alive,
 		"extracted": extracted,
 		"hull_pct": hp_pct,
 		"dist_to_hyper_lm": dist_lm,
 		"extract_rel_lm": extract_lm - flag_pos,
-		"extract_label": str(scenario.victory_rules.get("extract_label", "USFN HYPER-LIMIT ESCAPE"))
+		"extract_label": str(scenario.victory_rules.get("extract_label", "VIP OBJECTIVE"))
 	}
+	if rtype == "ESCORT_AND_ELIMINATE":
+		var mand_id: String = str(scenario.victory_rules.get("mandatory_target_id", "furnace_queen"))
+		var mand_u = engine.get_unit(mand_id)
+		var lacs_k: int = 0
+		var lacs_tot: int = 0
+		for uid_l in engine.units:
+			var ul = engine.units[uid_l]
+			if ul.iff == CombatUnitRef.IFF.HOSTILE and ul.hull_class == "LAC":
+				lacs_tot += 1
+				if ul.is_neutralized():
+					lacs_k += 1
+		out["mandatory_target_id"] = mand_id
+		out["mandatory_target_neutralized"] = (mand_u != null and mand_u.is_neutralized())
+		out["mandatory_target_boarded"] = (mand_u != null and mand_u.boarded)
+		out["lacs_neutralized"] = lacs_k
+		out["lacs_total"] = lacs_tot
+	return out
 
 
 func get_convoy_status() -> Dictionary:
@@ -1470,6 +1617,8 @@ func _event_to_cic_line(ev: Dictionary) -> String:
 		"HYPER_OUT_READY":
 			return "[ASTROGATOR] %s DESTROYED! Plot HYPER OUT in Astrogator to extract before Veridian main fleet intercepts!" % d.get("target_name", "Primary target")
 		"CONVOY_EXTRACTED":
+			if scenario != null and str(scenario.victory_rules.get("type", "")) == "ESCORT_AND_ELIMINATE":
+				return "[ASTROGATOR] %s reached Cinder I (Ashfall) holding orbit!" % str(d.get("display_name", "RANS Mercury"))
 			return "[ASTROGATOR] %s translated safely through the Vespera Jump Gate! (%d/%d extracted)" % [
 				d.get("display_name", "Freighter"), int(d.get("extracted", 0)), int(d.get("total", 6))
 			]

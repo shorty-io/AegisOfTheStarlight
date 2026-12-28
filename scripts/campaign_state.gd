@@ -25,6 +25,9 @@ var m03_glaive_validated: bool = false
 var m04_freighters_saved: int = 0
 var m05_picket_escaped: bool = false
 var m05_false_flag_proven: bool = false
+var m06_mercury_arrived: bool = false
+var m06_tender_neutralized: bool = false
+var m06_tender_boarded: bool = false
 var veridian_event_pending: bool = false
 var veridian_event_seen: bool = false
 var concordia_event_pending: bool = false
@@ -108,6 +111,15 @@ const MISSION_CATALOG: Dictionary = {
 		"scene_path": "res://scenes/story_event_concordia.tscn",
 		"playable": true,
 		"is_story_event": true
+	},
+	"mission_06": {
+		"id": "mission_06",
+		"title": "MISSION 06: TWILIGHT ENVOY",
+		"system_id": "cinder",
+		"branch_label": "ACT II — CINDER ALLIANCE ESCORT & LAC SWARM",
+		"summary": "Escort unarmed diplomatic picket RANS Mercury into Cinder I (Ashfall) orbit with Glaive-armed Task Force 14.2 (Warspite, Spitfire, Gallant). Survive Brotherhood of Ashfall LAC swarms inside Cinder's 4.6 lm hyper-limit and neutralize the Brotherhood LAC Tender BNS Furnace Queen.",
+		"scene_path": "res://scenes/bridge_ui_mockup.tscn",
+		"playable": true
 	}
 }
 
@@ -143,6 +155,9 @@ func set_commander_profile(profile: Resource, reset_progress: bool = false) -> v
 		m04_freighters_saved = 0
 		m05_picket_escaped = false
 		m05_false_flag_proven = false
+		m06_mercury_arrived = false
+		m06_tender_neutralized = false
+		m06_tender_boarded = false
 		veridian_event_pending = false
 		veridian_event_seen = false
 		concordia_event_pending = false
@@ -461,7 +476,46 @@ func mark_concordia_event_seen() -> void:
 	concordia_event_pending = false
 	concordia_event_seen = true
 	_unlock_mission("story_concordia")
-	_add_log("CONCORDIA HEARING: USF Council rejected Vaelor sanctions over fear of intergalactic war, issuing only a bilateral peace treaty recommendation.")
+	_unlock_mission("mission_06")
+	if active_mission_id == "mission_05" or active_mission_id == "story_concordia":
+		active_mission_id = "mission_06"
+	_add_log("CONCORDIA HEARING: USF Council rejected Vaelor sanctions over fear of intergalactic war, issuing only a bilateral peace treaty recommendation. Mission 06: Twilight Envoy unlocked in Cinder.")
+	save_campaign()
+	campaign_updated.emit()
+
+
+func record_mission_06_result(
+	outcome: String,
+	mercury_arrived: bool,
+	tender_neutralized: bool,
+	tender_boarded: bool = false,
+	lacs_killed: int = 0,
+	sim_time_seconds: float = 0.0
+) -> void:
+	if outcome != "VICTORY" and outcome != "ESCAPED":
+		return
+	completed_missions["mission_06"] = {
+		"outcome": outcome,
+		"mercury_arrived": mercury_arrived,
+		"tender_neutralized": tender_neutralized,
+		"tender_boarded": tender_boarded,
+		"lacs_killed": lacs_killed,
+		"sim_time_seconds": sim_time_seconds
+	}
+	m06_mercury_arrived = (outcome == "VICTORY" and mercury_arrived)
+	m06_tender_neutralized = (outcome == "VICTORY" and tender_neutralized)
+	m06_tender_boarded = m06_tender_neutralized and tender_boarded
+	if m06_mercury_arrived and m06_tender_neutralized:
+		add_faction_modifier("RANS", "sensor_ew", 1)
+		add_faction_modifier("RANS", "political_will", 1)
+		if m06_tender_boarded:
+			add_faction_modifier("TDF", "political_will", 1)
+			_add_log("M06 DECISIVE VICTORY: RANS Mercury reached Ashfall orbit AND Marine boarding of BNS Furnace Queen captured Vaelor arms manifests! (+1 RANS Sensor/EW, +1 RANS Will, +1 TDF Will, %d/10 LACs neutralized)." % lacs_killed)
+		else:
+			_add_log("M06 VICTORY: RANS Mercury delivered diplomats to Ashfall orbit and BNS Furnace Queen was neutralized! Cinder signs Alliance Accord (+1 RANS Sensor/EW, +1 RANS Will, %d/10 LACs neutralized)." % lacs_killed)
+	else:
+		add_faction_modifier("RANS", "political_will", -1)
+		_add_log("M06 WITHDRAWAL: Task Force withdrew before securing Ashfall orbit (-1 RANS Political Will).")
 	save_campaign()
 	campaign_updated.emit()
 
@@ -539,6 +593,20 @@ func get_mission_consequence_lines(mission_id: String, outcome: String) -> Array
 			"• WARNING: Depot 09 survived intact — Vaelor accelerates the Veridian offensive at full logistical strength.",
 			"• Rushed Prototype Penalty: Warspite receives only an emergency Glaive batch (%d salvos) in Mission 03." % m03_glaive_salvo_allocation,
 			"• VHN Hammerfall remains operational for Act II; Strategic shift: +1 VHN Political Will, -1 RANS Political Will."
+		]
+	elif mid == "m06" or mid == "mission_06":
+		if m06_mercury_arrived and m06_tender_neutralized and m06_tender_boarded:
+			return [
+				"• RANS Mercury reached Ashfall orbit AND Marine boarding of BNS Furnace Queen exposed Vaelor covert arms shipments!",
+				"• Governor Tarek Solis signs the Cinder–Alcyone Defense & Superconductor Accord (+1 RANS Sensor/EW, +1 RANS Will, +1 TDF Will)."
+			]
+		elif m06_mercury_arrived and m06_tender_neutralized:
+			return [
+				"• RANS Mercury delivered the Republic delegation to Ashfall orbit and BNS Furnace Queen was neutralized!",
+				"• Governor Tarek Solis signs the Cinder–Alcyone Defense & Superconductor Accord (+1 RANS Sensor/EW, +1 RANS Will)."
+			]
+		return [
+			"• DEFEAT: The Brotherhood of Ashfall stopped the diplomatic mission before Ashfall orbit was secured."
 		]
 	elif mid == "m05" or mid == "mission_05":
 		if m05_picket_escaped and m05_false_flag_proven:
@@ -627,6 +695,9 @@ func reset_campaign(keep_commander: bool = false) -> void:
 	m04_freighters_saved = 0
 	m05_picket_escaped = false
 	m05_false_flag_proven = false
+	m06_mercury_arrived = false
+	m06_tender_neutralized = false
+	m06_tender_boarded = false
 	veridian_event_pending = false
 	veridian_event_seen = false
 	concordia_event_pending = false
@@ -670,6 +741,9 @@ func to_dict() -> Dictionary:
 		"m04_freighters_saved": m04_freighters_saved,
 		"m05_picket_escaped": m05_picket_escaped,
 		"m05_false_flag_proven": m05_false_flag_proven,
+		"m06_mercury_arrived": m06_mercury_arrived,
+		"m06_tender_neutralized": m06_tender_neutralized,
+		"m06_tender_boarded": m06_tender_boarded,
 		"veridian_event_pending": veridian_event_pending,
 		"veridian_event_seen": veridian_event_seen,
 		"concordia_event_pending": concordia_event_pending,
@@ -711,6 +785,9 @@ func from_dict(data: Dictionary) -> void:
 	m04_freighters_saved = int(data.get("m04_freighters_saved", 0))
 	m05_picket_escaped = bool(data.get("m05_picket_escaped", false))
 	m05_false_flag_proven = bool(data.get("m05_false_flag_proven", false))
+	m06_mercury_arrived = bool(data.get("m06_mercury_arrived", false))
+	m06_tender_neutralized = bool(data.get("m06_tender_neutralized", false))
+	m06_tender_boarded = bool(data.get("m06_tender_boarded", false))
 	veridian_event_pending = bool(data.get("veridian_event_pending", false))
 	veridian_event_seen = bool(data.get("veridian_event_seen", false))
 	concordia_event_pending = bool(data.get("concordia_event_pending", false))
@@ -724,6 +801,8 @@ func from_dict(data: Dictionary) -> void:
 		_unlock_mission("mission_05")
 	if completed_missions.has("mission_05") and m05_picket_escaped:
 		_unlock_mission("story_concordia")
+		if concordia_event_seen:
+			_unlock_mission("mission_06")
 	faction_modifiers = data.get("faction_modifiers", {}).duplicate(true)
 	boarded_ship_ids.clear()
 	for bsid in data.get("boarded_ship_ids", []):

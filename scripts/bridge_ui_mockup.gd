@@ -1109,7 +1109,7 @@ class HolotankView extends Control:
 			if kind == "INBOUND":
 				msl_lines = [
 					"Salvo: %d active anti-ship missiles" % count,
-					"Origin: Hostile Light Cruisers (8.0 lm)  ·  Speed: 0.4c",
+					"Origin: %s  ·  Speed: 0.4c" % str(grp.get("launcher_name", "Hostile Contact")),
 					"Target: Task Group 14.2  ·  Time to impact: " + eta_text
 				]
 			elif kind == "COUNTER":
@@ -1122,19 +1122,22 @@ class HolotankView extends Control:
 					]
 				]
 			elif kind == "ENEMY_CM":
+				var cm_src_lbl: String = str(grp.get("launcher_name", "Hostile Warship"))
 				msl_lines = [
-					"Salvo: %d Vaelor Hegemony intercept missiles" % count,
-					"Launcher: Hostile Battlecruisers",
+					"Salvo: %d hostile counter-missiles" % count,
+					"Launcher: %s" % cm_src_lbl,
 					"Target: Intercepting Republic Broadside  ·  ETA %s (P=%.0f%%)" % [
 						eta_text,
 						grp["hit_probability"] * 100.0
 					]
 				]
 			elif kind == "BROADSIDE":
+				var br_tgt_lbl: String = str(grp.get("target_name", "Hostile Contact"))
 				msl_lines = [
 					"Salvo: %d active broadside missiles (PN Guided)" % count,
 					"Launcher: RANS Warspite (CL)  ·  Speed: 0.4c",
-					"Target: Hostile Light Cruisers  ·  ETA %s (P=%.0f%%)" % [
+					"Target: %s  ·  ETA %s (P=%.0f%%)" % [
+						br_tgt_lbl,
 						eta_text,
 						grp["hit_probability"] * 100.0
 					]
@@ -2505,6 +2508,8 @@ func _create_active_mission_state():
 func _create_active_scenario():
 	var MissionScenarioRef = preload("res://scripts/combat/mission_scenario.gd")
 	var camp: Node = get_node_or_null("/root/CampaignState")
+	if camp != null and camp.active_mission_id == "mission_06":
+		return MissionScenarioRef.create_mission_06(8)
 	if camp != null and camp.active_mission_id == "mission_05":
 		return MissionScenarioRef.create_mission_05(6 if int(camp.m04_freighters_saved) >= 3 else 4)
 	if camp != null and camp.active_mission_id == "mission_04":
@@ -3454,9 +3459,19 @@ func _handle_combat_engine_alerts(fresh_events: Array[Dictionary]) -> void:
 					continue
 				if _audio != null:
 					if tgt_dead:
-						_audio.play_voice("tac_bda_dd_killed" if tgt_hc in ["DD", "FF", "CT"] else "tac_bda_cl_killed", true)
+						if tgt_hc == "LAC":
+							_audio.play_voice("tac_bda_lac_killed", true)
+						elif tgt_hc in ["QSHIP", "Q-SHIP"]:
+							_audio.play_voice("tac_bda_tender_killed", true)
+						elif tgt_hc in ["DD", "FF", "CT"]:
+							_audio.play_voice("tac_bda_dd_killed", true)
+						else:
+							_audio.play_voice("tac_bda_cl_killed", true)
 					elif imp_c > 0:
-						_audio.play_voice("tac_bda_cl_hit", false)
+						if tgt_hc in ["LAC", "QSHIP", "Q-SHIP"]:
+							_audio.play_voice("tac_bda_generic_hit", false)
+						else:
+							_audio.play_voice("tac_bda_cl_hit", false)
 					else:
 						_audio.play_voice("tac_bda_missed", false)
 				var bda_msg: String = (
@@ -4047,7 +4062,20 @@ func _unhandled_key_input(event: InputEvent) -> void:
 func _dev_trigger_victory(with_intel: bool) -> void:
 	if _combat_controller != null:
 		var CombatUnitRef = preload("res://scripts/combat/combat_unit.gd")
-		if _combat_controller.mission_id == "M05":
+		if _combat_controller.mission_id == "M06":
+			_combat_controller._m06_mercury_arrived = true
+			var fq_dev = _combat_controller.engine.get_unit("furnace_queen")
+			if fq_dev != null:
+				fq_dev.status = CombatUnitRef.Status.SURRENDERED if with_intel else CombatUnitRef.Status.DESTROYED
+				fq_dev.boarded = with_intel
+			_combat_controller.engine.intel_captured = with_intel
+			_combat_controller.outcome = "VICTORY"
+			_combat_controller.outcome_reason = (
+				"RANS Mercury reached Ashfall orbit AND BNS Furnace Queen boarded (DEV)."
+				if with_intel
+				else "RANS Mercury reached Ashfall orbit and BNS Furnace Queen neutralized (DEV)."
+			)
+		elif _combat_controller.mission_id == "M05":
 			var vh = _combat_controller.engine.get_unit("usfn_herald")
 			if vh != null:
 				vh.status = CombatUnitRef.Status.HYPERED_OUT
@@ -4196,7 +4224,7 @@ func _on_sector_mission_launch(mission_id: String) -> void:
 	if camp != null:
 		camp.active_mission_id = mission_id
 	_close_sector_map()
-	if mission_id == "mission_01" or mission_id == "mission_02a" or mission_id == "mission_02b" or mission_id == "mission_03" or mission_id == "mission_04" or mission_id == "mission_05":
+	if mission_id == "mission_01" or mission_id == "mission_02a" or mission_id == "mission_02b" or mission_id == "mission_03" or mission_id == "mission_04" or mission_id == "mission_05" or mission_id == "mission_06":
 		_restart_mission()
 
 
@@ -5124,7 +5152,17 @@ func _show_debriefing() -> void:
 							str(ub.ship_data.counter_missile_id)
 						)
 			var rec_out: String = "VICTORY" if (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY") else out_str
-			if _combat_controller.mission_id == "M05":
+			if _combat_controller.mission_id == "M06":
+				var v_st6: Dictionary = _combat_controller.get_vip_status()
+				camp_c.record_mission_06_result(
+					out_str,
+					bool(v_st6.get("extracted", false)),
+					bool(v_st6.get("mandatory_target_neutralized", false)),
+					bool(v_st6.get("mandatory_target_boarded", false)),
+					int(v_st6.get("lacs_neutralized", 0)),
+					float(sim_s)
+				)
+			elif _combat_controller.mission_id == "M05":
 				var v_st: Dictionary = _combat_controller.get_vip_status()
 				var m05_kills: int = 0
 				for uid_m5 in _combat_controller.engine.units:
@@ -5203,7 +5241,11 @@ func _show_debriefing() -> void:
 		_debrief_body_label.text = summary_txt
 		var is_muted: bool = _audio != null and _audio.is_muted()
 		if (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY" or out_str == "ESCAPED") and is_instance_valid(_victory_comm_overlay):
-			if _combat_controller.mission_id == "M05" and out_str == "VICTORY" and _victory_comm_overlay.has_method("start_witness_debrief_call"):
+			if _combat_controller.mission_id == "M06" and out_str == "VICTORY" and _victory_comm_overlay.has_method("start_twilight_debrief_call"):
+				var v_st6_d: Dictionary = _combat_controller.get_vip_status()
+				_victory_comm_overlay.start_twilight_debrief_call(bool(v_st6_d.get("mandatory_target_boarded", false)), summary_txt, is_muted)
+				return
+			elif _combat_controller.mission_id == "M05" and out_str == "VICTORY" and _victory_comm_overlay.has_method("start_witness_debrief_call"):
 				_victory_comm_overlay.start_witness_debrief_call(_combat_controller.engine.intel_captured, summary_txt, is_muted)
 				return
 			elif _combat_controller.mission_id == "M04" and (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY") and _victory_comm_overlay.has_method("start_lifeline_debrief_call"):
@@ -5437,6 +5479,8 @@ func _get_loaded_campaign_mission_id() -> String:
 				return "mission_04"
 			"M05":
 				return "mission_05"
+			"M06":
+				return "mission_06"
 	if _mission_state != null:
 		return str(_mission_state.get_mission_id())
 	var camp: Node = get_node_or_null("/root/CampaignState")

@@ -32,7 +32,10 @@ const SHIP_CONCEPT_ART: Dictionary = {
 	"vhn_assault_lander": "res://assets/concepts/vaelor_assault_lander.jpg",
 	"usfn_patrol_cruiser": "res://assets/concepts/usfn_patrol_cruiser.jpg",
 	"usfn_destroyer": "res://assets/concepts/usfn_destroyer.jpg",
-	"usfn_fast_picket": "res://assets/concepts/usfn_fast_picket.jpg"
+	"usfn_fast_picket": "res://assets/concepts/usfn_fast_picket.jpg",
+	"rans_fast_picket": "res://assets/concepts/rans_fast_picket.jpg",
+	"tdf_lac": "res://assets/concepts/tdf_lac.jpg",
+	"bns_lac_tender": "res://assets/concepts/raider_cruiser.jpg"
 }
 
 const WEAPON_CONCEPT_ART: Dictionary = {
@@ -40,6 +43,8 @@ const WEAPON_CONCEPT_ART: Dictionary = {
 	"rans_glaive": "res://assets/concepts/missile_republic_glaive.jpg",
 	"rans_sparrow_cm": "res://assets/concepts/missile_republic_cm.jpg",
 	"vhn_iron_pike": "res://assets/concepts/missile_raider.jpg",
+	"tdf_frontier": "res://assets/concepts/missile_tdf_frontier.jpg",
+	"ashari_viper": "res://assets/concepts/missile_ashari_viper.jpg",
 	"vhn_scythe": "res://assets/concepts/missile_vaelor_scythe.jpg",
 	"vhn_talon_cm": "res://assets/concepts/missile_raider.jpg"
 }
@@ -111,6 +116,18 @@ const SHIP_ESTIMATES: Dictionary = {
 		"max_sidewall_hp": "~50–70",
 		"max_acceleration_g": "~550–610 G",
 		"broadside_tubes": "0 (Unarmed)"
+	},
+	"tdf_lac": {
+		"max_hull_hp": "~18–26",
+		"max_sidewall_hp": "~15–25",
+		"max_acceleration_g": "~780–860 G",
+		"broadside_tubes": "~2"
+	},
+	"bns_lac_tender": {
+		"max_hull_hp": "~100–130",
+		"max_sidewall_hp": "~70–90",
+		"max_acceleration_g": "~220–260 G",
+		"broadside_tubes": "~4"
 	}
 }
 
@@ -154,7 +171,10 @@ const SHIP_NOTES: Dictionary = {
 	"vhn_blockade_runner": "Disguised Vaelor munitions transport operating under spoofed Talos Confederacy transponders.",
 	"usfn_patrol_cruiser": "Heavy Federal frontier treaty cruiser. Imposing broadside weight and armored ceramic hull, though politically cautious in border disputes.",
 	"usfn_destroyer": "Sturdy Federal escort destroyer built for frontier deterrence and diplomatic convoy screening.",
-	"usfn_fast_picket": "Unarmed high-G Federal diplomatic courier built around an oversized quad-thruster drive pack for rapid hyper-limit sprint escapes."
+	"usfn_fast_picket": "Unarmed high-G Federal diplomatic courier built around an oversized quad-thruster drive pack for rapid hyper-limit sprint escapes.",
+	"rans_fast_picket": "Swift-class Republic diplomatic courier and fast dispatch picket. Unarmed, built for high-G orbital transit and envoy insertions.",
+	"tdf_lac": "Cinder orbital Light Attack Craft hijacked by the Brotherhood of Ashfall. No FTL drive; extreme acceleration and tiny stealth signature make packs lethal at close range.",
+	"bns_lac_tender": "Converted Talos bulk ore-hauler operating as a clandestine Brotherhood LAC carrier and command hull behind Ashfall's twilight terminator."
 }
 
 const WEAPON_NOTES: Dictionary = {
@@ -282,6 +302,17 @@ static func get_ship_intel(ship_data: Resource, campaign: Node) -> Dictionary:
 			else:
 				tier = Tier.ESTIMATED
 				source = "Diplomatic Attaché Brief (Concordia Patrols — No Tech Sharing)"
+		"tdf_lac", "bns_lac_tender":
+			if comp.has("mission_06"):
+				if campaign != null and bool(campaign.get("m06_tender_boarded")):
+					tier = Tier.CONFIRMED
+					source = "Ashfall Alliance & Boarded Brotherhood Tender Manifests"
+				else:
+					tier = Tier.PARTIAL
+					source = "Cinder System Combat Telemetry (Mission 06)"
+			else:
+				tier = Tier.ESTIMATED
+				source = "Cinder Border Intelligence Estimates (Talos Mining Militia)"
 		_:
 			tier = Tier.UNCONFIRMED
 			source = "No Confirmed RNI Telemetry on File"

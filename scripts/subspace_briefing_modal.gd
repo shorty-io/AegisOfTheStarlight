@@ -248,6 +248,8 @@ func _active_video_path() -> String:
 		return "res://assets/video/briefing_m04.ogv"
 	if mission_id == "mission_05":
 		return "res://assets/video/briefing_m05.ogv"
+	if mission_id == "mission_06":
+		return "res://assets/video/briefing_m06.ogv"
 	return VIDEO_BRIEFING_PATH
 
 
@@ -258,6 +260,27 @@ func _active_subtitle_cues() -> Array[Dictionary]:
 		return [
 			{"t": 0.0, "sub": "[ADM. VANCE] \"Warspite, deploy to neutral New Geneva. Strict rules of engagement—do not fire on unverified civilian or Kagura ships.\""},
 			{"t": 6.5, "sub": "[CMDR. THORNE] \"Move Spectre within four light-minutes to scan each convoy, unmask the blockade runner, and force it to surrender with its nav-core intact.\""}
+		]
+	if mission_id == "mission_06":
+		return [
+			{
+				"t": 0.0,
+				"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+				"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+				"sub": "[ADM. VANCE] \"Commander. Peace talks with Vaelor drag on while they cling to Veridian. In Cinder, Governor Tarek Solis wants a formal alliance with Alcyone.\""
+			},
+			{
+				"t": 13.0,
+				"speaker_1": "COMMANDER CLARA THORNE",
+				"speaker_2": "REPUBLIC NAVAL INTELLIGENCE  (RNI)",
+				"sub": "[CMDR. THORNE] \"Cinder's 4.6 light-minute hyper-limit drops you into knife-fight range. Brotherhood militants have hijacked orbital light attack craft and a tender, Furnace Queen.\""
+			},
+			{
+				"t": 26.0,
+				"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+				"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+				"sub": "[ADM. VANCE] \"Escort diplomatic picket Mercury to Ashfall orbit with Warspite, Spitfire, and Gallant—armed with Glaives—and neutralize Furnace Queen. Vance out.\""
+			}
 		]
 	if mission_id == "mission_05":
 		return [
@@ -746,21 +769,25 @@ func _build_ui() -> void:
 	)
 	hdr_left.add_child(_make_label(recipient_line, 11, COLOR_GHOST))
 	hdr_left.add_child(_make_label(
-		"MISSION 05: SOVEREIGN WITNESS  —  EYES-ONLY BRIEFING"
-		if mission_id == "mission_05"
+		"MISSION 06: TWILIGHT ENVOY  —  EYES-ONLY BRIEFING"
+		if mission_id == "mission_06"
 		else (
-			"MISSION 04: OPERATION LIFELINE  —  EYES-ONLY BRIEFING"
-			if mission_id == "mission_04"
+			"MISSION 05: SOVEREIGN WITNESS  —  EYES-ONLY BRIEFING"
+			if mission_id == "mission_05"
 			else (
-				"MISSION 03: OPERATION GLAIVE  —  EYES-ONLY BRIEFING"
-				if mission_id == "mission_03"
+				"MISSION 04: OPERATION LIFELINE  —  EYES-ONLY BRIEFING"
+				if mission_id == "mission_04"
 				else (
-					"MISSION 02A: OPERATION STARFALL  —  EYES-ONLY BRIEFING"
-					if mission_id == "mission_02a"
+					"MISSION 03: OPERATION GLAIVE  —  EYES-ONLY BRIEFING"
+					if mission_id == "mission_03"
 					else (
-						"MISSION 02B: GHOST TRAIL  —  EYES-ONLY BRIEFING"
-						if mission_id == "mission_02b"
-						else "MISSION 01: DIPLOMATIC IMMUNITY  —  EYES-ONLY BRIEFING"
+						"MISSION 02A: OPERATION STARFALL  —  EYES-ONLY BRIEFING"
+						if mission_id == "mission_02a"
+						else (
+							"MISSION 02B: GHOST TRAIL  —  EYES-ONLY BRIEFING"
+							if mission_id == "mission_02b"
+							else "MISSION 01: DIPLOMATIC IMMUNITY  —  EYES-ONLY BRIEFING"
+						)
 					)
 				)
 			)
@@ -855,7 +882,14 @@ func _build_ui() -> void:
 	rcol.add_theme_constant_override("separation", 10)
 	right_panel.add_child(rcol)
 
-	if mission_id == "mission_05":
+	if mission_id == "mission_06":
+		rcol.add_child(_make_label("TACTICAL SUMMARY  ·  CINDER SYSTEM (4.6 LM RED-DWARF CORRIDOR)", 11, COLOR_GHOST))
+		rcol.add_child(_make_label("TASK FORCE 14.2 (WARSPITE, SPITFIRE, GALLANT — GLAIVE) + RANS MERCURY", 10, COLOR_MUTED))
+		rcol.add_child(_make_label("• Peace talks with Vaelor drag on while the Brotherhood of Ashfall pushes Cinder toward the Hegemony.", 11, COLOR_TEXT, true))
+		rcol.add_child(_make_label("• Escort unarmed diplomatic picket RANS Mercury into Cinder I (Ashfall) orbit to meet Governor Tarek Solis.", 11, COLOR_FRIENDLY, true))
+		rcol.add_child(_make_label("• Expect dark-running Brotherhood Ash-Wasp LAC swarms (10 LACs across 3 waves) inside Cinder's tight 4.6 lm hyper-limit.", 11, COLOR_ALERT, true))
+		rcol.add_child(_make_label("• MANDATORY TARGET: Neutralize the Brotherhood LAC Tender BNS Furnace Queen (board with Marines for Decisive Victory).", 11, COLOR_GOLD, true))
+	elif mission_id == "mission_05":
 		rcol.add_child(_make_label("TACTICAL SUMMARY  ·  NEW GENEVA POLICING PATROL (CALEDON → VERIDIAN)", 11, COLOR_GHOST))
 		rcol.add_child(_make_label("USFN DELEGATION (ARBITER, VALOUR, HERALD) + TASK FORCE 14.2", 10, COLOR_MUTED))
 		rcol.add_child(_make_label("• USFN refuses Republic escort; stay ready to surge in when anonymous raiders strike.", 11, COLOR_TEXT, true))

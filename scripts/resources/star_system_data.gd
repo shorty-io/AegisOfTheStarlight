@@ -417,6 +417,62 @@ static func create_veridian_system() -> Resource:
 	return sys
 
 
+static func create_cinder_system() -> Resource:
+	var sys = new()
+	sys.system_name = "Cinder"
+	sys.faction_tag = "TDF · Contested Mining World"
+	sys.star_name = "Cinder"
+	sys.spectral_class = "M1V Red Dwarf"
+	sys.star_mass_solar = 0.51
+	sys.star_color = Color(1.0, 0.44, 0.28)
+	sys.hyper_limit_lm = 4.6
+	sys.hyper_limit_au = 0.55
+	# Geometry inside Cinder's razor-thin 4.6 lm hyper-limit:
+	# - Star at (3.8, -1.5): dist(Star, Origin (0,0)) = 4.09 lm (just inside 4.6 lm hyper-limit)
+	# - Cinder I (Ashfall) orbits at 0.24 AU (2.00 lm) at angle +90 deg -> world pos (3.8, 0.5)
+	sys.star_world_origin_lm = Vector2(3.8, -1.5)
+
+	sys.bodies = [
+		{
+			"id": "cinder_i",
+			"name": "CINDER I (ASHFALL)",
+			"short_name": "ASHFALL",
+			"orbit_au": 0.24,
+			"orbit_lm": 2.00,
+			"angle_rad": deg_to_rad(90.0),
+			"radius_px": 7.8,
+			"color": Color(0.86, 0.42, 0.28),
+			"has_rings": false,
+			"stations": ["Ashfall Orbital Tether", "Terminator Mining Belt"],
+			"trojans": [],
+			"notes": "Tidally locked twilight-zone mining world (0.24 AU); rich in rare-earth sensor superconductors. Razor-thin 4.6 lm hyper-limit drops fleets directly into missile range."
+		}
+	]
+
+	sys.hyper_junctions = [
+		{
+			"destination": "NEW GENEVA",
+			"faction": "Talos · Mining Spur",
+			"angle_rad": deg_to_rad(195.0),
+			"color": Color(0.95, 0.78, 0.34)
+		},
+		{
+			"destination": "TARSIS REACH",
+			"faction": "VHN · Contested Border",
+			"angle_rad": deg_to_rad(18.0),
+			"color": Color(1.0, 0.36, 0.32)
+		},
+		{
+			"destination": "BARROW'S DRIFT",
+			"faction": "Talos · Drift Link",
+			"angle_rad": deg_to_rad(285.0),
+			"color": Color(0.86, 0.72, 0.46)
+		}
+	]
+
+	return sys
+
+
 func get_body_world_lm(body: Dictionary) -> Vector2:
 	var r: float = float(body["orbit_lm"])
 	var a: float = float(body["angle_rad"])

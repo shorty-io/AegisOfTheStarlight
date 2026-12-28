@@ -587,6 +587,9 @@ func _rebuild_engine_3d_fleet() -> void:
 			elif u.is_flagship or hc == "CL":
 				built = ShipMeshBuilder.build_republic_cruiser("CL-14")
 				pos_3d = Vector3.ZERO
+			elif hc == "PKT":
+				built = ShipMeshBuilder.build_rans_fast_picket("PKT-04")
+				pos_3d = Vector3(38.0, 2.5, -14.0)
 			elif hc == "FF":
 				built = ShipMeshBuilder.build_republic_frigate("FF-19")
 				pos_3d = Vector3(5.8, 2.2, -8.2)
@@ -628,11 +631,16 @@ func _rebuild_engine_3d_fleet() -> void:
 			else:
 				built = ShipMeshBuilder.build_anvil_station()
 			pos_3d = Vector3(2600.0, 0.0, 0.0)
-		elif hc == "Q-SHIP":
+		elif hc == "Q-SHIP" or hc == "QSHIP":
 			built = ShipMeshBuilder.build_blockade_runner_qship()
 			pos_3d = Vector3(2600.0, 0.0, 0.0)
 			rot_y_deg = 180.0
 			ShipMeshBuilder.set_qship_containers_open(built, bool(u.unmasked))
+		elif hc == "LAC":
+			built = ShipMeshBuilder.build_tdf_lac()
+			pos_3d = Vector3(2520.0 + float(hostile_idx % 4) * 7.0, -2.0 + float(hostile_idx % 3) * 1.8, -14.0 + float(hostile_idx) * 4.5)
+			rot_y_deg = 180.0
+			hostile_idx += 1
 		elif hc == "CT":
 			built = ShipMeshBuilder.build_ksdf_corvette("KCV-07")
 			pos_3d = Vector3(1800.0, -3.0, -28.0 - float(neutral_idx) * 14.0)
@@ -2335,7 +2343,7 @@ func consume_combat_cues(cues: Array) -> int:
 				else:
 					enemy_ships = _active_enemy_capital_nodes()
 				if not enemy_ships.is_empty():
-					_spawn_hull_bay_salvo(enemy_ships, Vector3(-1.0, 0.02, 0.0), "RAIDER", cnt, is_cap_h)
+					_spawn_hull_bay_salvo(enemy_ships, Vector3(-1.0, 0.02, 0.0), _resolve_enemy_missile_variant(hlid), cnt, is_cap_h)
 				handled += 1
 			"FRIENDLY_CM_LAUNCH":
 				var cmlid: String = str(raw_cue.get("launcher_id", ""))
@@ -2372,7 +2380,7 @@ func consume_combat_cues(cues: Array) -> int:
 				if _fx_container != null and is_instance_valid(_fx_container):
 					var mid_pt: Vector3 = Vector3(1200.0, 1.0, 0.0)
 					_spawn_3d_missiles(mid_pt + Vector3(-28.0, 0.5, -2.0), mid_pt + Vector3(6.0, 0.0, 0.0), "COUNTER_MISSILE", 5, false, 27.0, "CM_INTERCEPT")
-					_spawn_3d_missiles(mid_pt + Vector3(28.0, 1.2, 2.0), mid_pt + Vector3(-6.0, 0.0, 0.0), "RAIDER", 5, false, 27.0, "CM_INTERCEPT")
+					_spawn_3d_missiles(mid_pt + Vector3(28.0, 1.2, 2.0), mid_pt + Vector3(-6.0, 0.0, 0.0), _resolve_enemy_missile_variant(), 5, false, 27.0, "CM_INTERCEPT")
 				handled += 1
 			"PD_KILL":
 				_pd_kills_queued = maxi(_pd_kills_queued, 2)
@@ -2408,7 +2416,7 @@ func consume_combat_cues(cues: Array) -> int:
 					else:
 						friendly_tgt = _warspite_node
 					if is_instance_valid(friendly_tgt):
-						_spawn_ship_hitting_missiles([friendly_tgt], Vector3(36.0, 2.5, 4.0), "RAIDER", 2, Vector3(3.2, 0.8, 1.2), "HULL_HIT")
+						_spawn_ship_hitting_missiles([friendly_tgt], Vector3(36.0, 2.5, 4.0), _resolve_enemy_missile_variant(), 2, Vector3(3.2, 0.8, 1.2), "HULL_HIT")
 						if cue_name == "UNIT_DESTROYED":
 							_pending_events.append({
 								"delay": 1.15,
@@ -2505,7 +2513,7 @@ func show_salvo_in_flight(is_friendly: bool, count: int) -> void:
 	if is_friendly:
 		_tracked_lead_missile = _spawn_3d_missiles(Vector3(mid_x - 36.0, 0.0, 0.0), Vector3(mid_x + 80.0, 0.0, 0.0), "REPUBLIC_STRIKE", _tracking_salvo_count, true)
 	else:
-		_tracked_lead_missile = _spawn_3d_missiles(Vector3(mid_x + 36.0, 0.0, 0.0), Vector3(mid_x - 80.0, 0.0, 0.0), "RAIDER", _tracking_salvo_count, true)
+		_tracked_lead_missile = _spawn_3d_missiles(Vector3(mid_x + 36.0, 0.0, 0.0), Vector3(mid_x - 80.0, 0.0, 0.0), _resolve_enemy_missile_variant(), _tracking_salvo_count, true)
 	_trigger_director_scene(DirectorScene.MISSILES_IN_FLIGHT, 4.8, 4)
 
 
@@ -2718,6 +2726,22 @@ func _update_3d_ships(delta: float) -> void:
 		_escorted_qship_node.visible = show_prize_escort
 
 
+func _resolve_enemy_missile_variant(launcher_id: String = "") -> String:
+	if _combat_engine != null:
+		if not launcher_id.is_empty():
+			var lu = _combat_engine.get_unit(launcher_id)
+			if lu != null and lu.strike_missile_data != null:
+				return ShipMeshBuilder.missile_id_to_3d_variant(str(lu.strike_missile_data.missile_id))
+		for sv in _combat_engine.salvos:
+			if not sv.is_friendly and sv.kind == 0 and sv.get_active_missiles().size() > 0 and sv.missile_data != null:
+				return ShipMeshBuilder.missile_id_to_3d_variant(str(sv.missile_data.missile_id))
+		for uid in _combat_engine.units:
+			var u = _combat_engine.units[uid]
+			if u != null and u.iff == 3 and str(u.hull_class) == "LAC":
+				return "TDF_FRONTIER"
+	return "RAIDER"
+
+
 func _spawn_pd_incoming_target() -> void:
 	if _pd_kills_queued <= 0:
 		return
@@ -2730,7 +2754,7 @@ func _spawn_pd_incoming_target() -> void:
 	)
 	var aim_pos: Vector3 = Vector3(11.0, _vfx_rng.randf_range(-0.6, 1.0), _vfx_rng.randf_range(-2.0, 2.0))
 	var dir: Vector3 = (aim_pos - start_pos).normalized()
-	var missile: Node3D = ShipMeshBuilder.build_3d_missile("RAIDER")
+	var missile: Node3D = ShipMeshBuilder.build_3d_missile(_resolve_enemy_missile_variant())
 	missile.position = start_pos
 	_fx_container.add_child(missile)
 	missile.look_at_from_position(start_pos, start_pos + dir * 10.0, Vector3.UP)
@@ -3120,8 +3144,11 @@ func _spawn_hull_bay_salvo(
 	if dir_n.length_squared() < 0.01:
 		dir_n = Vector3.RIGHT
 	var flash_col: Color = (
-		Color(1.0, 0.32, 0.14) if variant == "RAIDER"
-		else (Color(1.0, 0.78, 0.25) if variant == "COUNTER_MISSILE" else Color(0.40, 0.88, 1.0))
+		Color(1.0, 0.56, 0.18) if variant == "TDF_FRONTIER"
+		else (
+			Color(1.0, 0.24, 0.22) if (variant == "RAIDER" or variant == "ASHARI_VIPER" or variant == "VAELOR_SCYTHE")
+			else (Color(1.0, 0.78, 0.25) if variant == "COUNTER_MISSILE" else Color(0.40, 0.88, 1.0))
+		)
 	)
 	for i in range(count):
 		var ship: Node3D = alive_ships[i % alive_ships.size()]
@@ -3794,7 +3821,7 @@ func _update_fx(delta: float) -> void:
 				_tracked_lead_missile = _spawn_3d_missiles(
 					Vector3(mid_x + 36.0, 0.0, 0.0),
 					Vector3(mid_x - 80.0, 0.0, 0.0),
-					"RAIDER",
+					_resolve_enemy_missile_variant(),
 					clampi(enemy_count, 1, 24),
 					true
 				)

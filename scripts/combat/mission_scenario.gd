@@ -1559,3 +1559,316 @@ static func create_mission_05(glaive_salvos: int = 6):
 		"ambush_time_s": 70.0
 	}
 	return s
+
+
+static func create_mission_06(glaive_salvos: int = 8):
+	var s = new()
+	s.mission_id = "M06"
+	s.mission_title = "MISSION 06: TWILIGHT ENVOY"
+	s.flagship_id = "warspite"
+	s.star_system_data = StarSystemData.create_cinder_system()
+	var ashfall_lm: Vector2 = Vector2(3.80, 0.50)
+	var approach_dir: Vector2 = (ashfall_lm - Vector2(0.0, 0.0)).normalized()
+	var salvos: int = clampi(glaive_salvos, 6, 10)
+
+	s.unit_specs = [
+		# --- Friendly Task Force 14.2 (Reduced Act I Core: Warspite + Spitfire + Gallant, Glaive-equipped) ---
+		{
+			"unit_id": "warspite",
+			"ship_key": "rans_warspite_cl",
+			"pos_lm": Vector2(0.0, 0.0),
+			"vel_c": approach_dir * 0.008,
+			"config": {
+				"display_name": "RANS Warspite (CL-14)",
+				"is_flagship": true,
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.PLAYER_CONTROLLED,
+				"waypoint_lm": ashfall_lm,
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": salvos,
+				"strike_salvos_remaining": salvos,
+				"cm_salvos_max": 6,
+				"cm_salvos_remaining": 6,
+				"max_acceleration_mps2": 58000.0,
+				"max_speed_c": 0.14,
+				"ew_decoy_charges": 2
+			}
+		},
+		{
+			"unit_id": "spitfire",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(-0.18, 0.22),
+			"vel_c": approach_dir * 0.008,
+			"config": {
+				"display_name": "RANS Spitfire (DD-42)",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "warspite",
+				"formation_offset_lm": Vector2(-0.18, 0.22),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": salvos,
+				"strike_salvos_remaining": salvos,
+				"cm_salvos_max": 6,
+				"cm_salvos_remaining": 6,
+				"max_acceleration_mps2": 64000.0,
+				"max_speed_c": 0.15
+			}
+		},
+		{
+			"unit_id": "gallant",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(-0.18, -0.22),
+			"vel_c": approach_dir * 0.008,
+			"config": {
+				"display_name": "RANS Gallant (DD-47)",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "warspite",
+				"formation_offset_lm": Vector2(-0.18, -0.22),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": salvos,
+				"strike_salvos_remaining": salvos,
+				"cm_salvos_max": 6,
+				"cm_salvos_remaining": 6,
+				"max_acceleration_mps2": 64000.0,
+				"max_speed_c": 0.15
+			}
+		},
+		# --- Friendly Diplomatic Fast Picket (VIP — must reach Cinder I / Ashfall orbit) ---
+		{
+			"unit_id": "rans_mercury",
+			"ship_key": "rans_fast_picket",
+			"pos_lm": Vector2(0.32, 0.04),
+			"vel_c": approach_dir * 0.008,
+			"config": {
+				"display_name": "RANS Mercury (Diplomatic Picket — VIP)",
+				"hull_class": "PKT",
+				"faction_id": "RANS",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.CONVOY_TRANSIT,
+				"waypoint_lm": ashfall_lm,
+				"max_hull_hp": 140.0,
+				"max_sidewall_hp": 120.0,
+				"ew_jammer_strength": 0.25,
+				"base_pd_probability": 0.24,
+				"max_acceleration_mps2": 58000.0,
+				"max_speed_c": 0.14,
+				"strike_tubes": 0,
+				"cm_tubes": 0
+			}
+		},
+		# --- Wave 1: Brotherhood Flight Alpha (3 Ash-Wasp LACs — forward bait wave, wakes T+01:05) ---
+		{
+			"unit_id": "lac_a1",
+			"ship_key": "tdf_lac",
+			"pos_lm": Vector2(2.15, 0.45),
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "Brotherhood Ash-Wasp A1 (LAC)",
+				"faction_id": "TDF",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"ai_wake_range_lm": 1.15,
+				"strike_salvos_max": 1,
+				"strike_salvos_remaining": 1
+			}
+		},
+		{
+			"unit_id": "lac_a2",
+			"ship_key": "tdf_lac",
+			"pos_lm": Vector2(2.30, 0.08),
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "Brotherhood Ash-Wasp A2 (LAC)",
+				"faction_id": "TDF",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"ai_wake_range_lm": 1.15,
+				"strike_salvos_max": 1,
+				"strike_salvos_remaining": 1
+			}
+		},
+		{
+			"unit_id": "lac_a3",
+			"ship_key": "tdf_lac",
+			"pos_lm": Vector2(2.22, -0.28),
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "Brotherhood Ash-Wasp A3 (LAC)",
+				"faction_id": "TDF",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"ai_wake_range_lm": 1.15,
+				"strike_salvos_max": 1,
+				"strike_salvos_remaining": 1
+			}
+		},
+		# --- Wave 2: Twilight Pincer — Flight Beta (3 LACs North) & Flight Gamma (2 LACs South), wakes T+04:20 ---
+		{
+			"unit_id": "lac_b1",
+			"ship_key": "tdf_lac",
+			"pos_lm": Vector2(1.90, 2.05),
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "Brotherhood Ash-Wasp B1 (LAC)",
+				"faction_id": "TDF",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"ai_wake_range_lm": 1.15,
+				"strike_salvos_max": 1,
+				"strike_salvos_remaining": 1
+			}
+		},
+		{
+			"unit_id": "lac_b2",
+			"ship_key": "tdf_lac",
+			"pos_lm": Vector2(2.20, 2.20),
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "Brotherhood Ash-Wasp B2 (LAC)",
+				"faction_id": "TDF",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"ai_wake_range_lm": 1.15,
+				"strike_salvos_max": 1,
+				"strike_salvos_remaining": 1
+			}
+		},
+		{
+			"unit_id": "lac_b3",
+			"ship_key": "tdf_lac",
+			"pos_lm": Vector2(2.48, 2.00),
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "Brotherhood Ash-Wasp B3 (LAC)",
+				"faction_id": "TDF",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"ai_wake_range_lm": 1.15,
+				"strike_salvos_max": 1,
+				"strike_salvos_remaining": 1
+			}
+		},
+		{
+			"unit_id": "lac_c1",
+			"ship_key": "tdf_lac",
+			"pos_lm": Vector2(1.90, -1.80),
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "Brotherhood Ash-Wasp C1 (LAC)",
+				"faction_id": "TDF",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"ai_wake_range_lm": 1.15,
+				"strike_salvos_max": 1,
+				"strike_salvos_remaining": 1
+			}
+		},
+		{
+			"unit_id": "lac_c2",
+			"ship_key": "tdf_lac",
+			"pos_lm": Vector2(2.32, -1.75),
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "Brotherhood Ash-Wasp C2 (LAC)",
+				"faction_id": "TDF",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"ai_wake_range_lm": 1.15,
+				"strike_salvos_max": 1,
+				"strike_salvos_remaining": 1
+			}
+		},
+		# --- Wave 3: Mandatory Brotherhood LAC Tender (BNS Furnace Queen) + 2 Hunter LACs, wakes T+08:30 ---
+		{
+			"unit_id": "furnace_queen",
+			"ship_key": "bns_lac_tender",
+			"pos_lm": Vector2(3.35, 1.15),
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "BNS Furnace Queen (Brotherhood LAC Tender)",
+				"true_display_name": "BNS Furnace Queen (Vaelor-Supplied Tender)",
+				"faction_id": "TDF",
+				"true_faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"ai_wake_range_lm": 1.4,
+				"strike_tubes": 3,
+				"strike_salvos_max": 2,
+				"strike_salvos_remaining": 2,
+				"cm_salvos_max": 1,
+				"cm_salvos_remaining": 1
+			}
+		},
+		{
+			"unit_id": "lac_h1",
+			"ship_key": "tdf_lac",
+			"pos_lm": Vector2(3.15, 1.35),
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "Brotherhood Hunter-1 (LAC)",
+				"faction_id": "TDF",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"ai_wake_range_lm": 1.3,
+				"strike_salvos_max": 1,
+				"strike_salvos_remaining": 1
+			}
+		},
+		{
+			"unit_id": "lac_h2",
+			"ship_key": "tdf_lac",
+			"pos_lm": Vector2(3.45, 0.90),
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "Brotherhood Hunter-2 (LAC)",
+				"faction_id": "TDF",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.AMBUSH_LURK,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"ai_wake_range_lm": 1.3,
+				"strike_salvos_max": 1,
+				"strike_salvos_remaining": 1
+			}
+		}
+	]
+	s.triggers = []
+	s.victory_rules = {
+		"type": "ESCORT_AND_ELIMINATE",
+		"vip_unit_id": "rans_mercury",
+		"mandatory_target_id": "furnace_queen",
+		"orbit_body_id": "cinder_i",
+		"orbit_body_name": "CINDER I (ASHFALL)",
+		"extract_pos_lm": ashfall_lm,
+		"extract_radius_lm": 0.65,
+		"extract_label": "CINDER I (ASHFALL) ORBITAL INSERTION",
+		"governor_hail_s": 25.0,
+		"wave_1_time_s": 65.0,
+		"wave_2_time_s": 260.0,
+		"wave_3_time_s": 510.0,
+		"wave_1_ids": ["lac_a1", "lac_a2", "lac_a3"],
+		"wave_2_ids": ["lac_b1", "lac_b2", "lac_b3", "lac_c1", "lac_c2"],
+		"wave_3_ids": ["furnace_queen", "lac_h1", "lac_h2"]
+	}
+	return s
