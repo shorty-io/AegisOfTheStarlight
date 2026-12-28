@@ -27,6 +27,8 @@ var m05_picket_escaped: bool = false
 var m05_false_flag_proven: bool = false
 var veridian_event_pending: bool = false
 var veridian_event_seen: bool = false
+var concordia_event_pending: bool = false
+var concordia_event_seen: bool = false
 var faction_modifiers: Dictionary = {}
 var boarded_ship_ids: Array[String] = []
 var boarded_weapon_ids: Array[String] = []
@@ -96,6 +98,16 @@ const MISSION_CATALOG: Dictionary = {
 		"summary": "Police the New Geneva transit corridor as a United Star Federation fact-finding force travels from Concordia toward Veridian. Intercept anonymous false-flag raiders and ensure the USFN Investigator Picket escapes to hyper.",
 		"scene_path": "res://scenes/bridge_ui_mockup.tscn",
 		"playable": true
+	},
+	"story_concordia": {
+		"id": "story_concordia",
+		"title": "STORY EVENT: THE CONCORDIA HEARING",
+		"system_id": "concordia",
+		"branch_label": "ACT II FALLOUT — USF INTERSTELLAR ASSEMBLY",
+		"summary": "Replay the emergency United Star Federation Council hearing on the New Geneva incident: testimony from Alcyone Ambassador Elena Rostova, Vaelor Legate Damien Korr's counter-accusation, and the Council's sanctions vote.",
+		"scene_path": "res://scenes/story_event_concordia.tscn",
+		"playable": true,
+		"is_story_event": true
 	}
 }
 
@@ -133,6 +145,8 @@ func set_commander_profile(profile: Resource, reset_progress: bool = false) -> v
 		m05_false_flag_proven = false
 		veridian_event_pending = false
 		veridian_event_seen = false
+		concordia_event_pending = false
+		concordia_event_seen = false
 		faction_modifiers.clear()
 		boarded_ship_ids.clear()
 		boarded_weapon_ids.clear()
@@ -433,9 +447,21 @@ func record_mission_05_result(
 			_add_log("M05 DECISIVE VICTORY: USFN Herald escaped with Veridian investigators AND captured nav-cores prove Vaelor's false flag! (+3 USFN Will, +1 RANS Will, %d/6 raiders neutralized)." % raiders_killed)
 		else:
 			_add_log("M05 VICTORY: USFN Herald escaped into hyper with Veridian investigators! Federal witnesses refute Vaelor's false flag (+2 USFN Will, +1 RANS Will, %d/6 raiders neutralized)." % raiders_killed)
+		if not concordia_event_seen:
+			concordia_event_pending = true
+		_unlock_mission("story_concordia")
 	else:
 		add_faction_modifier("RANS", "political_will", -1)
 		_add_log("M05 WITHDRAWAL: Task Force withdrew before securing the USFN delegation (-1 RANS Political Will).")
+	save_campaign()
+	campaign_updated.emit()
+
+
+func mark_concordia_event_seen() -> void:
+	concordia_event_pending = false
+	concordia_event_seen = true
+	_unlock_mission("story_concordia")
+	_add_log("CONCORDIA HEARING: USF Council rejected Vaelor sanctions over fear of intergalactic war, issuing only a bilateral peace treaty recommendation.")
 	save_campaign()
 	campaign_updated.emit()
 
@@ -603,6 +629,8 @@ func reset_campaign(keep_commander: bool = false) -> void:
 	m05_false_flag_proven = false
 	veridian_event_pending = false
 	veridian_event_seen = false
+	concordia_event_pending = false
+	concordia_event_seen = false
 	faction_modifiers.clear()
 	boarded_ship_ids.clear()
 	boarded_weapon_ids.clear()
@@ -644,6 +672,8 @@ func to_dict() -> Dictionary:
 		"m05_false_flag_proven": m05_false_flag_proven,
 		"veridian_event_pending": veridian_event_pending,
 		"veridian_event_seen": veridian_event_seen,
+		"concordia_event_pending": concordia_event_pending,
+		"concordia_event_seen": concordia_event_seen,
 		"faction_modifiers": faction_modifiers,
 		"boarded_ship_ids": boarded_ship_ids,
 		"boarded_weapon_ids": boarded_weapon_ids,
@@ -683,6 +713,8 @@ func from_dict(data: Dictionary) -> void:
 	m05_false_flag_proven = bool(data.get("m05_false_flag_proven", false))
 	veridian_event_pending = bool(data.get("veridian_event_pending", false))
 	veridian_event_seen = bool(data.get("veridian_event_seen", false))
+	concordia_event_pending = bool(data.get("concordia_event_pending", false))
+	concordia_event_seen = bool(data.get("concordia_event_seen", false))
 	if completed_missions.has("mission_02a"):
 		_unlock_mission("story_veridian")
 		_unlock_mission("mission_03")
@@ -690,6 +722,8 @@ func from_dict(data: Dictionary) -> void:
 		_unlock_mission("mission_04")
 	if completed_missions.has("mission_04"):
 		_unlock_mission("mission_05")
+	if completed_missions.has("mission_05") and m05_picket_escaped:
+		_unlock_mission("story_concordia")
 	faction_modifiers = data.get("faction_modifiers", {}).duplicate(true)
 	boarded_ship_ids.clear()
 	for bsid in data.get("boarded_ship_ids", []):
