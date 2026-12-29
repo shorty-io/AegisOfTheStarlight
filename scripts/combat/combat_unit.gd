@@ -5,8 +5,9 @@ extends RefCounted
 # Represents ANY ship, orbital station, merchant convoy, or disguised Q-ship
 # driven purely by ShipData + tactical state (no mission-specific hardcoding).
 
-const LIGHT_SPEED_MPS: float = 299792458.0
-const LIGHT_MINUTE_M: float = LIGHT_SPEED_MPS * 60.0
+const CombatConstantsRef = preload("res://scripts/combat/combat_constants.gd")
+const LIGHT_SPEED_MPS: float = CombatConstantsRef.LIGHT_SPEED_MPS
+const LIGHT_MINUTE_M: float = CombatConstantsRef.LIGHT_MINUTE_M
 
 enum IFF {
 	FRIENDLY,
@@ -41,6 +42,18 @@ enum DriveState {
 	ONLINE
 }
 
+enum PowerPosture {
+	BALANCED,
+	BRACE_PD,
+	FLANK_BURN
+}
+
+enum EscortStance {
+	AEGIS_SCREEN,
+	FORWARD_PICKET,
+	FLANK_HAMMER
+}
+
 enum AIBehavior {
 	PLAYER_CONTROLLED,
 	FORMATION_ESCORT,
@@ -63,6 +76,8 @@ var iff: int = IFF.FRIENDLY
 var status: int = Status.ACTIVE
 var ai_behavior: int = AIBehavior.PLAYER_CONTROLLED
 var is_flagship: bool = false
+var is_capital: bool = false
+var can_surrender: bool = false
 var can_hyper: bool = true
 var visible_on_sensors: bool = true
 var drive_state: int = DriveState.ONLINE
@@ -127,6 +142,17 @@ var intercept_target_id: String = ""
 var intercept_mode: String = ""
 var hyper_out_active: bool = false
 var reactor_overdrive: bool = false
+
+# Proactive Commander Controls: Roll Ship, Reactor Power Posture & Escort Tasking
+var power_posture: int = PowerPosture.BALANCED
+var reactor_heat: float = 0.0
+var reactor_overheated: bool = false
+var roll_remaining_s: float = 0.0
+var roll_duration_s: float = 8.0
+var roll_target_aspect: int = Aspect.PORT
+var escort_stance: int = EscortStance.AEGIS_SCREEN
+var ai_pending_feint_followup_time: float = -1.0
+var ai_pending_feint_target_id: String = ""
 
 # Sensors, EW & Recon / Q-Ship stealth state
 var sensor_mode: int = SensorMode.PASSIVE
@@ -215,6 +241,8 @@ static func from_ship_data(
 	u.ai_behavior = int(config.get("ai_behavior", AIBehavior.PLAYER_CONTROLLED))
 	u.model_id = str(config.get("model_id", ""))
 	u.is_flagship = bool(config.get("is_flagship", false))
+	u.is_capital = bool(config.get("is_capital", u.hull_class in CombatConstantsRef.CAPITAL_HULL_CLASSES))
+	u.can_surrender = bool(config.get("can_surrender", u.hull_class in CombatConstantsRef.SURRENDER_CAPABLE_HULL_CLASSES))
 	u.can_hyper = bool(config.get("can_hyper", u.hull_class != "STATION"))
 	var default_drive: int = DriveState.ONLINE
 	if u.ai_behavior == AIBehavior.COLD_DOCKED or u.ai_behavior == AIBehavior.AMBUSH_LURK:
@@ -237,6 +265,7 @@ static func from_ship_data(
 	u.detection_range_lm = float(config.get("detection_range_lm", 0.0))
 	u.sensor_mode = int(config.get("sensor_mode", SensorMode.PASSIVE))
 	u.has_transponder_scanner = bool(config.get("has_transponder_scanner", u.hull_class == "FF"))
+	u.transponder_scanner_range_lm = float(config.get("transponder_scanner_range_lm", 4.0))
 	u.follow_leader_id = str(config.get("follow_leader_id", ""))
 	if config.has("formation_offset_lm"):
 		var off: Vector2 = config["formation_offset_lm"]
@@ -298,7 +327,40 @@ func get_effective_sensor_strength() -> float:
 
 func get_effective_pd_probability(extra_screen_bonus: float = 0.0) -> float:
 	var decoy_bonus: float = 0.25 if ew_decoy_active_remaining > 0.0 else 0.0
-	return clampf(base_pd_probability + extra_screen_bonus + decoy_bonus, 0.0, 0.92)
+	var posture_bonus: float = 0.22 if (power_posture == PowerPosture.BRACE_PD and not reactor_overheated) else 0.0
+	return clampf(base_pd_probability + extra_screen_bonus + decoy_bonus + posture_bonus, 0.0, 0.94)
+
+
+func is_rolling() -> bool:
+	return roll_remaining_s > 0.0
+
+
+func get_effective_max_acceleration() -> float:
+	var mult: float = 1.35 if (power_posture == PowerPosture.FLANK_BURN and not reactor_overheated) else 1.0
+	return max_acceleration_mps2 * mult
+
+
+func get_effective_max_speed() -> float:
+	var mult: float = 1.25 if (power_posture == PowerPosture.FLANK_BURN and not reactor_overheated) else 1.0
+	return max_speed_mps * mult
+
+
+func get_power_posture_name() -> String:
+	match power_posture:
+		PowerPosture.BRACE_PD:
+			return "BRACE / PD"
+		PowerPosture.FLANK_BURN:
+			return "FLANK BURN"
+	return "BALANCED"
+
+
+func get_escort_stance_name() -> String:
+	match escort_stance:
+		EscortStance.FORWARD_PICKET:
+			return "PICKET"
+		EscortStance.FLANK_HAMMER:
+			return "FLANK"
+	return "SCREEN"
 
 
 func is_broadside_unmasked() -> bool:
@@ -314,6 +376,7 @@ func get_active_strike_tubes() -> int:
 func can_fire_strike(sim_time: float) -> bool:
 	return (
 		is_alive()
+		and not is_rolling()
 		and get_active_strike_tubes() > 0
 		and strike_salvos_remaining > 0
 		and (strike_reload_ready_time < 0.0 or sim_time >= strike_reload_ready_time - 1.0e-6)
@@ -329,21 +392,27 @@ func can_fire_cm(sim_time: float) -> bool:
 	)
 
 
-func apply_damage(raw_damage: float, rng: RandomNumberGenerator, armor_penetration: float = 0.0) -> Dictionary:
+func apply_damage(raw_damage: float, rng: RandomNumberGenerator, armor_penetration: float = 0.0, throat_hit: bool = false) -> Dictionary:
 	# Layered Sidewall Aspect -> Armor -> Hull & Subsystems
 	var sidewall_absorbed: float = 0.0
 	var hull_damage: float = 0.0
 	var damaged_subsys: String = ""
 	var effective_armor: float = clampf(armor_rating * (1.0 - clampf(armor_penetration, 0.0, 1.0)), 0.0, 0.75)
+	var sw_mitigation: float = 0.75 if (power_posture == PowerPosture.BRACE_PD and not reactor_overheated) else 1.0
 
-	if presented_aspect == Aspect.PORT and port_sidewall_hp > 0.0:
-		sidewall_absorbed = minf(port_sidewall_hp, raw_damage)
+	if throat_hit:
+		# Bow/Stern throat strike bypasses sidewalls completely for heavy internal damage!
+		hull_damage = raw_damage * 1.45 * (1.0 - effective_armor * 0.5)
+	elif presented_aspect == Aspect.PORT and port_sidewall_hp > 0.0:
+		var scaled_raw: float = raw_damage * sw_mitigation
+		sidewall_absorbed = minf(port_sidewall_hp, scaled_raw)
 		port_sidewall_hp = maxf(0.0, port_sidewall_hp - sidewall_absorbed)
-		hull_damage = (raw_damage - sidewall_absorbed) * (1.0 - effective_armor)
+		hull_damage = (scaled_raw - sidewall_absorbed) * (1.0 - effective_armor)
 	elif presented_aspect == Aspect.STARBOARD and starboard_sidewall_hp > 0.0:
-		sidewall_absorbed = minf(starboard_sidewall_hp, raw_damage)
+		var scaled_raw: float = raw_damage * sw_mitigation
+		sidewall_absorbed = minf(starboard_sidewall_hp, scaled_raw)
 		starboard_sidewall_hp = maxf(0.0, starboard_sidewall_hp - sidewall_absorbed)
-		hull_damage = (raw_damage - sidewall_absorbed) * (1.0 - effective_armor)
+		hull_damage = (scaled_raw - sidewall_absorbed) * (1.0 - effective_armor)
 	else:
 		# Unshielded FORE/AFT throat or collapsed sidewall -> direct armor-mitigated hull hit!
 		hull_damage = raw_damage * (1.0 - effective_armor)

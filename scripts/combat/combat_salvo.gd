@@ -9,6 +9,12 @@ enum Kind {
 	COUNTER_MISSILE
 }
 
+enum FlightProfile {
+	SPRINT,
+	COLD_COAST,
+	FEINT
+}
+
 enum MissileStatus {
 	IN_FLIGHT,
 	INTERCEPTED,
@@ -30,6 +36,11 @@ var launch_time: float = 0.0
 var report_time: float = 0.0
 var hit_probability: float = 0.75
 var is_tot: bool = false
+var tot_group_id: String = ""
+var flight_profile: int = FlightProfile.SPRINT
+var is_feint: bool = false
+var coast_reveal_range_lm: float = 1.15
+var revealed_terminal: bool = true
 var origin_m: PackedFloat64Array = PackedFloat64Array([0.0, 0.0])
 var total_sw_dmg: float = 0.0
 var total_hull_dmg: float = 0.0
@@ -62,6 +73,15 @@ func is_reported(sim_time: float) -> bool:
 
 func get_kind_name() -> String:
 	return "COUNTER_MISSILE" if kind == Kind.COUNTER_MISSILE else "STRIKE"
+
+
+func get_profile_name() -> String:
+	match flight_profile:
+		FlightProfile.COLD_COAST:
+			return "COLD COAST"
+		FlightProfile.FEINT:
+			return "FEINT"
+	return "SPRINT"
 
 
 func get_counts() -> Dictionary:

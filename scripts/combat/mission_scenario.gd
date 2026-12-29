@@ -12,12 +12,14 @@ extends RefCounted
 
 const ShipData = preload("res://scripts/resources/ship_data.gd")
 const StarSystemData = preload("res://scripts/resources/star_system_data.gd")
+const CombatConstantsRef = preload("res://scripts/combat/combat_constants.gd")
 const CombatUnitRef = preload("res://scripts/combat/combat_unit.gd")
 const CombatEngineRef = preload("res://scripts/combat/combat_engine.gd")
 
 var mission_id: String = ""
 var mission_title: String = ""
 var flagship_id: String = "warspite"
+var player_faction_id: String = CombatConstantsRef.DEFAULT_PLAYER_FACTION_ID
 var star_system_data: Resource = null
 var unit_specs: Array = []
 var triggers: Array = []
@@ -27,6 +29,7 @@ var victory_rules: Dictionary = {}
 func build_engine(seed_value: int = 20260301):
 	var ships: Dictionary = ShipData.create_catalog()
 	var engine = CombatEngineRef.new(seed_value)
+	engine.player_faction_id = player_faction_id
 	for spec in unit_specs:
 		var ship_key: String = str(spec.get("ship_key", ""))
 		var sdata: Resource = ships.get(ship_key, null) if not ship_key.is_empty() else null
@@ -796,12 +799,74 @@ static func create_mission_03(glaive_salvos: int = 6, hammerfall_intact: bool = 
 			}
 		}
 	]
-	s.triggers = []
+	var reinf_eta_s: float = 1500.0
+	s.triggers = [
+		{
+			"id": "m03_hyper_out_ready",
+			"unit_status": {"unit_id": "gate_bastion", "status": "DESTROYED"},
+			"actions": [
+				{"type": "set_flag", "flag": "m03_hyper_ready_announced"},
+				{
+					"type": "log_event",
+					"event": "HYPER_OUT_READY",
+					"data": {"target_id": "gate_bastion", "target_name": {"$unit_name": "gate_bastion"}}
+				}
+			]
+		},
+		{
+			"id": "m03_reinforcements_warning",
+			"time_gte": 1200.0,
+			"actions": [
+				{"type": "set_flag", "flag": "m03_reinf_warn_announced"},
+				{
+					"type": "log_event",
+					"event": "REINFORCEMENTS_WARNING",
+					"data": {"eta_remaining_s": {"$time_until": reinf_eta_s}}
+				}
+			]
+		},
+		{
+			"id": "m03_main_fleet_arrival",
+			"time_gte": reinf_eta_s,
+			"actions": [
+				{"type": "set_flag", "flag": "m03_reinf_spawned"},
+				{
+					"type": "spawn_unit",
+					"unit_id": "vhn_main_fleet_1",
+					"ship_key": "vhn_tyrant_bb",
+					"strike_missile_id": "vhn_scythe",
+					"anchor": "$flagship",
+					"offset_lm": Vector2(6.5, -1.8),
+					"vel_c": Vector2(-0.015, 0.0),
+					"config": {
+						"display_name": "VHN Tyrant (BB) [MAIN FLEET]",
+						"faction_id": "VHN",
+						"iff": CombatUnitRef.IFF.HOSTILE,
+						"ai_behavior": CombatUnitRef.AIBehavior.RAIDER_CRUISER
+					}
+				},
+				{
+					"type": "spawn_unit",
+					"unit_id": "vhn_main_fleet_2",
+					"ship_key": "vhn_hammerfall_bc",
+					"strike_missile_id": "vhn_scythe",
+					"anchor": "$flagship",
+					"offset_lm": Vector2(6.5, 1.8),
+					"vel_c": Vector2(-0.015, 0.0),
+					"config": {
+						"display_name": "VHN Dreadspire (BC) [MAIN FLEET]",
+						"faction_id": "VHN",
+						"iff": CombatUnitRef.IFF.HOSTILE,
+						"ai_behavior": CombatUnitRef.AIBehavior.RAIDER_CRUISER
+					}
+				},
+				{"type": "log_event", "event": "REINFORCEMENTS_ARRIVED", "data": {"count": 2}}
+			]
+		}
+	]
 	s.victory_rules = {
 		"type": "DESTROY_AND_HYPER_OUT",
-		"target_unit_id": "gate_bastion",
-		"reinforcement_warn_s": 1200.0,
-		"reinforcement_eta_s": 1500.0
+		"target_unit_id": "gate_bastion"
 	}
 	return s
 
@@ -1217,18 +1282,52 @@ static func create_mission_04(glaive_salvos: int = 6):
 			}
 		}
 	]
-	s.triggers = []
+	s.triggers = [
+		{
+			"id": "m04_ghost_warning",
+			"time_gte": 35.0,
+			"actions": [
+				{"type": "set_flag", "flag": "m04_ghost_warned"},
+				{
+					"type": "log_event",
+					"event": "GHOST_SIGNAL_ALERT",
+					"data": {"text": "Passive gravitic ghosts detected off the New Geneva transit lane — Hegemony ambush suspected!"}
+				}
+			]
+		},
+		{
+			"id": "m04_pincer_alpha",
+			"time_gte": 90.0,
+			"actions": [
+				{"type": "set_flag", "flag": "m04_pincer_a_sprung"},
+				{"type": "alert_units", "units": ["ambush_bc_1", "ambush_bc_2", "ambush_dd_1", "ambush_dd_2"]},
+				{
+					"type": "log_event",
+					"event": "GHOST_SIGNAL_ALERT",
+					"data": {"text": "HEGEMONY AMBUSH PINCER ALPHA UNMASKED! 2 VHN Hammerfall BCs + 2 DDs powering wedges off the eastern flank!"}
+				}
+			]
+		},
+		{
+			"id": "m04_pincer_beta",
+			"time_gte": 220.0,
+			"actions": [
+				{"type": "set_flag", "flag": "m04_pincer_b_sprung"},
+				{"type": "alert_units", "units": ["ambush_bc_3", "ambush_bc_4", "ambush_dd_3", "ambush_dd_4"]},
+				{
+					"type": "log_event",
+					"event": "GHOST_SIGNAL_ALERT",
+					"data": {"text": "SECOND AMBUSH PINCER BETA UNMASKED! 2 more VHN Hammerfall BCs + 2 DDs closing on the Vespera corridor!"}
+				}
+			]
+		}
+	]
 	s.victory_rules = {
 		"type": "ESCORT_CONVOY",
 		"extract_pos_lm": gate_pos,
 		"extract_radius_lm": 0.75,
 		"extract_label": "VESPERA JUMP GATE",
-		"min_victory_survivors": 3,
-		"ghost_warn_s": 35.0,
-		"pincer_a_time_s": 90.0,
-		"pincer_a_ids": ["ambush_bc_1", "ambush_bc_2", "ambush_dd_1", "ambush_dd_2"],
-		"pincer_b_time_s": 220.0,
-		"pincer_b_ids": ["ambush_bc_3", "ambush_bc_4", "ambush_dd_3", "ambush_dd_4"]
+		"min_victory_survivors": 3
 	}
 	return s
 
@@ -1547,16 +1646,88 @@ static func create_mission_05(glaive_salvos: int = 6):
 			}
 		}
 	]
-	s.triggers = []
+	s.triggers = [
+		{
+			"id": "m05_usfn_hail",
+			"time_gte": 20.0,
+			"actions": [
+				{"type": "set_flag", "flag": "m05_usfn_hailed"},
+				{
+					"type": "log_event",
+					"event": "GHOST_SIGNAL_ALERT",
+					"data": {
+						"speaker": "USFN ARBITER (CA-01)",
+						"voice_id": "usfn_arbiter_hail",
+						"urgent": false,
+						"text": "Republic vessels, this is USFN Arbiter. Maintain treaty separation — the Federation requires no Alcyone escort in New Geneva."
+					}
+				}
+			]
+		},
+		{
+			"id": "m05_false_flag_ambush",
+			"time_gte": 70.0,
+			"actions": [
+				{"type": "set_flag", "flag": "m05_ambush_sprung"},
+				# Pursuit wing just expended their opening ambush salvo destroying USFN Arbiter;
+				# stagger their reload timers so TF 14.2 has a genuine Glaive intercept window.
+				{
+					"type": "alert_units",
+					"all_hostiles": true,
+					"fire_delay_by_unit": {
+						"raider_dd_1": 50.0,
+						"raider_dd_2": 65.0,
+						"raider_dd_3": 80.0,
+						"raider_bc_1": 60.0,
+						"blocker_bc_1": 65.0,
+						"blocker_bc_2": 80.0
+					},
+					"fire_delay_default": 85.0
+				},
+				# Dramatic Beat 2: point-blank surprise salvo destroys the lead USFN cruiser before TF 14.2 can intervene
+				{
+					"type": "destroy_unit",
+					"unit": "usfn_arbiter",
+					"killer_id": "raider_bc_1",
+					"weapon": "AMBUSH SALVO",
+					"target_friendly": true
+				},
+				{"type": "set_waypoint", "unit": "usfn_herald", "pos_lm": vip_escape_lm},
+				{
+					"type": "log_event",
+					"event": "GHOST_SIGNAL_ALERT",
+					"data": {
+						"speaker": "MAYDAY — USFN HERALD",
+						"voice_id": "usfn_herald_mayday",
+						"urgent": true,
+						"text": "Unflagged raiders just destroyed Arbiter! Breaking for the hyper-limit with the Veridian investigators — Republic ships, intercept them!"
+					}
+				}
+			]
+		},
+		{
+			"id": "m05_herald_hyper_escape",
+			"distance_lte": {"a": "usfn_herald", "b": vip_escape_lm, "lm": 0.85},
+			"actions": [
+				{"type": "set_unit_status", "unit": "usfn_herald", "status": "HYPERED_OUT"},
+				{"type": "stop_unit", "unit": "usfn_herald"},
+				{
+					"type": "log_event",
+					"event": "CONVOY_EXTRACTED",
+					"data": {"unit_id": "usfn_herald", "display_name": {"$unit_name": "usfn_herald"}, "extracted": 1, "total": 1}
+				},
+				{"type": "set_flag", "flag": "m05_vip_extracted"}
+			]
+		}
+	]
 	s.victory_rules = {
 		"type": "RESCUE_VIP",
 		"vip_unit_id": "usfn_herald",
-		"doomed_cruiser_id": "usfn_arbiter",
 		"extract_pos_lm": vip_escape_lm,
 		"extract_radius_lm": 0.85,
 		"extract_label": "USFN HERALD HYPER-LIMIT ESCAPE",
-		"usfn_hail_s": 20.0,
-		"ambush_time_s": 70.0
+		"vip_extracted_flag": "m05_vip_extracted",
+		"ambush_flag": "m05_ambush_sprung"
 	}
 	return s
 
@@ -1853,7 +2024,112 @@ static func create_mission_06(glaive_salvos: int = 8):
 			}
 		}
 	]
-	s.triggers = []
+	s.triggers = [
+		{
+			"id": "m06_governor_hail",
+			"time_gte": 25.0,
+			"actions": [
+				{"type": "set_flag", "flag": "m06_governor_hailed"},
+				{
+					"type": "log_event",
+					"event": "GHOST_SIGNAL_ALERT",
+					"data": {
+						"speaker": "GOVERNOR TAREK SOLIS (ASHFALL)",
+						"voice_id": "ashfall_governor_hail",
+						"urgent": false,
+						"text": "Task Force 14.2, welcome to Cinder! Be advised: Brotherhood of Ashfall militants have hijacked orbital defense LAC hangars and gone dark in the mining belt. Keep RANS Mercury safe!"
+					}
+				}
+			]
+		},
+		{
+			"id": "m06_wave_1",
+			"time_gte": 65.0,
+			"actions": [
+				{"type": "set_flag", "flag": "m06_wave1_sprung"},
+				{
+					"type": "reveal_units",
+					"units": ["lac_a1", "lac_a2", "lac_a3"],
+					"fire_delay": {"base": 20.0, "step": 8.0}
+				},
+				{
+					"type": "log_event",
+					"event": "GHOST_SIGNAL_ALERT",
+					"data": {
+						"speaker": "SENSORS — CINDER BELT",
+						"urgent": true,
+						"text": "Three high-G LAC wedges flaring dead ahead! Brotherhood Ash-Wasp Flight Alpha inbound at 820 G!"
+					}
+				}
+			]
+		},
+		{
+			"id": "m06_wave_2",
+			"time_gte": 260.0,
+			"actions": [
+				{"type": "set_flag", "flag": "m06_wave2_sprung"},
+				{
+					"type": "reveal_units",
+					"units": ["lac_b1", "lac_b2", "lac_b3", "lac_c1", "lac_c2"],
+					"fire_delay": {"base": 25.0, "step": 10.0, "modulo": 4}
+				},
+				{
+					"type": "log_event",
+					"event": "GHOST_SIGNAL_ALERT",
+					"data": {
+						"speaker": "SENSORS — TWILIGHT PINCER",
+						"urgent": true,
+						"text": "Multiple stealth LACs lighting up on BOTH flanks! Five Brotherhood Ash-Wasps converging on RANS Mercury!"
+					}
+				}
+			]
+		},
+		{
+			"id": "m06_wave_3",
+			"time_gte": 510.0,
+			"actions": [
+				{"type": "set_flag", "flag": "m06_wave3_sprung"},
+				{
+					"type": "reveal_units",
+					"units": ["furnace_queen", "lac_h1", "lac_h2"],
+					"unmask": true,
+					"fire_delay": {"base": 22.0, "step": 10.0}
+				},
+				{
+					"type": "log_event",
+					"event": "GHOST_SIGNAL_ALERT",
+					"data": {
+						"speaker": "TACTICAL — MANDATORY TARGET",
+						"urgent": true,
+						"text": "Brotherhood LAC Tender BNS Furnace Queen unmasked behind Ashfall's terminator with two Hunter LACs! Neutralize Furnace Queen to secure Ashfall orbit!"
+					}
+				}
+			]
+		},
+		{
+			"id": "m06_mercury_arrival",
+			"distance_lte": {"a": "rans_mercury", "b": ashfall_lm, "lm": 0.65},
+			"actions": [
+				{"type": "set_flag", "flag": "m06_mercury_arrived"},
+				{"type": "stop_unit", "unit": "rans_mercury", "clear_waypoint": true},
+				{
+					"type": "log_event",
+					"event": "CONVOY_EXTRACTED",
+					"data": {"unit_id": "rans_mercury", "display_name": {"$unit_name": "rans_mercury"}, "extracted": 1, "total": 1}
+				},
+				{
+					"type": "log_event",
+					"when": {"not": {"units_neutralized": ["furnace_queen"]}},
+					"event": "GHOST_SIGNAL_ALERT",
+					"data": {
+						"speaker": "RANS MERCURY (PKT-04)",
+						"urgent": false,
+						"text": "We have reached Ashfall holding orbit! Neutralize BNS Furnace Queen so our shuttles can safely dock with the Governor's tether!"
+					}
+				}
+			]
+		}
+	]
 	s.victory_rules = {
 		"type": "ESCORT_AND_ELIMINATE",
 		"vip_unit_id": "rans_mercury",
@@ -1863,12 +2139,6 @@ static func create_mission_06(glaive_salvos: int = 8):
 		"extract_pos_lm": ashfall_lm,
 		"extract_radius_lm": 0.65,
 		"extract_label": "CINDER I (ASHFALL) ORBITAL INSERTION",
-		"governor_hail_s": 25.0,
-		"wave_1_time_s": 65.0,
-		"wave_2_time_s": 260.0,
-		"wave_3_time_s": 510.0,
-		"wave_1_ids": ["lac_a1", "lac_a2", "lac_a3"],
-		"wave_2_ids": ["lac_b1", "lac_b2", "lac_b3", "lac_c1", "lac_c2"],
-		"wave_3_ids": ["furnace_queen", "lac_h1", "lac_h2"]
+		"vip_arrived_flag": "m06_mercury_arrived"
 	}
 	return s

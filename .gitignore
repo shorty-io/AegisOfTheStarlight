@@ -19,3 +19,9 @@ mono_crash.*.json
 *.log
 .DS_Store
 Thumbs.db
+
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+

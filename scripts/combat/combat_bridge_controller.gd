@@ -8,6 +8,8 @@ extends RefCounted
 const CombatEngineRef = preload("res://scripts/combat/combat_engine.gd")
 const CombatUnitRef = preload("res://scripts/combat/combat_unit.gd")
 const CombatSalvoRef = preload("res://scripts/combat/combat_salvo.gd")
+const MissionScriptRunnerRef = preload("res://scripts/combat/mission_script_runner.gd")
+const VictoryEvaluatorsRef = preload("res://scripts/combat/victory_evaluators.gd")
 
 var engine
 var star_system_data: Resource = null
@@ -29,22 +31,17 @@ var eng_dc_speed_mult: float = 1.0
 var commander_perk_applied: bool = false
 
 var _consumed_event_idx: int = 0
-var _fired_trigger_ids: Dictionary = {}
 var _dry_hint_given: bool = false
-var _orbit_ready_announced: bool = false
-var _hyper_ready_announced: bool = false
-var _reinf_warn_announced: bool = false
-var _reinf_spawned: bool = false
-var _m04_ghost_warned: bool = false
-var _m04_pincer_a_sprung: bool = false
-var _m04_pincer_b_sprung: bool = false
-var _m05_usfn_hailed: bool = false
-var _m05_ambush_sprung: bool = false
-var _m06_governor_hailed: bool = false
-var _m06_wave1_sprung: bool = false
-var _m06_wave2_sprung: bool = false
-var _m06_wave3_sprung: bool = false
-var _m06_mercury_arrived: bool = false
+var _script_runner = null
+var _victory_evaluators = null
+
+# DEPRECATED compatibility shim (bridge_ui dev hotkey writes this):
+# backed by the data-driven mission flag "m06_mercury_arrived".
+var _m06_mercury_arrived: bool:
+	get:
+		return has_mission_flag("m06_mercury_arrived")
+	set(value):
+		set_mission_flag("m06_mercury_arrived", value)
 var _pending_cues: Array[Dictionary] = []
 var _cic_log: Array[Dictionary] = []
 
@@ -57,6 +54,7 @@ static func from_scenario(p_scenario, seed_value: int = 20260301):
 		"flagship_id": p_scenario.flagship_id
 	})
 	ctrl.scenario = p_scenario
+	ctrl._ensure_script_runner()
 	return ctrl
 
 
@@ -293,27 +291,60 @@ func _collect_new_events() -> Array[Dictionary]:
 	return fresh
 
 
+func _ensure_script_runner() -> void:
+	if _script_runner == null:
+		_script_runner = MissionScriptRunnerRef.new()
+	if _victory_evaluators == null:
+		_victory_evaluators = VictoryEvaluatorsRef.new()
+	if _script_runner.scenario != scenario:
+		_script_runner.load_scenario(scenario)
+
+
 func _evaluate_triggers(ev: Dictionary) -> void:
 	if scenario == null:
 		return
-	var etype: String = str(ev.get("type", ""))
-	for trig in scenario.triggers:
-		var tid: String = str(trig.get("id", ""))
-		if _fired_trigger_ids.has(tid):
-			continue
-		if str(trig.get("on_event", "")) == etype:
-			_fired_trigger_ids[tid] = true
-			if str(trig.get("action", "")) == "ALERT_FACTION":
-				var fid: String = str(trig.get("faction_id", ""))
-				var reason: String = str(trig.get("reason", ""))
-				engine.trigger_alert(fid, reason)
-				if not reason.is_empty():
-					_cic_log.append({"time": engine.sim_time, "text": "[MISSION] " + reason, "type": "TRIGGER"})
+	_ensure_script_runner()
+	_script_runner.process_event(self, ev)
+
+
+# --- Mission flags (data-driven trigger state) ---
+
+func has_mission_flag(flag_name: String) -> bool:
+	_ensure_script_runner()
+	return _script_runner.has_flag(flag_name)
+
+
+func set_mission_flag(flag_name: String, value: bool = true) -> void:
+	_ensure_script_runner()
+	_script_runner.set_flag(flag_name, value)
+
+
+func get_mission_flags() -> Dictionary:
+	_ensure_script_runner()
+	return _script_runner.mission_flags.duplicate()
+
+
+func has_trigger_fired(trigger_id: String) -> bool:
+	_ensure_script_runner()
+	return _script_runner.has_fired(trigger_id)
+
+
+func get_script_runner():
+	_ensure_script_runner()
+	return _script_runner
+
+
+func _apply_outcome_result(res: Dictionary) -> void:
+	if res.is_empty() or outcome != "IN_PROGRESS":
+		return
+	outcome = str(res.get("outcome", outcome))
+	outcome_reason = str(res.get("reason", ""))
 
 
 func _evaluate_outcome() -> void:
 	if outcome != "IN_PROGRESS" or scenario == null:
 		return
+	_ensure_script_runner()
 	var flagship = engine.get_unit(flagship_id)
 	if flagship != null and flagship.status == CombatUnitRef.Status.DESTROYED:
 		outcome = "DEFEAT"
@@ -327,7 +358,6 @@ func _evaluate_outcome() -> void:
 		return
 
 	var rules: Dictionary = scenario.victory_rules
-	var rtype: String = str(rules.get("type", ""))
 	# Universal Hyper-Out check when player plots HYPER_OUT and crosses outside the system's hyper-limit
 	if active_intercept_course == "HYPER_OUT" and flagship != null and flagship.is_alive():
 		var f_pos: Vector2 = engine.get_unit_position_lm(flagship_id)
@@ -338,411 +368,17 @@ func _evaluate_outcome() -> void:
 		else:
 			crossed_hl = f_pos.x <= -2.5
 		if crossed_hl:
-			if str(rules.get("type", "")) == "DESTROY_AND_HYPER_OUT":
-				var b_tgt = engine.get_unit(str(rules.get("target_unit_id", "")))
-				if b_tgt != null and b_tgt.status == CombatUnitRef.Status.DESTROYED:
-					var extra_kills: int = 0
-					for uid_k in engine.units:
-						var uk = engine.units[uid_k]
-						if uk.iff == CombatUnitRef.IFF.HOSTILE and uid_k != b_tgt.unit_id and uk.is_neutralized():
-							extra_kills += 1
-					outcome = "VICTORY"
-					outcome_reason = "%s destroyed and Task Force translated safely into hyper! %d/10 protecting Hegemony warships neutralized — Prototype Glaive mass production authorized!" % [b_tgt.display_name, extra_kills]
-				else:
-					outcome = "ESCAPED"
-					outcome_reason = "Task Force translated across the hyper-limit before destroying the primary target."
-			else:
-				outcome = "ESCAPED"
-				outcome_reason = "Task Group translated across the hyper-limit and withdrew from the system."
+			_apply_outcome_result(_victory_evaluators.evaluate_hyper_out(self, rules))
 			return
 
-	match rtype:
-		"ESCORT_AND_ELIMINATE":
-			var vip_id6: String = str(rules.get("vip_unit_id", "rans_mercury"))
-			var mand_id: String = str(rules.get("mandatory_target_id", "furnace_queen"))
-			var orbit_lm: Vector2 = rules.get("extract_pos_lm", Vector2(3.80, 0.50))
-			var orbit_rad: float = float(rules.get("extract_radius_lm", 0.65))
+	# Data-driven mission scripting (timed hails, waves, ambushes, reinforcements, arrivals...)
+	_script_runner.process_tick(self)
+	if outcome != "IN_PROGRESS":
+		return
 
-			var gov_t: float = float(rules.get("governor_hail_s", 25.0))
-			if gov_t > 0.0 and engine.sim_time >= gov_t and not _m06_governor_hailed:
-				_m06_governor_hailed = true
-				engine.log_event("GHOST_SIGNAL_ALERT", {
-					"speaker": "GOVERNOR TAREK SOLIS (ASHFALL)",
-					"voice_id": "ashfall_governor_hail",
-					"urgent": false,
-					"text": "Task Force 14.2, welcome to Cinder! Be advised: Brotherhood of Ashfall militants have hijacked orbital defense LAC hangars and gone dark in the mining belt. Keep RANS Mercury safe!"
-				})
-
-			var w1_t: float = float(rules.get("wave_1_time_s", 65.0))
-			if w1_t > 0.0 and engine.sim_time >= w1_t and not _m06_wave1_sprung:
-				_m06_wave1_sprung = true
-				var w1_ids: Array = rules.get("wave_1_ids", [])
-				var idx1: int = 0
-				for uid1 in w1_ids:
-					var u1 = engine.get_unit(str(uid1))
-					if u1 != null and u1.is_alive():
-						u1.ai_alerted = true
-						u1.drive_state = CombatUnitRef.DriveState.ONLINE
-						u1.visible_on_sensors = true
-						var fire_delay: float = 20.0 + float(idx1) * 8.0
-						u1.strike_reload_ready_time = engine.sim_time + fire_delay
-						u1.ai_next_fire_time = engine.sim_time + fire_delay
-						idx1 += 1
-				engine.log_event("GHOST_SIGNAL_ALERT", {
-					"speaker": "SENSORS — CINDER BELT",
-					"urgent": true,
-					"text": "Three high-G LAC wedges flaring dead ahead! Brotherhood Ash-Wasp Flight Alpha inbound at 820 G!"
-				})
-
-			var w2_t: float = float(rules.get("wave_2_time_s", 260.0))
-			if w2_t > 0.0 and engine.sim_time >= w2_t and not _m06_wave2_sprung:
-				_m06_wave2_sprung = true
-				var w2_ids: Array = rules.get("wave_2_ids", [])
-				var idx2: int = 0
-				for uid2 in w2_ids:
-					var u2 = engine.get_unit(str(uid2))
-					if u2 != null and u2.is_alive():
-						u2.ai_alerted = true
-						u2.drive_state = CombatUnitRef.DriveState.ONLINE
-						u2.visible_on_sensors = true
-						var fire_delay2: float = 25.0 + float(idx2 % 4) * 10.0
-						u2.strike_reload_ready_time = engine.sim_time + fire_delay2
-						u2.ai_next_fire_time = engine.sim_time + fire_delay2
-						idx2 += 1
-				engine.log_event("GHOST_SIGNAL_ALERT", {
-					"speaker": "SENSORS — TWILIGHT PINCER",
-					"urgent": true,
-					"text": "Multiple stealth LACs lighting up on BOTH flanks! Five Brotherhood Ash-Wasps converging on RANS Mercury!"
-				})
-
-			var w3_t: float = float(rules.get("wave_3_time_s", 510.0))
-			if w3_t > 0.0 and engine.sim_time >= w3_t and not _m06_wave3_sprung:
-				_m06_wave3_sprung = true
-				var w3_ids: Array = rules.get("wave_3_ids", [])
-				var idx3: int = 0
-				for uid3 in w3_ids:
-					var u3 = engine.get_unit(str(uid3))
-					if u3 != null and u3.is_alive():
-						u3.ai_alerted = true
-						u3.drive_state = CombatUnitRef.DriveState.ONLINE
-						u3.visible_on_sensors = true
-						u3.unmasked = true
-						var fire_delay3: float = 22.0 + float(idx3) * 10.0
-						u3.strike_reload_ready_time = engine.sim_time + fire_delay3
-						u3.ai_next_fire_time = engine.sim_time + fire_delay3
-						idx3 += 1
-				engine.log_event("GHOST_SIGNAL_ALERT", {
-					"speaker": "TACTICAL — MANDATORY TARGET",
-					"urgent": true,
-					"text": "Brotherhood LAC Tender BNS Furnace Queen unmasked behind Ashfall's terminator with two Hunter LACs! Neutralize Furnace Queen to secure Ashfall orbit!"
-				})
-
-			var vip6 = engine.get_unit(vip_id6)
-			if vip6 == null or vip6.status == CombatUnitRef.Status.DESTROYED:
-				outcome = "DEFEAT"
-				outcome_reason = "RANS Mercury was destroyed before delivering the Republic diplomatic delegation to Cinder I (Ashfall)."
-				return
-
-			var mand_u = engine.get_unit(mand_id)
-			var mand_neutralized: bool = (mand_u != null and mand_u.is_neutralized())
-			var mand_boarded: bool = (mand_u != null and mand_u.boarded)
-
-			if vip6.is_alive() and not _m06_mercury_arrived:
-				var vpos6: Vector2 = engine.get_unit_position_lm(vip_id6)
-				if vpos6.distance_to(orbit_lm) <= orbit_rad:
-					_m06_mercury_arrived = true
-					vip6.waypoint_active = false
-					engine.set_unit_acceleration(vip_id6, PackedFloat64Array([0.0, 0.0]))
-					engine.log_event("CONVOY_EXTRACTED", {
-						"unit_id": vip_id6,
-						"display_name": vip6.display_name,
-						"extracted": 1,
-						"total": 1
-					})
-					if not mand_neutralized:
-						engine.log_event("GHOST_SIGNAL_ALERT", {
-							"speaker": "RANS MERCURY (PKT-04)",
-							"urgent": false,
-							"text": "We have reached Ashfall holding orbit! Neutralize BNS Furnace Queen so our shuttles can safely dock with the Governor's tether!"
-						})
-
-			if _m06_mercury_arrived and mand_neutralized:
-				var lacs_k: int = 0
-				for uid_l in engine.units:
-					var ul = engine.units[uid_l]
-					if ul.iff == CombatUnitRef.IFF.HOSTILE and ul.hull_class == "LAC" and ul.is_neutralized():
-						lacs_k += 1
-				outcome = "VICTORY"
-				outcome_reason = (
-					"RANS Mercury reached Ashfall orbit AND Marine boarding of BNS Furnace Queen captured Vaelor arms manifests! Cinder signs the Alliance Accord (%d/10 LACs neutralized)." % lacs_k
-					if mand_boarded
-					else "RANS Mercury safely delivered the Republic delegation to Ashfall orbit and BNS Furnace Queen is neutralized! Cinder signs the Alliance Accord (%d/10 LACs neutralized)." % lacs_k
-				)
-				return
-		"RESCUE_VIP":
-			var vip_id: String = str(rules.get("vip_unit_id", "usfn_herald"))
-			var extract_lm: Vector2 = rules.get("extract_pos_lm", Vector2(-1.85, 2.35))
-			var extract_rad: float = float(rules.get("extract_radius_lm", 0.75))
-			var hail_t: float = float(rules.get("usfn_hail_s", 20.0))
-			if hail_t > 0.0 and engine.sim_time >= hail_t and not _m05_usfn_hailed:
-				_m05_usfn_hailed = true
-				engine.log_event("GHOST_SIGNAL_ALERT", {
-					"speaker": "USFN ARBITER (CA-01)",
-					"voice_id": "usfn_arbiter_hail",
-					"urgent": false,
-					"text": "Republic vessels, this is USFN Arbiter. Maintain treaty separation — the Federation requires no Alcyone escort in New Geneva."
-				})
-			var ambush_t: float = float(rules.get("ambush_time_s", 70.0))
-			if ambush_t > 0.0 and engine.sim_time >= ambush_t and not _m05_ambush_sprung:
-				_m05_ambush_sprung = true
-				# Pursuit wing just expended their opening ambush salvo destroying USFN Arbiter;
-				# stagger their reload timers so TF 14.2 has a genuine Glaive intercept window.
-				var ambush_reload_offsets: Dictionary = {
-					"raider_dd_1": 50.0,
-					"raider_dd_2": 65.0,
-					"raider_dd_3": 80.0,
-					"raider_bc_1": 60.0,
-					"blocker_bc_1": 65.0,
-					"blocker_bc_2": 80.0
-				}
-				for uid_r in engine.units:
-					var ur = engine.units[uid_r]
-					if ur.iff == CombatUnitRef.IFF.HOSTILE and ur.is_alive():
-						ur.ai_alerted = true
-						var off_s: float = float(ambush_reload_offsets.get(uid_r, 85.0))
-						ur.strike_reload_ready_time = engine.sim_time + off_s
-						ur.ai_next_fire_time = engine.sim_time + off_s
-				# Dramatic Beat 2: point-blank surprise salvo destroys the lead USFN cruiser before TF 14.2 can intervene
-				var doomed_id: String = str(rules.get("doomed_cruiser_id", "usfn_arbiter"))
-				var doomed_u = engine.get_unit(doomed_id)
-				if doomed_u != null and doomed_u.is_alive():
-					doomed_u.port_sidewall_hp = 0.0
-					doomed_u.starboard_sidewall_hp = 0.0
-					doomed_u.hull_hp = 0.0
-					doomed_u.status = CombatUnitRef.Status.DESTROYED
-					engine.set_unit_acceleration(doomed_id, PackedFloat64Array([0.0, 0.0]))
-					engine.log_event("UNIT_DESTROYED", {
-						"unit_id": doomed_id,
-						"display_name": doomed_u.display_name,
-						"killer_id": "raider_bc_1",
-						"weapon": "AMBUSH SALVO",
-						"target_friendly": true
-					})
-				var vip_u = engine.get_unit(vip_id)
-				if vip_u != null and vip_u.is_alive():
-					vip_u.waypoint_m = PackedFloat64Array([
-						extract_lm.x * CombatUnitRef.LIGHT_MINUTE_M,
-						extract_lm.y * CombatUnitRef.LIGHT_MINUTE_M
-					])
-					vip_u.waypoint_active = true
-				engine.log_event("GHOST_SIGNAL_ALERT", {
-					"speaker": "MAYDAY — USFN HERALD",
-					"voice_id": "usfn_herald_mayday",
-					"urgent": true,
-					"text": "Unflagged raiders just destroyed Arbiter! Breaking for the hyper-limit with the Veridian investigators — Republic ships, intercept them!"
-				})
-			var vip = engine.get_unit(vip_id)
-			if vip == null or vip.status == CombatUnitRef.Status.DESTROYED:
-				outcome = "DEFEAT"
-				outcome_reason = "USFN Herald was destroyed before reaching the hyper-limit. No Federal witnesses survived to refute Vaelor's false-flag claims."
-				return
-			if vip.is_alive():
-				var vpos: Vector2 = engine.get_unit_position_lm(vip_id)
-				if vpos.distance_to(extract_lm) <= extract_rad:
-					vip.status = CombatUnitRef.Status.HYPERED_OUT
-					engine.set_unit_acceleration(vip_id, PackedFloat64Array([0.0, 0.0]))
-					engine.log_event("CONVOY_EXTRACTED", {
-						"unit_id": vip_id,
-						"display_name": vip.display_name,
-						"extracted": 1,
-						"total": 1
-					})
-					var boarded_proof: bool = engine.intel_captured
-					var raiders_k: int = 0
-					for uid_k5 in engine.units:
-						var uk5 = engine.units[uid_k5]
-						if uk5.iff == CombatUnitRef.IFF.HOSTILE and uk5.is_neutralized():
-							raiders_k += 1
-					outcome = "VICTORY"
-					outcome_reason = (
-						"USFN Herald escaped into hyper with the Veridian investigators AND captured raider nav-cores prove Vaelor's false flag! (%d/6 raiders neutralized.)" % raiders_k
-						if boarded_proof
-						else "USFN Herald translated safely into hyper with the Veridian investigators! Federal witnesses confirm Republic rescue against unflagged raiders (%d/6 neutralized)." % raiders_k
-					)
-					return
-		"ESCORT_CONVOY":
-			var gate_lm: Vector2 = rules.get("extract_pos_lm", Vector2(-2.6, -11.5))
-			var gate_rad_lm: float = float(rules.get("extract_radius_lm", 0.75))
-			var ghost_t: float = float(rules.get("ghost_warn_s", 45.0))
-			if ghost_t > 0.0 and engine.sim_time >= ghost_t and not _m04_ghost_warned:
-				_m04_ghost_warned = true
-				engine.log_event("GHOST_SIGNAL_ALERT", {
-					"text": "Passive gravitic ghosts detected off the New Geneva transit lane — Hegemony ambush suspected!"
-				})
-			var pincer_a_t: float = float(rules.get("pincer_a_time_s", 140.0))
-			if pincer_a_t > 0.0 and engine.sim_time >= pincer_a_t and not _m04_pincer_a_sprung:
-				_m04_pincer_a_sprung = true
-				for uid_a in rules.get("pincer_a_ids", []):
-					var ua = engine.get_unit(str(uid_a))
-					if ua != null and ua.is_alive():
-						ua.ai_alerted = true
-				engine.log_event("GHOST_SIGNAL_ALERT", {
-					"text": "HEGEMONY AMBUSH PINCER ALPHA UNMASKED! 2 VHN Hammerfall BCs + 2 DDs powering wedges off the eastern flank!"
-				})
-			var pincer_b_t: float = float(rules.get("pincer_b_time_s", 320.0))
-			if pincer_b_t > 0.0 and engine.sim_time >= pincer_b_t and not _m04_pincer_b_sprung:
-				_m04_pincer_b_sprung = true
-				for uid_b in rules.get("pincer_b_ids", []):
-					var ub = engine.get_unit(str(uid_b))
-					if ub != null and ub.is_alive():
-						ub.ai_alerted = true
-				engine.log_event("GHOST_SIGNAL_ALERT", {
-					"text": "SECOND AMBUSH PINCER BETA UNMASKED! 2 more VHN Hammerfall BCs + 2 DDs closing on the Vespera corridor!"
-				})
-			var total_f: int = 0
-			var extracted_f: int = 0
-			var destroyed_f: int = 0
-			var alive_f: int = 0
-			for uid_f in engine.units:
-				var uf = engine.units[uid_f]
-				if uf.iff == CombatUnitRef.IFF.FRIENDLY and uf.hull_class == "FREIGHTER":
-					total_f += 1
-					if uf.is_alive():
-						var fpos_m4: Vector2 = engine.get_unit_position_lm(uid_f)
-						if fpos_m4.distance_to(gate_lm) <= gate_rad_lm:
-							uf.status = CombatUnitRef.Status.HYPERED_OUT
-							engine.set_unit_acceleration(uid_f, PackedFloat64Array([0.0, 0.0]))
-							extracted_f += 1
-							engine.log_event("CONVOY_EXTRACTED", {
-								"unit_id": uid_f,
-								"display_name": uf.display_name,
-								"extracted": extracted_f,
-								"total": total_f
-							})
-						else:
-							alive_f += 1
-					elif uf.status == CombatUnitRef.Status.HYPERED_OUT:
-						extracted_f += 1
-					else:
-						destroyed_f += 1
-			if total_f > 0 and alive_f == 0:
-				var min_vic: int = int(rules.get("min_victory_survivors", 3))
-				var raiders_killed: int = 0
-				for uid_rk in engine.units:
-					var urk = engine.units[uid_rk]
-					if urk.iff == CombatUnitRef.IFF.HOSTILE and urk.is_neutralized():
-						raiders_killed += 1
-				if extracted_f >= min_vic:
-					outcome = "VICTORY"
-					outcome_reason = "%d/%d Caledon electronics freighters safely reached the Vespera Jump Gate! (%d/8 Hegemony raiders neutralized.)" % [
-						extracted_f, total_f, raiders_killed
-					]
-				elif extracted_f >= 1:
-					outcome = "PARTIAL_VICTORY"
-					outcome_reason = "Only %d/%d freighters reached the Vespera Jump Gate — Glaive parts shipment severely depleted (%d/8 raiders neutralized)." % [
-						extracted_f, total_f, raiders_killed
-					]
-				else:
-					outcome = "DEFEAT"
-					outcome_reason = "All %d Caledon electronics freighters were lost before reaching the Vespera Jump Gate." % total_f
-		"DESTROY_AND_HYPER_OUT":
-			var d_tgt = engine.get_unit(str(rules.get("target_unit_id", "")))
-			if d_tgt != null and d_tgt.status == CombatUnitRef.Status.DESTROYED and not _hyper_ready_announced:
-				_hyper_ready_announced = true
-				engine.log_event("HYPER_OUT_READY", {
-					"target_id": d_tgt.unit_id,
-					"target_name": d_tgt.display_name
-				})
-			var warn_s: float = float(rules.get("reinforcement_warn_s", 0.0))
-			var eta_s: float = float(rules.get("reinforcement_eta_s", 0.0))
-			if warn_s > 0.0 and engine.sim_time >= warn_s and not _reinf_warn_announced:
-				_reinf_warn_announced = true
-				engine.log_event("REINFORCEMENTS_WARNING", {
-					"eta_remaining_s": maxf(0.0, eta_s - engine.sim_time)
-				})
-			if eta_s > 0.0 and engine.sim_time >= eta_s and not _reinf_spawned:
-				_reinf_spawned = true
-				var ships_r: Dictionary = preload("res://scripts/resources/ship_data.gd").create_catalog()
-				var flag_p: Vector2 = engine.get_unit_position_lm(flagship_id)
-				for ri in range(2):
-					var r_id: String = "vhn_main_fleet_%d" % (ri + 1)
-					if not engine.units.has(r_id):
-						var s_key: String = "vhn_tyrant_bb" if ri == 0 else "vhn_hammerfall_bc"
-						var r_u = CombatUnitRef.from_ship_data(r_id, ships_r.get(s_key, null), {
-							"display_name": "VHN Tyrant (BB) [MAIN FLEET]" if ri == 0 else "VHN Dreadspire (BC) [MAIN FLEET]",
-							"faction_id": "VHN",
-							"iff": CombatUnitRef.IFF.HOSTILE,
-							"ai_behavior": CombatUnitRef.AIBehavior.RAIDER_CRUISER
-						})
-						if engine._missile_catalog.has("vhn_scythe"):
-							r_u.strike_missile_data = engine._missile_catalog["vhn_scythe"]
-							r_u.strike_range_lm = float(r_u.strike_missile_data.max_range_lm)
-						engine.add_unit(r_u, flag_p + Vector2(6.5, -1.8 if ri == 0 else 1.8), Vector2(-0.015, 0.0))
-				engine.log_event("REINFORCEMENTS_ARRIVED", {"count": 2})
-		"DESTROY_TARGET":
-			var tgt = engine.get_unit(str(rules.get("target_unit_id", "")))
-			if tgt != null and tgt.status == CombatUnitRef.Status.DESTROYED:
-				outcome = "VICTORY"
-				outcome_reason = "Primary objective %s destroyed!" % tgt.display_name
-		"CAPTURE_OR_NEUTRALIZE_TARGET":
-			var tgt_c = engine.get_unit(str(rules.get("target_unit_id", "")))
-			var need_clear: bool = bool(rules.get("require_all_hostiles_neutralized", false))
-			if tgt_c != null and tgt_c.status == CombatUnitRef.Status.HYPERED_OUT:
-				outcome = "FAILED"
-				outcome_reason = "%s escaped via hyper translation — interdiction failed." % tgt_c.display_name
-			elif tgt_c != null and tgt_c.is_neutralized() and (not need_clear or _all_hostiles_neutralized()):
-				if tgt_c.status == CombatUnitRef.Status.SURRENDERED:
-					outcome = "VICTORY"
-					outcome_reason = "%s forced to surrender and secured with intact nav-core!%s" % [tgt_c.display_name, _escaped_suffix()]
-				else:
-					outcome = "PARTIAL_VICTORY"
-					outcome_reason = "%s destroyed; partial wreckage intel recovered.%s" % [tgt_c.display_name, _escaped_suffix()]
-		"NEUTRALIZE_ALL_HOSTILES":
-			var require_orbit: bool = bool(rules.get("require_orbit", false))
-			var reached_orbit: bool = false
-			var orbit_pos: Vector2 = rules.get("orbit_target_lm", Vector2(10.0, 0.0))
-			var orbit_bid: String = str(rules.get("orbit_body_id", ""))
-			if not orbit_bid.is_empty():
-				var b_info: Dictionary = get_body_world_pos_lm(orbit_bid)
-				if b_info.get("found", false):
-					orbit_pos = b_info["world_lm"]
-			if flagship != null and (rules.has("orbit_target_lm") or not orbit_bid.is_empty()):
-				var d_orb: float = engine.get_unit_position_lm(flagship_id).distance_to(orbit_pos)
-				reached_orbit = (d_orb <= float(rules.get("orbit_radius_lm", 1.2)))
-			var hostiles_clear: bool = _all_hostiles_neutralized()
-			if require_orbit:
-				if hostiles_clear and not reached_orbit and not _orbit_ready_announced:
-					_orbit_ready_announced = true
-					var b_name: String = str(rules.get("orbit_body_name", "target planet"))
-					engine.log_event("ORBIT_OBJECTIVE_READY", {
-						"body_id": orbit_bid,
-						"body_name": b_name,
-						"has_surrendered": has_unboarded_surrendered_hostile()
-					})
-				if reached_orbit and (hostiles_clear or not bool(rules.get("require_clear_before_orbit", false))):
-					if engine.intel_captured:
-						outcome = "VICTORY"
-						outcome_reason = "Task Group reached %s orbit with captured Vaelor Hegemony nav-cores!" % str(rules.get("orbit_body_name", "target"))
-					else:
-						outcome = "PARTIAL_VICTORY"
-						outcome_reason = "Task Group reached %s orbit — raiders neutralized, attackers remain UNIDENTIFIED." % str(rules.get("orbit_body_name", "target"))
-			else:
-				if hostiles_clear:
-					if not engine.intel_captured and has_unboarded_surrendered_hostile() and not reached_orbit:
-						return
-					if engine.intel_captured:
-						outcome = "VICTORY"
-						outcome_reason = "Hostile raiders neutralized and Vaelor Hegemony nav-cores captured!"
-					else:
-						outcome = "PARTIAL_VICTORY"
-						outcome_reason = "All raiders neutralized — attackers remain UNIDENTIFIED (no vessel boarded)."
-				elif reached_orbit:
-					outcome = "VICTORY" if engine.intel_captured else "PARTIAL_VICTORY"
-					outcome_reason = (
-						"Task Group reached target orbit with captured nav-cores!"
-						if engine.intel_captured
-						else "Task Group reached target orbit — raiders remain unidentified."
-					)
+	# Pure win/lose evaluation per victory rule type
+	_victory_evaluators.update(self, rules)
+	_apply_outcome_result(_victory_evaluators.evaluate(self, rules))
 
 
 func _all_hostiles_neutralized() -> bool:
@@ -951,7 +587,8 @@ func get_contact_inspector(contact_id: String) -> Dictionary:
 		and dist <= flagship.strike_range_lm
 	)
 	var escort_id: String = _pick_best_strike_escort(contact_id)
-	var scanner_id: String = _pick_best_scanner(contact_id)
+	var scanner_tel: Dictionary = _get_scanner_telemetry(contact_id)
+	var scanner_id: String = str(scanner_tel["scanner_id"])
 	var can_scan: bool = (
 		unit.is_alive()
 		and (unit.iff == CombatUnitRef.IFF.CIVILIAN or unit.iff == CombatUnitRef.IFF.NEUTRAL)
@@ -981,6 +618,10 @@ func get_contact_inspector(contact_id: String) -> Dictionary:
 		"ready_escort_id": escort_id,
 		"can_scan": can_scan,
 		"scanner_id": scanner_id,
+		"scanner_alive": bool(scanner_tel["scanner_alive"]),
+		"scanner_distance_lm": float(scanner_tel["scanner_distance_lm"]),
+		"scanner_range_lm": float(scanner_tel["scanner_range_lm"]),
+		"transponder_scanned": unit.transponder_scanned,
 		"roe_protected": unit.iff == CombatUnitRef.IFF.CIVILIAN or unit.iff == CombatUnitRef.IFF.NEUTRAL
 	}
 
@@ -989,7 +630,8 @@ func issue_strike(
 	target_unit_id: String,
 	launcher_id: String = "",
 	is_tot: bool = false,
-	allow_roe_violation: bool = false
+	allow_roe_violation: bool = false,
+	flight_profile: int = -1
 ) -> Dictionary:
 	var chosen: String = launcher_id
 	if chosen.is_empty():
@@ -998,9 +640,63 @@ func issue_strike(
 		chosen = _pick_best_strike_escort(target_unit_id)
 		if chosen.is_empty():
 			return {"ok": false, "reason": "No friendly escort ready or in missile range."}
-	var res: Dictionary = engine.order_strike(chosen, target_unit_id, is_tot, allow_roe_violation)
+	var prof: int = flight_profile if flight_profile >= 0 else selected_flight_profile
+	var res: Dictionary = engine.order_strike(chosen, target_unit_id, is_tot, allow_roe_violation, prof)
 	_collect_new_events()
 	return res
+
+
+var selected_flight_profile: int = CombatSalvoRef.FlightProfile.SPRINT
+
+
+func set_flight_profile(profile: int) -> void:
+	selected_flight_profile = profile
+
+
+func issue_tot_barrage(target_unit_id: String, allow_roe_violation: bool = false) -> Dictionary:
+	var res: Dictionary = engine.order_tot_barrage(target_unit_id, selected_flight_profile, allow_roe_violation)
+	_collect_new_events()
+	return res
+
+
+func issue_roll_ship(unit_id: String = "") -> Dictionary:
+	var chosen: String = unit_id if not unit_id.is_empty() else flagship_id
+	var res: Dictionary = engine.order_roll_ship(chosen)
+	_collect_new_events()
+	return res
+
+
+func issue_power_posture(posture: int, unit_id: String = "") -> Dictionary:
+	var chosen: String = unit_id if not unit_id.is_empty() else flagship_id
+	var res: Dictionary = engine.set_power_posture(chosen, posture)
+	_collect_new_events()
+	return res
+
+
+func issue_escort_stance(unit_id: String, stance: int) -> Dictionary:
+	var res: Dictionary = engine.set_escort_stance(unit_id, stance)
+	_collect_new_events()
+	return res
+
+
+func get_friendly_escorts() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for uid in engine.units:
+		if uid == flagship_id:
+			continue
+		var u = engine.units[uid]
+		if u.iff == CombatUnitRef.IFF.FRIENDLY and engine.is_player_faction(u) and u.ai_behavior == CombatUnitRef.AIBehavior.FORMATION_ESCORT:
+			out.append({
+				"unit_id": uid,
+				"display_name": u.display_name,
+				"hull_class": u.hull_class,
+				"alive": u.is_alive(),
+				"hull_pct": (u.hull_hp / maxf(1.0, u.max_hull_hp)) * 100.0,
+				"stance": u.escort_stance,
+				"stance_name": u.get_escort_stance_name(),
+				"salvos": u.strike_salvos_remaining
+			})
+	return out
 
 
 func issue_counter_missile(target_salvo_id: String, launcher_id: String = "") -> Dictionary:
@@ -1255,14 +951,16 @@ func get_vip_status() -> Dictionary:
 	var alive: bool = false
 	var extracted: bool = false
 	if vip != null:
-		extracted = (vip.status == CombatUnitRef.Status.HYPERED_OUT) or (rtype == "ESCORT_AND_ELIMINATE" and _m06_mercury_arrived)
+		extracted = (vip.status == CombatUnitRef.Status.HYPERED_OUT) or (
+			rtype == "ESCORT_AND_ELIMINATE" and has_mission_flag(str(scenario.victory_rules.get("vip_arrived_flag", "vip_arrived")))
+		)
 		alive = vip.is_alive()
 		hp_pct = (vip.hull_hp / maxf(1.0, vip.max_hull_hp)) * 100.0
 		if alive:
 			dist_lm = engine.get_unit_position_lm(vip_id).distance_to(extract_lm)
 	var out: Dictionary = {
 		"active": true,
-		"ambush_triggered": _m05_ambush_sprung if rtype == "RESCUE_VIP" else true,
+		"ambush_triggered": has_mission_flag(str(scenario.victory_rules.get("ambush_flag", "ambush_sprung"))) if rtype == "RESCUE_VIP" else true,
 		"vip_id": vip_id,
 		"display_name": vip.display_name if vip != null else "VIP Picket",
 		"alive": alive,
@@ -1485,7 +1183,7 @@ func _pick_best_strike_escort(target_unit_id: String) -> String:
 		if uid == flagship_id:
 			continue
 		var u = engine.units[uid]
-		if u.iff == CombatUnitRef.IFF.FRIENDLY and str(u.faction_id) == "RANS" and u.can_fire_strike(engine.sim_time):
+		if u.iff == CombatUnitRef.IFF.FRIENDLY and engine.is_player_faction(u) and u.can_fire_strike(engine.sim_time):
 			var d: float = engine.distance_lm(uid, target_unit_id)
 			if d <= u.strike_range_lm and d < best_dist:
 				best_dist = d
@@ -1499,7 +1197,7 @@ func _pick_best_cm_launcher() -> String:
 		if uid == flagship_id:
 			continue
 		var u = engine.units[uid]
-		if u.iff == CombatUnitRef.IFF.FRIENDLY and str(u.faction_id) == "RANS" and u.can_fire_cm(engine.sim_time):
+		if u.iff == CombatUnitRef.IFF.FRIENDLY and engine.is_player_faction(u) and u.can_fire_cm(engine.sim_time):
 			return uid
 	var flag = engine.get_unit(flagship_id)
 	if flag != null and flag.can_fire_cm(engine.sim_time):
@@ -1507,17 +1205,33 @@ func _pick_best_cm_launcher() -> String:
 	return ""
 
 
-func _pick_best_scanner(target_unit_id: String) -> String:
-	var best_id: String = ""
-	var best_dist: float = INF
+func _get_scanner_telemetry(target_unit_id: String) -> Dictionary:
+	var best_in_range_id: String = ""
+	var best_in_range_dist: float = INF
+	var nearest_dist: float = INF
+	var nearest_range: float = 4.0
+	var any_alive: bool = false
 	for uid in engine.units:
 		var u = engine.units[uid]
 		if u.iff == CombatUnitRef.IFF.FRIENDLY and u.is_alive() and u.has_transponder_scanner:
+			any_alive = true
 			var d: float = engine.distance_lm(uid, target_unit_id)
-			if d <= u.transponder_scanner_range_lm and d < best_dist:
-				best_dist = d
-				best_id = uid
-	return best_id
+			if d < nearest_dist:
+				nearest_dist = d
+				nearest_range = u.transponder_scanner_range_lm
+			if d <= u.transponder_scanner_range_lm and d < best_in_range_dist:
+				best_in_range_dist = d
+				best_in_range_id = uid
+	return {
+		"scanner_id": best_in_range_id,
+		"scanner_alive": any_alive,
+		"scanner_distance_lm": nearest_dist if any_alive else 0.0,
+		"scanner_range_lm": nearest_range
+	}
+
+
+func _pick_best_scanner(target_unit_id: String) -> String:
+	return str(_get_scanner_telemetry(target_unit_id)["scanner_id"])
 
 
 func _event_to_cinematic_cue(ev: Dictionary) -> Dictionary:
@@ -1594,7 +1308,31 @@ func _event_to_cic_line(ev: Dictionary) -> String:
 	var d: Dictionary = ev.get("data", {})
 	match etype:
 		"STRIKE_LAUNCHED":
-			return "[TACTICAL] Salvo %s launched (%d msl): %s -> %s" % [d.get("salvo_id", ""), int(d.get("count", 0)), d.get("launcher_id", ""), d.get("target_id", "")]
+			var p_tag: String = str(d.get("flight_profile", "SPRINT"))
+			var extra_tag: String = (" [%s]" % p_tag) if p_tag != "SPRINT" else ""
+			if bool(d.get("is_tot", false)):
+				extra_tag += " [ToT]"
+			return "[TACTICAL] Salvo %s%s launched (%d msl): %s -> %s" % [d.get("salvo_id", ""), extra_tag, int(d.get("count", 0)), d.get("launcher_id", ""), d.get("target_id", "")]
+		"TOT_BARRAGE_ORDERED":
+			return "[TACTICAL] TIME-ON-TARGET BARRAGE on %s (%d firing now, %d staggered, impact in %.0fs)!" % [d.get("target_name", ""), int(d.get("launched_now", 0)), int(d.get("queued", 0)), float(d.get("eta_s", 0.0))]
+		"COLD_COAST_REVEALED":
+			if bool(d.get("is_friendly", false)):
+				return "[TACTICAL] Cold Coast salvo %s terminal pop-up ignition at %.2f lm!" % [d.get("salvo_id", ""), float(d.get("range_lm", 0.0))]
+			return "[SENSORS] ALERT: Hostile Cold Coast salvo %s just ignited terminal drives at %.2f lm!" % [d.get("salvo_id", ""), float(d.get("range_lm", 0.0))]
+		"THROAT_SHOT_HIT":
+			return "[CRITICAL] THROAT SHOT on %s — sidewalls bypassed (%.0f direct hull damage)!" % [d.get("target_name", d.get("target_id", "")), float(d.get("hull_damage", 0.0))]
+		"ROLL_INITIATED":
+			return "[HELM] %s rolling 180° to present %s sidewall (%.0fs)..." % [d.get("display_name", ""), d.get("target_aspect", ""), float(d.get("duration_s", 8.0))]
+		"ROLL_COMPLETE":
+			return "[HELM] %s roll complete — %s sidewall engaged, broadside tubes unmasked." % [d.get("display_name", ""), d.get("aspect", "")]
+		"POWER_POSTURE_CHANGED":
+			return "[ENGINEERING] %s reactor posture set to %s." % [d.get("display_name", ""), d.get("posture_name", "")]
+		"REACTOR_OVERHEAT":
+			return "[ENGINEERING] WARNING: %s reactor overheated! Dropping to BALANCED until cooled." % d.get("display_name", "")
+		"REACTOR_COOLED":
+			return "[ENGINEERING] %s reactor back within thermal limits — postures available." % d.get("display_name", "")
+		"ESCORT_STANCE_CHANGED":
+			return "[FLAG] %s tasked to %s stance." % [d.get("display_name", ""), d.get("stance_name", "")]
 		"CM_LAUNCHED":
 			if bool(d.get("is_friendly", true)):
 				return "[DEFENSE] Counter-missile salvo %s (%d CM) engaging %s" % [d.get("salvo_id", ""), int(d.get("count", 0)), d.get("target_salvo_id", "")]

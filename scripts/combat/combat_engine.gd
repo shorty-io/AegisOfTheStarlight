@@ -9,17 +9,19 @@ extends RefCounted
 const SimulationManager = preload("res://scripts/simulation_manager.gd")
 const TacticalMath = preload("res://scripts/tactical_math.gd")
 const MissileData = preload("res://scripts/resources/missile_data.gd")
+const CombatConstantsRef = preload("res://scripts/combat/combat_constants.gd")
 const CombatUnitRef = preload("res://scripts/combat/combat_unit.gd")
 const CombatSalvoRef = preload("res://scripts/combat/combat_salvo.gd")
 const AIControllerRef = preload("res://scripts/combat/ai_controller.gd")
 
-const LIGHT_SPEED_MPS: float = 299792458.0
-const LIGHT_MINUTE_M: float = LIGHT_SPEED_MPS * 60.0
-const BACKGROUND_SENSOR_NOISE: float = 1.5
-const CM_INTERCEPT_RADIUS_M: float = 0.06 * LIGHT_MINUTE_M
-const CM_MIN_RANGE_LM: float = 0.45
-const STRIKE_IMPACT_RADIUS_M: float = 0.05 * LIGHT_MINUTE_M
+const LIGHT_SPEED_MPS: float = CombatConstantsRef.LIGHT_SPEED_MPS
+const LIGHT_MINUTE_M: float = CombatConstantsRef.LIGHT_MINUTE_M
+const BACKGROUND_SENSOR_NOISE: float = CombatConstantsRef.BACKGROUND_SENSOR_NOISE
+const CM_INTERCEPT_RADIUS_M: float = CombatConstantsRef.CM_INTERCEPT_RADIUS_M
+const CM_MIN_RANGE_LM: float = CombatConstantsRef.CM_MIN_RANGE_LM
+const STRIKE_IMPACT_RADIUS_M: float = CombatConstantsRef.STRIKE_IMPACT_RADIUS_M
 
+var player_faction_id: String = CombatConstantsRef.DEFAULT_PLAYER_FACTION_ID
 var sim: SimulationManager
 var ai: RefCounted
 var rng: RandomNumberGenerator
@@ -36,6 +38,8 @@ var sim_time: float = 0.0
 var fixed_step_seconds: float = 0.5
 
 var _next_salvo_seq: int = 1
+var _next_tot_seq: int = 1
+var _pending_tot_launches: Array[Dictionary] = []
 var _missile_catalog: Dictionary = {}
 
 
@@ -129,6 +133,10 @@ func are_hostile(a, b) -> bool:
 		(a.iff == CombatUnitRef.IFF.FRIENDLY and b.iff == CombatUnitRef.IFF.HOSTILE)
 		or (a.iff == CombatUnitRef.IFF.HOSTILE and b.iff == CombatUnitRef.IFF.FRIENDLY)
 	)
+
+
+func is_player_faction(unit) -> bool:
+	return unit != null and str(unit.faction_id) == player_faction_id
 
 
 func log_event(event_type: String, payload: Dictionary = {}) -> void:
@@ -419,16 +427,150 @@ func scan_transponder(scanner_id: String, target_unit_id: String) -> Dictionary:
 	return {"ok": true, "spoofed": false, "unmasked": false, "target_id": target_unit_id}
 
 
+func order_roll_ship(unit_id: String) -> Dictionary:
+	var u = units.get(unit_id, null)
+	if u == null or not u.is_alive():
+		return {"ok": false, "reason": "Unit unavailable."}
+	if u.hull_class == "STATION":
+		return {"ok": false, "reason": "Stations cannot roll."}
+	if u.is_rolling():
+		return {"ok": false, "reason": "Ship is already rolling (%.1fs remaining)." % u.roll_remaining_s}
+	var target_aspect: int = CombatUnitRef.Aspect.PORT
+	if u.presented_aspect == CombatUnitRef.Aspect.PORT:
+		target_aspect = CombatUnitRef.Aspect.STARBOARD
+	elif u.presented_aspect == CombatUnitRef.Aspect.STARBOARD:
+		target_aspect = CombatUnitRef.Aspect.PORT
+	else:
+		target_aspect = CombatUnitRef.Aspect.PORT if u.port_sidewall_hp >= u.starboard_sidewall_hp else CombatUnitRef.Aspect.STARBOARD
+	u.roll_target_aspect = target_aspect
+	u.roll_remaining_s = u.roll_duration_s
+	var side_name: String = "PORT" if target_aspect == CombatUnitRef.Aspect.PORT else "STARBOARD"
+	log_event("ROLL_INITIATED", {
+		"unit_id": unit_id,
+		"display_name": u.display_name,
+		"target_aspect": side_name,
+		"duration_s": u.roll_duration_s
+	})
+	return {"ok": true, "target_aspect": side_name, "duration_s": u.roll_duration_s}
+
+
+func set_power_posture(unit_id: String, posture: int) -> Dictionary:
+	var u = units.get(unit_id, null)
+	if u == null or not u.is_alive():
+		return {"ok": false, "reason": "Unit unavailable."}
+	if posture != CombatUnitRef.PowerPosture.BALANCED and u.reactor_overheated:
+		return {"ok": false, "reason": "REACTOR OVERHEATED: Cooling down (%.0f%% heat)." % u.reactor_heat}
+	u.power_posture = posture
+	log_event("POWER_POSTURE_CHANGED", {
+		"unit_id": unit_id,
+		"display_name": u.display_name,
+		"posture": posture,
+		"posture_name": u.get_power_posture_name()
+	})
+	return {"ok": true, "posture": posture, "posture_name": u.get_power_posture_name()}
+
+
+func set_escort_stance(unit_id: String, stance: int) -> Dictionary:
+	var u = units.get(unit_id, null)
+	if u == null or not u.is_alive():
+		return {"ok": false, "reason": "Escort unavailable."}
+	u.escort_stance = stance
+	if stance == CombatUnitRef.EscortStance.FORWARD_PICKET:
+		u.sensor_mode = CombatUnitRef.SensorMode.ACTIVE
+	else:
+		u.sensor_mode = CombatUnitRef.SensorMode.PASSIVE
+	log_event("ESCORT_STANCE_CHANGED", {
+		"unit_id": unit_id,
+		"display_name": u.display_name,
+		"stance": stance,
+		"stance_name": u.get_escort_stance_name()
+	})
+	return {"ok": true, "stance": stance, "stance_name": u.get_escort_stance_name()}
+
+
+func order_tot_barrage(
+	target_unit_id: String,
+	flight_profile: int = CombatSalvoRef.FlightProfile.SPRINT,
+	allow_roe_violation: bool = false
+) -> Dictionary:
+	var target = units.get(target_unit_id, null)
+	if target == null or not target.is_alive():
+		return {"ok": false, "reason": "Target unavailable."}
+	var candidates: Array[Dictionary] = []
+	var max_flight_s: float = 0.0
+	for uid in units:
+		var u = units[uid]
+		if u.iff != CombatUnitRef.IFF.FRIENDLY or not is_player_faction(u) or not u.is_alive():
+			continue
+		if not u.can_fire_strike(sim_time) or not u.is_broadside_unmasked():
+			continue
+		var d_lm: float = distance_lm(uid, target_unit_id)
+		if d_lm > u.strike_range_lm:
+			continue
+		var mdata: Resource = u.strike_missile_data if u.strike_missile_data != null else _missile_catalog.get("rans_starlance", null)
+		var base_spd: float = (float(mdata.speed_c) if mdata != null else 0.40) * LIGHT_SPEED_MPS
+		var spd: float = base_spd * (0.78 if flight_profile == CombatSalvoRef.FlightProfile.COLD_COAST else 1.0)
+		var eta_s: float = maxf(4.0, (d_lm * LIGHT_MINUTE_M) / maxf(1.0, spd))
+		candidates.append({"unit_id": uid, "eta_s": eta_s})
+		max_flight_s = maxf(max_flight_s, eta_s)
+
+	if candidates.is_empty():
+		return {"ok": false, "reason": "No friendly ships ready & in range for Time-on-Target barrage."}
+
+	var tot_id: String = "tot_%03d" % _next_tot_seq
+	_next_tot_seq += 1
+	var launched_now: int = 0
+	var queued_count: int = 0
+	for c in candidates:
+		var uid: String = str(c["unit_id"])
+		var delay_s: float = maxf(0.0, max_flight_s - float(c["eta_s"]))
+		if delay_s <= 0.75:
+			var res: Dictionary = order_strike(uid, target_unit_id, true, allow_roe_violation, flight_profile, false, tot_id)
+			if res.get("ok", false):
+				launched_now += 1
+		else:
+			_pending_tot_launches.append({
+				"launcher_id": uid,
+				"target_id": target_unit_id,
+				"fire_time": sim_time + delay_s,
+				"flight_profile": flight_profile,
+				"allow_roe": allow_roe_violation,
+				"tot_group_id": tot_id
+			})
+			queued_count += 1
+
+	log_event("TOT_BARRAGE_ORDERED", {
+		"tot_group_id": tot_id,
+		"target_id": target_unit_id,
+		"target_name": target.display_name,
+		"launched_now": launched_now,
+		"queued": queued_count,
+		"eta_s": max_flight_s
+	})
+	return {
+		"ok": (launched_now + queued_count) > 0,
+		"tot_group_id": tot_id,
+		"launched_now": launched_now,
+		"queued": queued_count,
+		"eta_s": max_flight_s
+	}
+
+
 func order_strike(
 	launcher_id: String,
 	target_unit_id: String,
 	is_tot: bool = false,
-	allow_roe_violation: bool = false
+	allow_roe_violation: bool = false,
+	flight_profile: int = CombatSalvoRef.FlightProfile.SPRINT,
+	is_feint: bool = false,
+	tot_group_id: String = ""
 ) -> Dictionary:
 	var launcher = units.get(launcher_id, null)
 	var target = units.get(target_unit_id, null)
 	if launcher == null or target == null:
 		return {"ok": false, "reason": "Unknown launcher or target."}
+	if launcher.is_rolling():
+		return {"ok": false, "reason": "SHIP ROLLING: Broadside launchers locked for %.1fs." % launcher.roll_remaining_s}
 	if not launcher.can_fire_strike(sim_time):
 		return {"ok": false, "reason": "Strike tubes reloading or magazine empty."}
 	if not launcher.is_broadside_unmasked():
@@ -458,9 +600,13 @@ func order_strike(
 	if mdata == null:
 		mdata = _missile_catalog.get("rans_starlance" if launcher.iff == CombatUnitRef.IFF.FRIENDLY else "vhn_iron_pike", null)
 
-	var missile_speed_mps: float = (float(mdata.speed_c) if mdata != null else 0.40) * LIGHT_SPEED_MPS
+	var base_speed_mps: float = (float(mdata.speed_c) if mdata != null else 0.40) * LIGHT_SPEED_MPS
+	var speed_mult: float = 0.78 if flight_profile == CombatSalvoRef.FlightProfile.COLD_COAST else 1.0
+	var missile_speed_mps: float = base_speed_mps * speed_mult
 	var base_prob: float = float(mdata.base_hit_probability) if mdata != null else 0.78
 	var warhead_dmg: float = float(mdata.warhead_damage) if mdata != null else 34.0
+	if is_feint:
+		warhead_dmg *= 0.55
 	var armor_pen: float = float(mdata.armor_penetration) if mdata != null else 0.40
 	var pn_nav: float = float(mdata.pn_navigation_constant) if mdata != null else 3.2
 	var max_lat_accel: float = float(mdata.max_lateral_acceleration_mps2) if mdata != null else 400000.0
@@ -504,11 +650,17 @@ func order_strike(
 	salvo.launch_time = sim_time
 	salvo.hit_probability = hit_prob
 	salvo.is_tot = is_tot
+	salvo.tot_group_id = tot_group_id
+	salvo.flight_profile = CombatSalvoRef.FlightProfile.FEINT if is_feint else flight_profile
+	salvo.is_feint = is_feint
+	salvo.revealed_terminal = (flight_profile != CombatSalvoRef.FlightProfile.COLD_COAST)
 	salvo.origin_m = PackedFloat64Array([lp[0], lp[1]])
 
-	# Hostile launches are subject to light-speed report delay to the friendly flagship
+	# Hostile launches are subject to light-speed report delay; Cold Coast stays dark until terminal pop-up!
 	if salvo.is_friendly:
 		salvo.report_time = sim_time
+	elif flight_profile == CombatSalvoRef.FlightProfile.COLD_COAST and dist > salvo.coast_reveal_range_lm:
+		salvo.report_time = INF
 	else:
 		var obs_id: String = _get_flagship_id()
 		var obs_dist_m: float = distance_lm(launcher_id, obs_id) * LIGHT_MINUTE_M if not obs_id.is_empty() else 0.0
@@ -517,8 +669,8 @@ func order_strike(
 	var active_tubes: int = launcher.get_active_strike_tubes()
 	if active_tubes <= 0:
 		return {"ok": false, "reason": "All missile tubes out of order — repair in Engineering."}
-	var salvo_count: int = active_tubes * (2 if is_tot and launcher.strike_salvos_remaining >= 2 else 1)
-	var salvos_consumed: int = 2 if (is_tot and launcher.strike_salvos_remaining >= 2) else 1
+	var salvo_count: int = 2 if is_feint else (active_tubes * (2 if is_tot and tot_group_id.is_empty() and launcher.strike_salvos_remaining >= 2 else 1))
+	var salvos_consumed: int = 0 if is_feint else (2 if (is_tot and tot_group_id.is_empty() and launcher.strike_salvos_remaining >= 2) else 1)
 	var perp_x: float = -dir_y
 	var perp_y: float = dir_x
 	var spread_m: float = 0.015 * LIGHT_MINUTE_M
@@ -549,7 +701,8 @@ func order_strike(
 		})
 
 	launcher.strike_salvos_remaining = maxi(0, launcher.strike_salvos_remaining - salvos_consumed)
-	launcher.strike_reload_ready_time = sim_time + launcher.strike_reload_seconds
+	var reload_mult: float = 1.35 if (launcher.power_posture == CombatUnitRef.PowerPosture.BRACE_PD and not launcher.reactor_overheated) else 1.0
+	launcher.strike_reload_ready_time = sim_time + (10.0 if is_feint else launcher.strike_reload_seconds * reload_mult)
 	# Firing a salvo lights up the launcher on gravitic/thermal sensors for 4 minutes (closes dark-firing loophole!)
 	launcher.weapon_flare_until = maxf(launcher.weapon_flare_until, sim_time + 240.0)
 	if not launcher.visible_on_sensors:
@@ -563,6 +716,8 @@ func order_strike(
 		"target_id": target_unit_id,
 		"count": salvo_count,
 		"is_tot": is_tot,
+		"flight_profile": salvo.get_profile_name(),
+		"is_feint": is_feint,
 		"hit_probability": hit_prob
 	})
 	return {"ok": true, "salvo": salvo}
@@ -657,14 +812,14 @@ func order_counter_missile(launcher_id: String, target_salvo_id: String) -> Dict
 	salvos.append(cm_salvo)
 
 	var cm_tgt_launcher = units.get(target_salvo.launcher_id, null) if target_salvo != null else null
-	var cm_tgt_is_player_tf: bool = (cm_tgt_launcher == null or str(cm_tgt_launcher.faction_id) == "RANS")
+	var cm_tgt_is_player_tf: bool = (cm_tgt_launcher == null or is_player_faction(cm_tgt_launcher))
 	log_event("CM_LAUNCHED", {
 		"salvo_id": cm_salvo.salvo_id,
 		"launcher_id": launcher_id,
 		"launcher_name": launcher.display_name,
 		"launcher_faction": str(launcher.faction_id),
 		"is_friendly": cm_salvo.is_friendly,
-		"is_player_tf": str(launcher.faction_id) == "RANS",
+		"is_player_tf": is_player_faction(launcher),
 		"target_is_player_tf": cm_tgt_is_player_tf,
 		"target_salvo_id": target_salvo_id,
 		"count": cm_count
@@ -729,6 +884,35 @@ func _on_before_physics_step() -> void:
 		if u.ew_decoy_active_remaining > 0.0:
 			u.ew_decoy_active_remaining = maxf(0.0, u.ew_decoy_active_remaining - dt)
 
+		# Advance Roll Ship maneuver (swaps sidewall at halfway point, unmasks tubes on finish)
+		if u.roll_remaining_s > 0.0:
+			var prev_rem: float = u.roll_remaining_s
+			u.roll_remaining_s = maxf(0.0, u.roll_remaining_s - dt)
+			if prev_rem > (u.roll_duration_s * 0.5) and u.roll_remaining_s <= (u.roll_duration_s * 0.5):
+				u.presented_aspect = u.roll_target_aspect
+			if u.roll_remaining_s <= 0.0:
+				u.presented_aspect = u.roll_target_aspect
+				log_event("ROLL_COMPLETE", {
+					"unit_id": uid,
+					"display_name": u.display_name,
+					"aspect": "PORT" if u.presented_aspect == CombatUnitRef.Aspect.PORT else "STARBOARD"
+				})
+
+		# Advance Reactor Power Posture heat & overheat protection
+		if u.power_posture == CombatUnitRef.PowerPosture.BRACE_PD and not u.reactor_overheated:
+			u.reactor_heat = minf(100.0, u.reactor_heat + 5.5 * dt)
+		elif u.power_posture == CombatUnitRef.PowerPosture.FLANK_BURN and not u.reactor_overheated:
+			u.reactor_heat = minf(100.0, u.reactor_heat + 4.5 * dt)
+		else:
+			u.reactor_heat = maxf(0.0, u.reactor_heat - 4.5 * dt)
+		if u.reactor_heat >= 100.0 and not u.reactor_overheated:
+			u.reactor_overheated = true
+			u.power_posture = CombatUnitRef.PowerPosture.BALANCED
+			log_event("REACTOR_OVERHEAT", {"unit_id": uid, "display_name": u.display_name})
+		elif u.reactor_overheated and u.reactor_heat <= 55.0:
+			u.reactor_overheated = false
+			log_event("REACTOR_COOLED", {"unit_id": uid, "display_name": u.display_name})
+
 		# Complete gravity wedge spin-up once timer elapses
 		if u.drive_state == CombatUnitRef.DriveState.SPINNING_UP and u.wedge_ready_time >= 0.0 and sim_time >= u.wedge_ready_time:
 			u.drive_state = CombatUnitRef.DriveState.ONLINE
@@ -738,16 +922,35 @@ func _on_before_physics_step() -> void:
 
 		# Intact/stressed sidewalls (> 0 HP) recover slowly; collapsed sidewalls (0 HP) have blown emitter nodes and do NOT passively regen!
 		if u.sidewall_regen_per_s > 0.0 and u.is_drive_online():
+			var regen_mult: float = 2.0 if (u.power_posture == CombatUnitRef.PowerPosture.BRACE_PD and not u.reactor_overheated) else 1.0
 			if u.port_sidewall_hp > 0.0 and u.port_sidewall_hp < u.max_sidewall_hp:
-				u.port_sidewall_hp = minf(u.max_sidewall_hp, u.port_sidewall_hp + u.sidewall_regen_per_s * dt)
+				u.port_sidewall_hp = minf(u.max_sidewall_hp, u.port_sidewall_hp + u.sidewall_regen_per_s * regen_mult * dt)
 			if u.starboard_sidewall_hp > 0.0 and u.starboard_sidewall_hp < u.max_sidewall_hp:
-				u.starboard_sidewall_hp = minf(u.max_sidewall_hp, u.starboard_sidewall_hp + u.sidewall_regen_per_s * dt)
+				u.starboard_sidewall_hp = minf(u.max_sidewall_hp, u.starboard_sidewall_hp + u.sidewall_regen_per_s * regen_mult * dt)
 
 		if u.ai_behavior == CombatUnitRef.AIBehavior.PLAYER_CONTROLLED:
 			_update_player_waypoint(u)
 		else:
 			ai.update_unit(self, u, dt)
 			_update_sensor_visibility(u)
+
+	# 1b. Fire any queued Time-on-Target staggered launches
+	if not _pending_tot_launches.is_empty():
+		var still_pending: Array[Dictionary] = []
+		for item in _pending_tot_launches:
+			if sim_time >= float(item["fire_time"]):
+				order_strike(
+					str(item["launcher_id"]),
+					str(item["target_id"]),
+					true,
+					bool(item.get("allow_roe", false)),
+					int(item.get("flight_profile", CombatSalvoRef.FlightProfile.SPRINT)),
+					false,
+					str(item.get("tot_group_id", ""))
+				)
+			else:
+				still_pending.append(item)
+		_pending_tot_launches = still_pending
 
 	# 2. Close-range energy weapons (<= energy_range_lm)
 	_tick_energy_weapons(dt)
@@ -819,8 +1022,9 @@ func _update_player_waypoint(unit) -> void:
 	var ax: float = dx * kp - vel[0] * kd
 	var ay: float = dy * kp - vel[1] * kd
 	var mag: float = sqrt(ax * ax + ay * ay)
-	if mag > unit.max_acceleration_mps2 and mag > 1.0e-9:
-		var scale: float = unit.max_acceleration_mps2 / mag
+	var eff_accel: float = unit.get_effective_max_acceleration()
+	if mag > eff_accel and mag > 1.0e-9:
+		var scale: float = eff_accel / mag
 		ax *= scale
 		ay *= scale
 	set_unit_acceleration(unit.unit_id, PackedFloat64Array([ax, ay]))
@@ -839,7 +1043,7 @@ func _tick_energy_weapons(dt: float) -> void:
 			or a.ai_behavior == CombatUnitRef.AIBehavior.COLD_DOCKED
 		):
 			continue
-		var eff_range: float = minf(a.energy_range_lm, 0.85)
+		var eff_range: float = minf(a.energy_range_lm, CombatConstantsRef.ENERGY_MAX_RANGE_LM)
 		for j in range(unit_ids.size()):
 			if i == j:
 				continue
@@ -917,6 +1121,18 @@ func _tick_strike_salvo(salvo, dt: float) -> void:
 		var dist_m: float = sqrt(new_dx * new_dx + new_dy * new_dy)
 		m["eta_time"] = sim_time + dist_m / maxf(1.0, speed_mps)
 
+		# Cold Coast terminal pop-up reveal once within coast_reveal_range_lm
+		if not salvo.revealed_terminal and (dist_m / LIGHT_MINUTE_M) <= salvo.coast_reveal_range_lm:
+			salvo.revealed_terminal = true
+			if not salvo.is_friendly and is_inf(salvo.report_time):
+				salvo.report_time = sim_time
+			log_event("COLD_COAST_REVEALED", {
+				"salvo_id": salvo.salvo_id,
+				"is_friendly": salvo.is_friendly,
+				"target_id": target.unit_id,
+				"range_lm": dist_m / LIGHT_MINUTE_M
+			})
+
 		if dist_m <= STRIKE_IMPACT_RADIUS_M:
 			_resolve_strike_impact(salvo, m, target)
 
@@ -924,7 +1140,7 @@ func _tick_strike_salvo(salvo, dt: float) -> void:
 		salvo.resolved_logged = true
 		var sc: Dictionary = salvo.get_counts()
 		var strike_launcher = units.get(salvo.launcher_id, null)
-		var strike_is_player_tf: bool = (strike_launcher == null or str(strike_launcher.faction_id) == "RANS")
+		var strike_is_player_tf: bool = (strike_launcher == null or is_player_faction(strike_launcher))
 		log_event("STRIKE_SALVO_RESOLVED", {
 			"salvo_id": salvo.salvo_id,
 			"launcher_id": salvo.launcher_id,
@@ -955,9 +1171,13 @@ func _resolve_strike_impact(salvo, missile: Dictionary, target) -> void:
 		missile["status"] = CombatSalvoRef.MissileStatus.MISSED
 		return
 
-	# Layer 2: Point Defense (including nearby allied escort PD screen bonus)
+	# Layer 2: Point Defense (including nearby allied escort PD screen bonus, ToT saturation & Cold Coast surprise)
 	var screen_bonus: float = _compute_pd_screen_bonus(target)
 	var pd_evasion: float = float(salvo.missile_data.pd_evasion) if salvo.missile_data != null else 0.0
+	if salvo.flight_profile == CombatSalvoRef.FlightProfile.COLD_COAST:
+		pd_evasion += 0.10
+	if salvo.is_tot or _is_tot_saturated_on_target(salvo, target.unit_id):
+		pd_evasion += 0.20
 	var pd_prob: float = clampf(target.get_effective_pd_probability(screen_bonus) - pd_evasion, 0.0, 0.90)
 	if rng.randf() < pd_prob:
 		missile["status"] = CombatSalvoRef.MissileStatus.PD_KILLED
@@ -968,13 +1188,15 @@ func _resolve_strike_impact(salvo, missile: Dictionary, target) -> void:
 		})
 		return
 
-	# Layer 3: Sidewall Aspect -> Armor -> Hull & Subsystems
+	# Layer 3: Bow/Stern Throat Geometry + Sidewall Aspect -> Armor -> Hull & Subsystems
 	missile["status"] = CombatSalvoRef.MissileStatus.IMPACTED
+	var throat_hit: bool = _is_throat_shot(missile, target)
 	var sw_before: float = target.port_sidewall_hp if target.presented_aspect == CombatUnitRef.Aspect.PORT else (target.starboard_sidewall_hp if target.presented_aspect == CombatUnitRef.Aspect.STARBOARD else 0.0)
 	var dmg_res: Dictionary = target.apply_damage(
 		float(missile["damage"]),
 		rng,
-		float(missile.get("armor_penetration", 0.0))
+		float(missile.get("armor_penetration", 0.0)),
+		throat_hit
 	)
 	var sw_after: float = target.port_sidewall_hp if target.presented_aspect == CombatUnitRef.Aspect.PORT else (target.starboard_sidewall_hp if target.presented_aspect == CombatUnitRef.Aspect.STARBOARD else 0.0)
 	salvo.total_sw_dmg += float(dmg_res["sidewall_absorbed"])
@@ -987,15 +1209,24 @@ func _resolve_strike_impact(salvo, missile: Dictionary, target) -> void:
 		"target_id": target.unit_id,
 		"sidewall_absorbed": dmg_res["sidewall_absorbed"],
 		"hull_damage": dmg_res["hull_damage"],
+		"throat_hit": throat_hit,
 		"tubes_damaged": dmg_res.get("tubes_damaged", 0),
 		"destroyed": dmg_res["destroyed"]
 	})
+	if throat_hit and float(dmg_res["hull_damage"]) > 0.0:
+		log_event("THROAT_SHOT_HIT", {
+			"salvo_id": salvo.salvo_id,
+			"launcher_id": salvo.launcher_id,
+			"target_id": target.unit_id,
+			"target_name": target.display_name,
+			"hull_damage": dmg_res["hull_damage"]
+		})
 	if int(dmg_res.get("tubes_damaged", 0)) > 0 and not dmg_res["destroyed"]:
 		log_event("MISSILE_TUBES_DAMAGED", {
 			"unit_id": target.unit_id,
 			"display_name": target.display_name,
 			"is_friendly": target.iff == CombatUnitRef.IFF.FRIENDLY,
-			"is_player_tf": str(target.faction_id) == "RANS",
+			"is_player_tf": is_player_faction(target),
 			"tubes_lost": int(dmg_res["tubes_damaged"]),
 			"active_tubes": target.get_active_strike_tubes(),
 			"max_tubes": target.strike_tubes
@@ -1010,7 +1241,7 @@ func _resolve_strike_impact(salvo, missile: Dictionary, target) -> void:
 		target.iff == CombatUnitRef.IFF.HOSTILE
 		and target.is_alive()
 		and target.surrender_hull_ratio > 0.0
-		and (target.hull_class in ["BC", "CA", "Q-SHIP"])
+		and target.can_surrender
 		and (target.hull_hp / maxf(1.0, target.max_hull_hp)) <= target.surrender_hull_ratio
 	):
 		surrender_unit(target.unit_id)
@@ -1094,12 +1325,42 @@ func _tick_cm_salvo(cm_salvo, dt: float) -> void:
 			"cm_salvo_id": cm_salvo.salvo_id,
 			"target_salvo_id": target_salvo.salvo_id,
 			"is_friendly": cm_salvo.is_friendly,
-			"is_player_tf": cm_res_launcher == null or str(cm_res_launcher.faction_id) == "RANS",
-			"target_is_player_tf": cm_res_tgt_launcher == null or str(cm_res_tgt_launcher.faction_id) == "RANS",
+			"is_player_tf": cm_res_launcher == null or is_player_faction(cm_res_launcher),
+			"target_is_player_tf": cm_res_tgt_launcher == null or is_player_faction(cm_res_tgt_launcher),
 			"intercepted": int(cm_counts.get("impacted", 0)),
 			"total_targets": int(tgt_counts.get("total", 0)),
 			"surviving_targets": int(tgt_counts.get("active", 0))
 		})
+
+
+func _is_tot_saturated_on_target(salvo, target_unit_id: String) -> bool:
+	var concurrent: int = 0
+	for other in salvos:
+		if other.salvo_id == salvo.salvo_id:
+			continue
+		if other.kind == CombatSalvoRef.Kind.STRIKE and other.is_friendly == salvo.is_friendly and other.target_unit_id == target_unit_id and other.is_active():
+			for om in other.get_active_missiles():
+				if absf(float(om.get("eta_time", 0.0)) - sim_time) <= 3.0:
+					concurrent += 1
+					break
+	return concurrent >= 1
+
+
+func _is_throat_shot(missile: Dictionary, target) -> bool:
+	if target.hull_class == "STATION":
+		return false
+	var t_state: Dictionary = sim.get_entity_state(target.unit_id)
+	var tv: PackedFloat64Array = t_state["velocity"]
+	var t_spd: float = sqrt(tv[0] * tv[0] + tv[1] * tv[1])
+	if t_spd < 500.0:
+		return false
+	var mv: PackedFloat64Array = missile["vel_m"]
+	var m_spd: float = sqrt(mv[0] * mv[0] + mv[1] * mv[1])
+	if m_spd < 1.0:
+		return false
+	var dot_val: float = absf((mv[0] * tv[0] + mv[1] * tv[1]) / (m_spd * t_spd))
+	# Within ~28 degrees of bow or stern axis -> Throat Shot!
+	return dot_val >= 0.883
 
 
 func _compute_pd_screen_bonus(target) -> float:
@@ -1109,8 +1370,10 @@ func _compute_pd_screen_bonus(target) -> float:
 			continue
 		var ally = units[uid]
 		if ally.is_alive() and ally.iff == target.iff and ally.screen_pd_bonus > 0.0:
-			if distance_lm(target.unit_id, uid) <= 0.65:
-				bonus = maxf(bonus, ally.screen_pd_bonus * 0.5)
+			var max_screen_dist: float = CombatConstantsRef.ENERGY_MAX_RANGE_LM if ally.escort_stance == CombatUnitRef.EscortStance.AEGIS_SCREEN else CombatConstantsRef.PD_SCREEN_RADIUS_LM
+			if distance_lm(target.unit_id, uid) <= max_screen_dist:
+				var stance_extra: float = 0.08 if ally.escort_stance == CombatUnitRef.EscortStance.AEGIS_SCREEN else 0.0
+				bonus = maxf(bonus, ally.screen_pd_bonus * 0.5 + stance_extra)
 	return bonus
 
 
@@ -1204,7 +1467,15 @@ func get_tactical_picture(observer_unit_id: String) -> Dictionary:
 			"transponder_scanned": u.transponder_scanned,
 			"unmasked": u.unmasked,
 			"strike_range_lm": u.strike_range_lm,
-			"follow_leader_id": u.follow_leader_id
+			"follow_leader_id": u.follow_leader_id,
+			"presented_aspect": u.presented_aspect,
+			"power_posture": u.power_posture,
+			"power_posture_name": u.get_power_posture_name(),
+			"reactor_heat": u.reactor_heat,
+			"reactor_overheated": u.reactor_overheated,
+			"roll_remaining_s": u.roll_remaining_s,
+			"escort_stance": u.escort_stance,
+			"escort_stance_name": u.get_escort_stance_name()
 		})
 
 	var salvo_tracks: Array[Dictionary] = []
@@ -1257,7 +1528,12 @@ func get_tactical_picture(observer_unit_id: String) -> Dictionary:
 			"position_lm": pos_rel_lm,
 			"target_lm": tgt_rel_lm,
 			"eta_seconds": min_eta if min_eta < INF else 0.0,
-			"cm_engaged": cm_engaged
+			"cm_engaged": cm_engaged,
+			"flight_profile": s.flight_profile,
+			"profile_name": s.get_profile_name(),
+			"is_feint": s.is_feint,
+			"is_tot": s.is_tot,
+			"revealed_terminal": s.revealed_terminal
 		})
 
 	var beam_tracks: Array[Dictionary] = []

@@ -50,6 +50,31 @@ func _update_formation_escort(engine, unit) -> void:
 
 			var desired_x: float = lp[0] + unit.formation_offset_m[0]
 			var desired_y: float = lp[1] + unit.formation_offset_m[1]
+
+			if unit.escort_stance == CombatUnitRef.EscortStance.FORWARD_PICKET:
+				var near_h = _find_nearest_hostile(engine, unit)
+				var fwd: PackedFloat64Array = PackedFloat64Array([1.0, 0.0])
+				if near_h != null:
+					fwd = _direction_between(engine, leader.unit_id, near_h.unit_id)
+				else:
+					var l_spd: float = sqrt(lv[0] * lv[0] + lv[1] * lv[1])
+					if l_spd > 500.0:
+						fwd = PackedFloat64Array([lv[0] / l_spd, lv[1] / l_spd])
+				desired_x = lp[0] + fwd[0] * (1.75 * LIGHT_MINUTE_M) + unit.formation_offset_m[0] * 0.5
+				desired_y = lp[1] + fwd[1] * (1.75 * LIGHT_MINUTE_M) + unit.formation_offset_m[1] * 0.5
+			elif unit.escort_stance == CombatUnitRef.EscortStance.FLANK_HAMMER:
+				var near_f = _find_nearest_hostile(engine, unit)
+				var side_sign: float = -1.0 if (unit.unit_id.hash() % 2 == 0) else 1.0
+				if near_f != null:
+					var to_h: PackedFloat64Array = _direction_between(engine, leader.unit_id, near_f.unit_id)
+					var perp_x: float = -to_h[1] * side_sign
+					var perp_y: float = to_h[0] * side_sign
+					desired_x = lp[0] + to_h[0] * (1.15 * LIGHT_MINUTE_M) + perp_x * (1.85 * LIGHT_MINUTE_M)
+					desired_y = lp[1] + to_h[1] * (1.15 * LIGHT_MINUTE_M) + perp_y * (1.85 * LIGHT_MINUTE_M)
+				else:
+					desired_x = lp[0] + unit.formation_offset_m[0] * 2.5
+					desired_y = lp[1] + unit.formation_offset_m[1] * 2.5
+
 			var err_x: float = desired_x - mp[0]
 			var err_y: float = desired_y - mp[1]
 			var verr_x: float = lv[0] - mv[0]
@@ -60,7 +85,7 @@ func _update_formation_escort(engine, unit) -> void:
 			var kd: float = 0.04
 			var ax: float = la[0] + err_x * kp + verr_x * kd
 			var ay: float = la[1] + err_y * kp + verr_y * kd
-			engine.set_unit_acceleration(unit.unit_id, _clamp_accel(ax, ay, unit.max_acceleration_mps2))
+			engine.set_unit_acceleration(unit.unit_id, _clamp_accel(ax, ay, unit.get_effective_max_acceleration()))
 			unit.presented_aspect = leader.presented_aspect
 
 	if unit.ai_auto_cm:
@@ -116,7 +141,7 @@ func _update_ambush_lurk(engine, unit) -> void:
 	if unit.drive_state == CombatUnitRef.DriveState.OFFLINE:
 		engine.power_up_drive(unit.unit_id)
 		engine.log_event("AMBUSH_REVEALED", {"unit_id": unit.unit_id})
-	if unit.hull_class in ["BC", "CA", "CL", "DN"]:
+	if unit.is_capital:
 		unit.ai_behavior = CombatUnitRef.AIBehavior.RAIDER_CRUISER
 	else:
 		unit.ai_behavior = CombatUnitRef.AIBehavior.PICKET_DESTROYER
@@ -181,7 +206,7 @@ func _update_blockade_runner(engine, unit) -> void:
 			var away: PackedFloat64Array = _direction_between(engine, threat.unit_id, unit.unit_id)
 			engine.set_unit_acceleration(unit.unit_id, PackedFloat64Array([away[0] * unit.max_acceleration_mps2, away[1] * unit.max_acceleration_mps2]))
 
-	_pick_best_sidewall(unit)
+	_pick_best_sidewall(engine, unit)
 	_try_defensive_cm(engine, unit, 1.5)
 
 	if unit.can_fire_strike(engine.sim_time) and (unit.ai_next_fire_time < 0.0 or engine.sim_time >= unit.ai_next_fire_time):
@@ -234,7 +259,7 @@ func _update_combatant(engine, unit, preferred_range_lm: float) -> void:
 
 	# Defensive CM (self-defense & tight 0.6 lm wing screen only)
 	_try_defensive_cm(engine, unit, 0.6)
-	_pick_best_sidewall(unit)
+	_pick_best_sidewall(engine, unit)
 
 	var target = _find_nearest_hostile(engine, unit)
 	if unit.status == CombatUnitRef.Status.DISENGAGING:
@@ -271,10 +296,33 @@ func _update_combatant(engine, unit, preferred_range_lm: float) -> void:
 
 	# Fire strike salvo when ready, detected on sensors, and within weapon envelope
 	if unit.visible_on_sensors and unit.can_fire_strike(engine.sim_time) and dist_lm <= unit.strike_range_lm:
-		if unit.ai_next_fire_time < 0.0 or engine.sim_time >= unit.ai_next_fire_time:
-			var res: Dictionary = engine.order_strike(unit.unit_id, target.unit_id)
-			if res.get("ok", false):
+		# Follow-up heavy salvo after a feint probe!
+		if unit.ai_pending_feint_followup_time >= 0.0 and engine.sim_time >= unit.ai_pending_feint_followup_time:
+			var f_tgt_id: String = unit.ai_pending_feint_target_id if engine.units.has(unit.ai_pending_feint_target_id) and engine.units[unit.ai_pending_feint_target_id].is_alive() else target.unit_id
+			unit.ai_pending_feint_followup_time = -1.0
+			unit.ai_pending_feint_target_id = ""
+			var res_f: Dictionary = engine.order_strike(unit.unit_id, f_tgt_id, false, false, CombatSalvoRef.FlightProfile.SPRINT, false)
+			if res_f.get("ok", false):
 				unit.ai_next_fire_time = engine.sim_time + unit.strike_reload_seconds
+		elif unit.ai_next_fire_time < 0.0 or engine.sim_time >= unit.ai_next_fire_time:
+			var is_capital_raider: bool = unit.is_capital and unit.iff == CombatUnitRef.IFF.HOSTILE
+			var tactic_roll: float = engine.rng.randf() if engine.rng != null else 0.9
+			if is_capital_raider and dist_lm >= 3.0 and unit.strike_salvos_remaining >= 2 and tactic_roll < 0.22:
+				# Launch a 2-missile Feint probe to bait player CMs, then fire the real salvo 12s later!
+				var res_feint: Dictionary = engine.order_strike(unit.unit_id, target.unit_id, false, false, CombatSalvoRef.FlightProfile.FEINT, true)
+				if res_feint.get("ok", false):
+					unit.ai_pending_feint_followup_time = engine.sim_time + 12.0
+					unit.ai_pending_feint_target_id = target.unit_id
+					unit.ai_next_fire_time = engine.sim_time + 12.0
+			elif is_capital_raider and dist_lm >= 3.0 and tactic_roll < 0.45:
+				# Cold Coast stealth salvo — stays dark until terminal pop-up!
+				var res_cc: Dictionary = engine.order_strike(unit.unit_id, target.unit_id, false, false, CombatSalvoRef.FlightProfile.COLD_COAST, false)
+				if res_cc.get("ok", false):
+					unit.ai_next_fire_time = engine.sim_time + unit.strike_reload_seconds
+			else:
+				var res: Dictionary = engine.order_strike(unit.unit_id, target.unit_id)
+				if res.get("ok", false):
+					unit.ai_next_fire_time = engine.sim_time + unit.strike_reload_seconds
 
 
 func _try_defensive_cm(engine, unit, screen_radius_lm: float) -> void:
@@ -287,6 +335,9 @@ func _try_defensive_cm(engine, unit, screen_radius_lm: float) -> void:
 		if salvo.kind != CombatSalvoRef.Kind.STRIKE or not salvo.is_active():
 			continue
 		if salvo.is_friendly == (unit.iff == CombatUnitRef.IFF.FRIENDLY):
+			continue
+		# Cold Coast stealth salvos cannot be intercepted by enemy CMs until terminal pop-up reveal!
+		if not salvo.revealed_terminal:
 			continue
 		if not engine.units.has(salvo.target_unit_id):
 			continue
@@ -348,11 +399,17 @@ func _find_nearest_hostile(engine, unit):
 	return best
 
 
-func _pick_best_sidewall(unit) -> void:
-	if unit.port_sidewall_hp >= unit.starboard_sidewall_hp and unit.port_sidewall_hp > 0.0:
-		unit.presented_aspect = CombatUnitRef.Aspect.PORT
-	elif unit.starboard_sidewall_hp > 0.0:
-		unit.presented_aspect = CombatUnitRef.Aspect.STARBOARD
+func _pick_best_sidewall(engine, unit) -> void:
+	if unit.is_rolling() or unit.max_sidewall_hp <= 0.0:
+		return
+	var port_pct: float = unit.port_sidewall_hp / unit.max_sidewall_hp
+	var stbd_pct: float = unit.starboard_sidewall_hp / unit.max_sidewall_hp
+	if unit.presented_aspect == CombatUnitRef.Aspect.FORE or unit.presented_aspect == CombatUnitRef.Aspect.AFT:
+		unit.presented_aspect = CombatUnitRef.Aspect.PORT if port_pct >= stbd_pct else CombatUnitRef.Aspect.STARBOARD
+	elif unit.presented_aspect == CombatUnitRef.Aspect.PORT and port_pct < 0.35 and stbd_pct >= 0.65:
+		engine.order_roll_ship(unit.unit_id)
+	elif unit.presented_aspect == CombatUnitRef.Aspect.STARBOARD and stbd_pct < 0.35 and port_pct >= 0.65:
+		engine.order_roll_ship(unit.unit_id)
 
 
 func _direction_between(engine, from_id: String, to_id: String) -> PackedFloat64Array:

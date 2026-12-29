@@ -1,0 +1,61 @@
+class_name CombatConstants
+extends RefCounted
+
+# Single source of truth for shared physics, combat balance, hull role tags,
+# and event-type string constants across CombatEngine, AIController,
+# CombatBridgeController, and MissionScriptRunner.
+
+# --- Physical units ---
+const LIGHT_SPEED_MPS: float = 299792458.0
+const LIGHT_MINUTE_M: float = LIGHT_SPEED_MPS * 60.0
+
+# --- Engagement & sensor tuning ---
+const BACKGROUND_SENSOR_NOISE: float = 1.5
+const CM_INTERCEPT_RADIUS_M: float = 0.06 * LIGHT_MINUTE_M
+const CM_MIN_RANGE_LM: float = 0.45
+const STRIKE_IMPACT_RADIUS_M: float = 0.05 * LIGHT_MINUTE_M
+const ENERGY_MAX_RANGE_LM: float = 0.85
+const PD_SCREEN_RADIUS_LM: float = 0.65
+
+# --- Default faction & hull role tags ---
+const DEFAULT_PLAYER_FACTION_ID: String = "RANS"
+const CAPITAL_HULL_CLASSES: Array[String] = ["BC", "CA", "CL", "DN"]
+const SURRENDER_CAPABLE_HULL_CLASSES: Array[String] = ["BC", "CA", "Q-SHIP"]
+
+# --- Canonical CombatEngine event type names ---
+const EVT_STRIKE_LAUNCHED: String = "STRIKE_LAUNCHED"
+const EVT_STRIKE_RESOLVED: String = "STRIKE_RESOLVED"
+const EVT_TOT_BARRAGE_ORDERED: String = "TOT_BARRAGE_ORDERED"
+const EVT_COLD_COAST_REVEALED: String = "COLD_COAST_REVEALED"
+const EVT_THROAT_SHOT_HIT: String = "THROAT_SHOT_HIT"
+const EVT_CM_LAUNCHED: String = "CM_LAUNCHED"
+const EVT_CM_SALVO_RESOLVED: String = "CM_SALVO_RESOLVED"
+const EVT_UNIT_DESTROYED: String = "UNIT_DESTROYED"
+const EVT_UNIT_SURRENDERED: String = "UNIT_SURRENDERED"
+const EVT_UNIT_HYPERED_OUT: String = "UNIT_HYPERED_OUT"
+const EVT_HYPER_SPOOLING: String = "HYPER_SPOOLING"
+const EVT_WEDGE_SPINUP_BEGIN: String = "WEDGE_SPINUP_BEGIN"
+const EVT_WEDGE_ONLINE: String = "WEDGE_ONLINE"
+const EVT_WEDGE_DETECTED: String = "WEDGE_DETECTED"
+const EVT_CONTACT_DETECTED: String = "CONTACT_DETECTED"
+const EVT_CONTACT_LOST: String = "CONTACT_LOST"
+const EVT_ACTIVE_SENSORS_ON: String = "ACTIVE_SENSORS_ON"
+const EVT_EW_DECOY_DEPLOYED: String = "EW_DECOY_DEPLOYED"
+const EVT_TRANSPONDER_VERIFIED: String = "TRANSPONDER_VERIFIED"
+const EVT_TRANSPONDER_UNMASKED: String = "TRANSPONDER_UNMASKED"
+const EVT_FACTION_ALERTED: String = "FACTION_ALERTED"
+const EVT_AMBUSH_REVEALED: String = "AMBUSH_REVEALED"
+const EVT_BOARDING_LAUNCHED: String = "BOARDING_LAUNCHED"
+const EVT_BOARDING_COMPLETE: String = "BOARDING_COMPLETE"
+const EVT_ROLL_INITIATED: String = "ROLL_INITIATED"
+const EVT_ROLL_COMPLETE: String = "ROLL_COMPLETE"
+const EVT_POWER_POSTURE_CHANGED: String = "POWER_POSTURE_CHANGED"
+const EVT_REACTOR_OVERHEAT: String = "REACTOR_OVERHEAT"
+const EVT_REACTOR_COOLED: String = "REACTOR_COOLED"
+const EVT_ESCORT_STANCE_CHANGED: String = "ESCORT_STANCE_CHANGED"
+const EVT_MISSILE_TUBE_DAMAGED: String = "MISSILE_TUBE_DAMAGED"
+const EVT_MISSILE_TUBE_REPAIRED: String = "MISSILE_TUBE_REPAIRED"
+const EVT_MAGAZINES_DRY: String = "MAGAZINES_DRY"
+const EVT_CONVOY_EXTRACTED: String = "CONVOY_EXTRACTED"
+const EVT_GHOST_SIGNAL_ALERT: String = "GHOST_SIGNAL_ALERT"
+const EVT_INTERCEPT_TARGET_LOST: String = "INTERCEPT_TARGET_LOST"

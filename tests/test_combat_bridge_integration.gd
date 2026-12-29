@@ -5,7 +5,7 @@ const StarSystemData = preload("res://scripts/resources/star_system_data.gd")
 const CombatUnitRef = preload("res://scripts/combat/combat_unit.gd")
 const CombatEngineRef = preload("res://scripts/combat/combat_engine.gd")
 const CombatBridgeControllerRef = preload("res://scripts/combat/combat_bridge_controller.gd")
-const BridgeUiScript = preload("res://scripts/bridge_ui_mockup.gd")
+const BridgeUiScript = preload("res://scripts/bridge_ui.gd")
 const CinematicWindowScript = preload("res://scripts/cinematic_action_window.gd")
 
 var _passed: int = 0

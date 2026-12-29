@@ -43,9 +43,9 @@ func _initialize() -> void:
 		ctrl.step(1.0, 1.0)
 		if eng.sim_time >= 520.0:
 			break
-	if not ctrl._m06_governor_hailed:
+	if not ctrl.has_mission_flag("m06_governor_hailed"):
 		errors.append("Expected Governor Tarek Solis hail to fire by T+00:25")
-	if not ctrl._m06_wave1_sprung or not ctrl._m06_wave2_sprung or not ctrl._m06_wave3_sprung:
+	if not ctrl.has_mission_flag("m06_wave1_sprung") or not ctrl.has_mission_flag("m06_wave2_sprung") or not ctrl.has_mission_flag("m06_wave3_sprung"):
 		errors.append("Expected all 3 Brotherhood LAC/Tender waves to unmask by T+08:40")
 
 	# 3. Verify mandatory target rule: Mercury arriving alone does NOT win until Furnace Queen is neutralized
@@ -57,8 +57,8 @@ func _initialize() -> void:
 		ashfall_lm.y * CombatUnitRef.LIGHT_MINUTE_M
 	])
 	ctrl2.step(0.5, 1.0)
-	if not ctrl2._m06_mercury_arrived:
-		errors.append("Expected _m06_mercury_arrived == true when RANS Mercury reaches Ashfall")
+	if not ctrl2.has_mission_flag("m06_mercury_arrived"):
+		errors.append("Expected mission flag m06_mercury_arrived == true when RANS Mercury reaches Ashfall")
 	if ctrl2.outcome == "VICTORY":
 		errors.append("Expected VICTORY to wait until mandatory target BNS Furnace Queen is neutralized")
 

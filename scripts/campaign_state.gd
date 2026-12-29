@@ -44,7 +44,7 @@ const MISSION_CATALOG: Dictionary = {
 		"system_id": "caledon",
 		"branch_label": "ACT I — OPENING",
 		"summary": "Escort Envoy Elena Rostova aboard RANS Warspite into Caledon Prime parking orbit to sign a covert Mutual Defense Accord.",
-		"scene_path": "res://scenes/bridge_ui_mockup.tscn",
+		"scene_path": "res://scenes/bridge_ui.tscn",
 		"playable": true
 	},
 	"mission_02a": {
@@ -53,7 +53,7 @@ const MISSION_CATALOG: Dictionary = {
 		"system_id": "tarsis_reach",
 		"branch_label": "BRANCH A — UNMASKED (INTEL CAPTURED)",
 		"summary": "Deep-strike stealth raid on Vaelor Depot 09 (Anvil Station) in Tarsis Reach. Reinforced with RANS Spectre (FF-19) and Warspite Missile Pods.",
-		"scene_path": "res://scenes/bridge_ui_mockup.tscn",
+		"scene_path": "res://scenes/bridge_ui.tscn",
 		"playable": true
 	},
 	"mission_02b": {
@@ -62,7 +62,7 @@ const MISSION_CATALOG: Dictionary = {
 		"system_id": "new_geneva",
 		"branch_label": "BRANCH B — BLIND SPOT (NO INTEL)",
 		"summary": "Convoy interdiction & transponder recon in New Geneva. Unmask the disguised Vaelor blockade runner without provoking neutral Kagura (KSDF) escorts.",
-		"scene_path": "res://scenes/bridge_ui_mockup.tscn",
+		"scene_path": "res://scenes/bridge_ui.tscn",
 		"playable": true
 	},
 	"story_veridian": {
@@ -81,7 +81,7 @@ const MISSION_CATALOG: Dictionary = {
 		"system_id": "vespera",
 		"branch_label": "ACT II — PROTOTYPE GLAIVE TRIAL",
 		"summary": "Infiltrate Veridian via hyperspace with the reinforced Vespera taskforce (2 CL/BC + 4 DD, prototype 2-stage Glaives). Destroy the Hegemony jump-gate fortress construction and hyper out before main fleet elements intercept.",
-		"scene_path": "res://scenes/bridge_ui_mockup.tscn",
+		"scene_path": "res://scenes/bridge_ui.tscn",
 		"playable": true
 	},
 	"mission_04": {
@@ -90,7 +90,7 @@ const MISSION_CATALOG: Dictionary = {
 		"system_id": "caledon",
 		"branch_label": "ACT II — CALEDON ELECTRONICS CONVOY ESCORT",
 		"summary": "Escort 6 Caledon electronics freighters through New Geneva (Caledon Jump Gate to Vespera Jump Gate) with Glaive-equipped Task Force 14.2. Intercept hidden Hegemony Scythe raiders to keep Alcyone's Glaive factories supplied.",
-		"scene_path": "res://scenes/bridge_ui_mockup.tscn",
+		"scene_path": "res://scenes/bridge_ui.tscn",
 		"playable": true
 	},
 	"mission_05": {
@@ -99,7 +99,7 @@ const MISSION_CATALOG: Dictionary = {
 		"system_id": "new_geneva",
 		"branch_label": "ACT II — USFN FACT-FINDING DELEGATION RESCUE",
 		"summary": "Police the New Geneva transit corridor as a United Star Federation fact-finding force travels from Concordia toward Veridian. Intercept anonymous false-flag raiders and ensure the USFN Investigator Picket escapes to hyper.",
-		"scene_path": "res://scenes/bridge_ui_mockup.tscn",
+		"scene_path": "res://scenes/bridge_ui.tscn",
 		"playable": true
 	},
 	"story_concordia": {
@@ -118,7 +118,7 @@ const MISSION_CATALOG: Dictionary = {
 		"system_id": "cinder",
 		"branch_label": "ACT II — CINDER ALLIANCE ESCORT & LAC SWARM",
 		"summary": "Escort unarmed diplomatic picket RANS Mercury into Cinder I (Ashfall) orbit with Glaive-armed Task Force 14.2 (Warspite, Spitfire, Gallant). Survive Brotherhood of Ashfall LAC swarms inside Cinder's 4.6 lm hyper-limit and neutralize the Brotherhood LAC Tender BNS Furnace Queen.",
-		"scene_path": "res://scenes/bridge_ui_mockup.tscn",
+		"scene_path": "res://scenes/bridge_ui.tscn",
 		"playable": true
 	}
 }

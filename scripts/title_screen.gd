@@ -722,7 +722,7 @@ func _on_continue_pressed() -> void:
 	if camp == null or not camp.has_saved_campaign:
 		return
 	var mdef: Dictionary = camp.get_mission_definition(camp.active_mission_id)
-	var spath: String = str(mdef.get("scene_path", "res://scenes/bridge_ui_mockup.tscn"))
+	var spath: String = str(mdef.get("scene_path", "res://scenes/bridge_ui.tscn"))
 	get_tree().change_scene_to_file(spath)
 
 
@@ -734,4 +734,4 @@ func _on_assume_command_pressed() -> void:
 	var camp: Node = _get_campaign()
 	if camp != null:
 		camp.set_commander_profile(_draft_profile, true)
-	get_tree().change_scene_to_file("res://scenes/bridge_ui_mockup.tscn")
+	get_tree().change_scene_to_file("res://scenes/bridge_ui.tscn")

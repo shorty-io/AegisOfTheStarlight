@@ -515,6 +515,7 @@ func bind_combat_engine(engine) -> void:
 	_engine_focus_unit_id = ""
 	_engine_disintegrating_ids.clear()
 	_engine_disintegrated_ids.clear()
+	_pending_events.clear()
 	_shot_cut_instant = true
 	_clear_engine_3d_fleet()
 	if _scene_root != null and _combat_engine != null:
@@ -542,6 +543,205 @@ func _hide_legacy_ship_nodes() -> void:
 			n.visible = false
 
 
+const OPTICAL_FORMATION_RADIUS_LM: float = 0.85
+const LOCAL_SCALE_UNITS_PER_LM: float = 42.0
+const ESCORT_SCREEN_SCALE_UNITS_PER_LM: float = 38.0
+const ESCORT_DEPARTURE_SCALE_UNITS_PER_LM: float = 420.0
+const ESCORT_DEPARTURE_VISUAL_MAX_LM: float = 0.22
+const _LM_TO_METERS: float = 17987547480.0
+var _last_friendly_focus_id: String = ""
+var _last_foreign_focus_id: String = ""
+
+
+func _compute_engine_3d_frame() -> Dictionary:
+	var flag_id: String = ""
+	for uid in _combat_engine.units:
+		var u = _combat_engine.units[uid]
+		if u.is_flagship and u.is_alive():
+			flag_id = uid
+			break
+	if flag_id.is_empty():
+		for uid in _combat_engine.units:
+			var u = _combat_engine.units[uid]
+			if u.get_iff_name() == "FRIENDLY" and u.is_alive():
+				flag_id = uid
+				break
+
+	# Friendly optical sector focuses on the active friendly action ship (e.g. a launching picket/flanker) or flagship
+	var friendly_focus_id: String = flag_id
+	if not _engine_focus_unit_id.is_empty() and _combat_engine.units.has(_engine_focus_unit_id):
+		var fu_chk = _combat_engine.units[_engine_focus_unit_id]
+		if fu_chk != null and fu_chk.get_iff_name() == "FRIENDLY" and fu_chk.is_alive():
+			friendly_focus_id = _engine_focus_unit_id
+
+	var friendly_focus_pos_lm: Vector2 = _combat_engine.get_unit_position_lm(friendly_focus_id) if not friendly_focus_id.is_empty() else Vector2.ZERO
+	var fwd_2d: Vector2 = Vector2.RIGHT
+	if not friendly_focus_id.is_empty() and _combat_engine.units.has(friendly_focus_id):
+		var fst: Dictionary = _combat_engine.get_unit_state(friendly_focus_id)
+		var fvel: PackedFloat64Array = fst["velocity"]
+		var v2: Vector2 = Vector2(fvel[0], fvel[1])
+		if v2.length() > 150000.0: # > 0.0005c
+			fwd_2d = v2.normalized()
+		else:
+			var best_d: float = INF
+			for uid_h in _combat_engine.units:
+				var uh = _combat_engine.units[uid_h]
+				if uh.get_iff_name() == "HOSTILE" and uh.is_alive() and uh.visible_on_sensors:
+					var d_vec: Vector2 = _combat_engine.get_unit_position_lm(uid_h) - friendly_focus_pos_lm
+					var d_len: float = d_vec.length()
+					if d_len > 0.01 and d_len < best_d:
+						best_d = d_len
+						fwd_2d = d_vec / d_len
+	var right_2d: Vector2 = Vector2(fwd_2d.y, -fwd_2d.x)
+
+	# Foreign/hostile optical sector focuses strictly on the active action target (or first visible hostile).
+	# Never lumps distant convoys/factions together into one shared centroid!
+	var foreign_focus_id: String = ""
+	var foreign_focus_iff: String = ""
+	if not _engine_focus_unit_id.is_empty() and _combat_engine.units.has(_engine_focus_unit_id):
+		var eu_chk = _combat_engine.units[_engine_focus_unit_id]
+		if eu_chk != null and eu_chk.get_iff_name() != "FRIENDLY" and (eu_chk.is_alive() or eu_chk.get_status_name() == "SURRENDERED"):
+			foreign_focus_id = _engine_focus_unit_id
+			foreign_focus_iff = eu_chk.get_iff_name()
+	if foreign_focus_id.is_empty():
+		for uid_e in _combat_engine.units:
+			var ue = _combat_engine.units[uid_e]
+			if ue.get_iff_name() == "HOSTILE" and (ue.is_alive() or ue.get_status_name() == "SURRENDERED") and ue.visible_on_sensors:
+				foreign_focus_id = uid_e
+				foreign_focus_iff = "HOSTILE"
+				break
+	var foreign_focus_pos_lm: Vector2 = _combat_engine.get_unit_position_lm(foreign_focus_id) if not foreign_focus_id.is_empty() else (friendly_focus_pos_lm + fwd_2d * 4.0)
+
+	return {
+		"flag_id": flag_id,
+		"friendly_focus_id": friendly_focus_id,
+		"friendly_focus_pos_lm": friendly_focus_pos_lm,
+		"fwd_2d": fwd_2d,
+		"right_2d": right_2d,
+		"foreign_focus_id": foreign_focus_id,
+		"foreign_focus_iff": foreign_focus_iff,
+		"foreign_focus_pos_lm": foreign_focus_pos_lm
+	}
+
+
+func _project_engine_offset_to_3d(
+	rel_lm: Vector2,
+	fwd_2d: Vector2,
+	right_2d: Vector2,
+	y_layer: float
+) -> Vector3:
+	# True linear local scale within an optical formation sector (anti-clip floor at 8.5 units)
+	var lx: float = rel_lm.dot(fwd_2d)
+	var lz: float = rel_lm.dot(right_2d)
+	var r_lm: float = sqrt(lx * lx + lz * lz)
+	if r_lm < 0.0005:
+		return Vector3(0.0, y_layer, 0.0)
+	var r_3d: float = maxf(8.5, r_lm * LOCAL_SCALE_UNITS_PER_LM)
+	return Vector3((lx / r_lm) * r_3d, y_layer, (lz / r_lm) * r_3d)
+
+
+func _compute_engine_unit_3d_pose(uid: String, u, frame: Dictionary, y_layer: float) -> Dictionary:
+	var iff_n: String = u.get_iff_name()
+	var is_friendly: bool = (iff_n == "FRIENDLY")
+	var fwd_2d: Vector2 = frame["fwd_2d"]
+	var right_2d: Vector2 = frame["right_2d"]
+	var u_pos_lm: Vector2 = _combat_engine.get_unit_position_lm(uid)
+	var pos_3d: Vector3
+	var in_optical_sector: bool = false
+
+	if is_friendly:
+		var f_focus_id: String = str(frame["friendly_focus_id"])
+		if uid == f_focus_id:
+			pos_3d = Vector3.ZERO
+			in_optical_sector = true
+		else:
+			var rel_f: Vector2 = u_pos_lm - (frame["friendly_focus_pos_lm"] as Vector2)
+			var f_focus_u = _combat_engine.get_unit(f_focus_id)
+			if str(u.follow_leader_id) == f_focus_id and u.formation_offset_m.size() >= 2:
+				# Escort relative to its flagship: keep tight Aegis screen at close naval spacing,
+				# but project actual maneuver departure (flank/picket burns) at true high-sensitivity scale
+				var slot_lm: Vector2 = Vector2(
+					float(u.formation_offset_m[0]) / _LM_TO_METERS,
+					float(u.formation_offset_m[1]) / _LM_TO_METERS
+				)
+				var dep_lm: Vector2 = rel_f - slot_lm
+				in_optical_sector = (
+					rel_f.length() <= OPTICAL_FORMATION_RADIUS_LM
+					and dep_lm.length() <= ESCORT_DEPARTURE_VISUAL_MAX_LM
+				)
+				var slot_3d: Vector3 = Vector3(
+					slot_lm.dot(fwd_2d) * ESCORT_SCREEN_SCALE_UNITS_PER_LM,
+					y_layer,
+					slot_lm.dot(right_2d) * ESCORT_SCREEN_SCALE_UNITS_PER_LM
+				)
+				var dep_3d: Vector3 = Vector3(
+					dep_lm.dot(fwd_2d) * ESCORT_DEPARTURE_SCALE_UNITS_PER_LM,
+					0.0,
+					dep_lm.dot(right_2d) * ESCORT_DEPARTURE_SCALE_UNITS_PER_LM
+				)
+				pos_3d = slot_3d + dep_3d
+				var flat_r: float = Vector2(pos_3d.x, pos_3d.z).length()
+				if flat_r > 0.001 and flat_r < 8.5:
+					pos_3d.x = (pos_3d.x / flat_r) * 8.5
+					pos_3d.z = (pos_3d.z / flat_r) * 8.5
+			elif f_focus_u != null and str(f_focus_u.follow_leader_id) == uid and f_focus_u.formation_offset_m.size() >= 2:
+				# Symmetric view when camera is focused on a departed escort looking back toward its flagship
+				var f_slot_lm: Vector2 = Vector2(
+					float(f_focus_u.formation_offset_m[0]) / _LM_TO_METERS,
+					float(f_focus_u.formation_offset_m[1]) / _LM_TO_METERS
+				)
+				var f_dep_lm: Vector2 = (-rel_f) - f_slot_lm
+				in_optical_sector = (
+					rel_f.length() <= OPTICAL_FORMATION_RADIUS_LM
+					and f_dep_lm.length() <= ESCORT_DEPARTURE_VISUAL_MAX_LM
+				)
+				pos_3d = -Vector3(
+					f_slot_lm.dot(fwd_2d) * ESCORT_SCREEN_SCALE_UNITS_PER_LM + f_dep_lm.dot(fwd_2d) * ESCORT_DEPARTURE_SCALE_UNITS_PER_LM,
+					-y_layer,
+					f_slot_lm.dot(right_2d) * ESCORT_SCREEN_SCALE_UNITS_PER_LM + f_dep_lm.dot(right_2d) * ESCORT_DEPARTURE_SCALE_UNITS_PER_LM
+				)
+			else:
+				in_optical_sector = (rel_f.length() <= OPTICAL_FORMATION_RADIUS_LM)
+				pos_3d = _project_engine_offset_to_3d(rel_f, fwd_2d, right_2d, y_layer)
+	else:
+		var e_focus_id: String = str(frame["foreign_focus_id"])
+		var e_focus_iff: String = str(frame["foreign_focus_iff"])
+		if e_focus_id.is_empty():
+			pos_3d = Vector3(2600.0, y_layer, 0.0)
+			in_optical_sector = false
+		elif uid == e_focus_id:
+			pos_3d = Vector3(2600.0, 0.0, 0.0)
+			in_optical_sector = true
+		else:
+			var rel_e: Vector2 = u_pos_lm - (frame["foreign_focus_pos_lm"] as Vector2)
+			in_optical_sector = (rel_e.length() <= OPTICAL_FORMATION_RADIUS_LM and iff_n == e_focus_iff)
+			pos_3d = Vector3(2600.0, 0.0, 0.0) + _project_engine_offset_to_3d(rel_e, fwd_2d, right_2d, y_layer)
+
+	# Real 3D heading from live CombatEngine velocity projected into the battle frame
+	var yaw_deg: float = 0.0 if is_friendly else 180.0
+	if str(u.hull_class).to_upper() != "STATION" and _combat_engine.units.has(uid):
+		var ust: Dictionary = _combat_engine.get_unit_state(uid)
+		var uvel: PackedFloat64Array = ust["velocity"]
+		var v2: Vector2 = Vector2(uvel[0], uvel[1])
+		if v2.length() > 150000.0:
+			var vx: float = v2.dot(fwd_2d)
+			var vz: float = v2.dot(right_2d)
+			yaw_deg = rad_to_deg(atan2(-vz, vx))
+
+	# Live hull roll from CombatUnit sidewall aspect & 180° roll maneuver
+	var roll_deg: float = 0.0
+	if str(u.hull_class).to_upper() != "STATION":
+		if u.is_rolling():
+			var frac: float = 1.0 - clampf(u.roll_remaining_s / maxf(0.1, u.roll_duration_s), 0.0, 1.0)
+			roll_deg = frac * 180.0
+		elif int(u.presented_aspect) == 1: # PORT sidewall
+			roll_deg = 10.0
+		elif int(u.presented_aspect) == 2: # STARBOARD sidewall
+			roll_deg = -10.0
+
+	return {"pos": pos_3d, "yaw_deg": yaw_deg, "roll_deg": roll_deg, "in_optical_sector": in_optical_sector}
+
+
 func _rebuild_engine_3d_fleet() -> void:
 	_clear_engine_3d_fleet()
 	if _combat_engine == null or _scene_root == null:
@@ -552,10 +752,9 @@ func _rebuild_engine_3d_fleet() -> void:
 		_scene_root.add_child(_engine_fleet_root)
 	_hide_legacy_ship_nodes()
 
+	var frame: Dictionary = _compute_engine_3d_frame()
 	var friendly_dd_idx: int = 0
-	var friendly_freighter_idx: int = 0
-	var hostile_idx: int = 0
-	var neutral_idx: int = 0
+	var unit_layer_idx: int = 0
 
 	for uid in _combat_engine.units:
 		var u = _combat_engine.units[uid]
@@ -563,130 +762,72 @@ func _rebuild_engine_3d_fleet() -> void:
 		var hc: String = str(u.hull_class).to_upper()
 		var is_friendly: bool = (iff_name == "FRIENDLY")
 		var built: Dictionary = {}
-		var pos_3d: Vector3 = Vector3.ZERO
-		var rot_y_deg: float = 0.0
 		var is_cap: bool = hc in ["CL", "CA", "BC", "BB", "DN", "SD", "LHA", "STATION", "Q-SHIP"]
 
 		if is_friendly:
 			if str(u.faction_id) == "USFN":
 				if hc == "PKT":
 					built = ShipMeshBuilder.build_usfn_fast_picket("PKT-07")
-					pos_3d = Vector3(54.0, 2.2, -16.0)
 				elif hc == "CA":
 					built = ShipMeshBuilder.build_usfn_patrol_cruiser("CA-01")
-					pos_3d = Vector3(46.0, 0.0, 14.0)
 				else:
 					built = ShipMeshBuilder.build_usfn_destroyer("DD-11")
-					pos_3d = Vector3(38.0, -1.6, 26.0)
 			elif hc in ["BB", "DN", "SD"]:
 				built = ShipMeshBuilder.build_republic_battleship("BB-01")
-				pos_3d = Vector3.ZERO if u.is_flagship else Vector3(-8.0, 0.0, -14.0)
 			elif hc == "BC":
 				built = ShipMeshBuilder.build_republic_battlecruiser("BC-04")
-				pos_3d = Vector3.ZERO if u.is_flagship else Vector3(-9.5, -0.6, 0.0)
 			elif u.is_flagship or hc == "CL":
 				built = ShipMeshBuilder.build_republic_cruiser("CL-14")
-				pos_3d = Vector3.ZERO
 			elif hc == "PKT":
 				built = ShipMeshBuilder.build_rans_fast_picket("PKT-04")
-				pos_3d = Vector3(38.0, 2.5, -14.0)
 			elif hc == "FF":
 				built = ShipMeshBuilder.build_republic_frigate("FF-19")
-				pos_3d = Vector3(5.8, 2.2, -8.2)
 			elif hc == "FREIGHTER":
 				built = ShipMeshBuilder.build_talos_freighter()
-				# Wide, staggered 6-lane merchant convoy well ahead of Task Force 14.2 so no
-				# freighter exhaust plume ever washes over another freighter or the escorts.
-				var convoy_slots: Array[Vector3] = [
-					Vector3(120.0, -3.0, -18.0),
-					Vector3(120.0, -3.0, 18.0),
-					Vector3(96.0, 3.5, -44.0),
-					Vector3(96.0, 3.5, 44.0),
-					Vector3(72.0, -1.5, -70.0),
-					Vector3(72.0, -1.5, 70.0)
-				]
-				if friendly_freighter_idx < convoy_slots.size():
-					pos_3d = convoy_slots[friendly_freighter_idx]
-				else:
-					var extra_i: int = friendly_freighter_idx - convoy_slots.size()
-					var sgn: float = -1.0 if (extra_i % 2 == 0) else 1.0
-					pos_3d = Vector3(64.0 + float(extra_i / 2) * 14.0, 0.0, sgn * (12.0 + float(extra_i / 2) * 10.0))
-				friendly_freighter_idx += 1
 			else:
 				var dd_tags: Array[String] = ["DD-42", "DD-47", "DD-51", "DD-54"]
 				var h_tag: String = dd_tags[friendly_dd_idx % dd_tags.size()]
 				built = ShipMeshBuilder.build_republic_destroyer(h_tag)
-				# Classic RAF 5-finger V-echelon: inner pair flanks flagship, outer pair fans
-				# outward laterally and slightly astern rather than stacking directly behind.
-				var tier: int = friendly_dd_idx / 2
-				var side_sign: float = -1.0 if (friendly_dd_idx % 2 == 0) else 1.0
-				var z_side: float = side_sign * (9.5 + float(tier) * 9.0)
-				var y_off: float = -side_sign * (1.2 + float(tier) * 1.2)
-				var x_off: float = -5.5 - float(tier) * 5.0
-				pos_3d = Vector3(x_off, y_off, z_side)
 				friendly_dd_idx += 1
 		elif hc == "STATION":
 			if u.model_id == "gate_bastion_construction":
 				built = ShipMeshBuilder.build_gate_bastion_construction()
 			else:
 				built = ShipMeshBuilder.build_anvil_station()
-			pos_3d = Vector3(2600.0, 0.0, 0.0)
 		elif hc == "Q-SHIP" or hc == "QSHIP":
 			built = ShipMeshBuilder.build_blockade_runner_qship()
-			pos_3d = Vector3(2600.0, 0.0, 0.0)
-			rot_y_deg = 180.0
 			ShipMeshBuilder.set_qship_containers_open(built, bool(u.unmasked))
 		elif hc == "LAC":
 			built = ShipMeshBuilder.build_tdf_lac()
-			pos_3d = Vector3(2520.0 + float(hostile_idx % 4) * 7.0, -2.0 + float(hostile_idx % 3) * 1.8, -14.0 + float(hostile_idx) * 4.5)
-			rot_y_deg = 180.0
-			hostile_idx += 1
 		elif hc == "CT":
 			built = ShipMeshBuilder.build_ksdf_corvette("KCV-07")
-			pos_3d = Vector3(1800.0, -3.0, -28.0 - float(neutral_idx) * 14.0)
-			neutral_idx += 1
 		elif hc == "FREIGHTER":
 			built = ShipMeshBuilder.build_talos_freighter()
-			pos_3d = Vector3(1800.0, 3.0, 28.0 + float(neutral_idx) * 14.0)
-			neutral_idx += 1
 		elif hc in ["BB", "DN", "SD"]:
 			built = ShipMeshBuilder.build_vaelor_battleship()
-			pos_3d = Vector3(2600.0 + float(hostile_idx) * 16.0, 1.5 * float(hostile_idx % 2), -16.0 + float(hostile_idx) * 22.0)
-			rot_y_deg = 180.0
-			hostile_idx += 1
 		elif hc == "LHA":
 			built = ShipMeshBuilder.build_vaelor_lha()
-			pos_3d = Vector3(2612.0 + float(hostile_idx) * 16.0, 1.5 * float(hostile_idx % 2), -16.0 + float(hostile_idx) * 22.0)
-			rot_y_deg = 180.0
-			hostile_idx += 1
 		elif hc == "LANDER":
 			built = ShipMeshBuilder.build_vaelor_assault_lander()
-			pos_3d = Vector3(2585.0 + float(hostile_idx) * 6.0, -2.0 + float(hostile_idx % 3) * 1.4, -8.0 + float(hostile_idx) * 5.0)
-			rot_y_deg = 180.0
-			hostile_idx += 1
 		elif hc == "CA" or (hc == "BC" and (str(u.unit_id).to_lower().find("hammerfall") >= 0 or str(u.display_name).to_lower().find("hammerfall") >= 0)):
 			built = ShipMeshBuilder.build_vaelor_battlecruiser()
-			pos_3d = Vector3(2600.0 + float(hostile_idx) * 14.0, 1.5 * float(hostile_idx % 2), -14.0 + float(hostile_idx) * 20.0)
-			rot_y_deg = 180.0
-			hostile_idx += 1
 		elif hc in ["BC", "CL"]:
 			built = ShipMeshBuilder.build_raider_cruiser()
-			pos_3d = Vector3(2600.0 + float(hostile_idx) * 12.0, 1.5 * float(hostile_idx % 2), -14.0 + float(hostile_idx) * 18.0)
-			rot_y_deg = 180.0
-			hostile_idx += 1
 		else:
 			built = ShipMeshBuilder.build_raider_destroyer()
-			pos_3d = Vector3(2550.0 + float(hostile_idx) * 8.0, -1.5 + float(hostile_idx % 3) * 1.6, -10.0 + float(hostile_idx) * 12.0)
-			rot_y_deg = 180.0
-			hostile_idx += 1
 
 		var root_node: Node3D = built.get("root", null) as Node3D
 		if root_node == null:
 			continue
+		# Small deterministic vertical stagger so co-planar ships never clip visually
+		var y_layer: float = 0.0 if (u.is_flagship or hc == "STATION") else (float((unit_layer_idx % 5) - 2) * 1.15)
+		unit_layer_idx += 1
+		var pose: Dictionary = _compute_engine_unit_3d_pose(uid, u, frame, y_layer)
+
 		root_node.name = "EngineUnit_" + uid
-		root_node.position = pos_3d
-		root_node.rotation_degrees = Vector3(0.0, rot_y_deg, 0.0)
-		root_node.visible = u.is_alive() and (is_friendly or u.visible_on_sensors)
+		root_node.position = pose["pos"]
+		root_node.rotation_degrees = Vector3(float(pose["roll_deg"]), float(pose["yaw_deg"]), 0.0)
+		root_node.visible = u.is_alive() and (is_friendly or u.visible_on_sensors) and bool(pose["in_optical_sector"])
 		_engine_fleet_root.add_child(root_node)
 
 		var pd_list: Array = built.get("pd_turrets", [])
@@ -702,7 +843,8 @@ func _rebuild_engine_3d_fleet() -> void:
 			"raw_dict": built,
 			"hull_class": hc,
 			"is_friendly": is_friendly,
-			"is_capital": is_cap
+			"is_capital": is_cap,
+			"y_layer": y_layer
 		}
 	_engine_fleet_built = true
 
@@ -740,6 +882,16 @@ func _sync_engine_3d_fleet(delta: float) -> void:
 		]
 	)
 
+	var frame: Dictionary = _compute_engine_3d_frame()
+	var cur_f_focus: String = str(frame["friendly_focus_id"])
+	var cur_e_focus: String = str(frame["foreign_focus_id"])
+	var friendly_sector_cut: bool = (cur_f_focus != _last_friendly_focus_id)
+	var foreign_sector_cut: bool = (cur_e_focus != _last_foreign_focus_id)
+	_last_friendly_focus_id = cur_f_focus
+	_last_foreign_focus_id = cur_e_focus
+	var lerp_pos_t: float = minf(1.0, delta * 3.5)
+	var lerp_rot_t: float = minf(1.0, delta * 4.0)
+
 	for uid in _engine_unit_nodes:
 		var rec: Dictionary = _engine_unit_nodes[uid]
 		var node: Node3D = rec["root"]
@@ -759,15 +911,30 @@ func _sync_engine_3d_fleet(delta: float) -> void:
 				or _engine_disintegrating_ids.has(uid)
 			)
 		)
+		# Drive every unit's 3D position, heading, roll, and local optical-sector visibility from CombatEngine
+		var y_layer: float = float(rec.get("y_layer", 0.0))
+		var pose: Dictionary = _compute_engine_unit_3d_pose(uid, u, frame, y_layer)
+		var in_sector: bool = bool(pose["in_optical_sector"])
 		if friendly_only_scene and not is_friendly:
 			node.visible = false
 		elif solo_hostile_scene and not is_friendly:
 			node.visible = alive_vis and (uid == _engine_focus_unit_id)
 		else:
-			node.visible = alive_vis
+			node.visible = alive_vis and in_sector
 
 		if str(rec["hull_class"]) == "Q-SHIP":
 			ShipMeshBuilder.set_qship_containers_open(rec["raw_dict"], bool(u.unmasked))
+
+		var target_p: Vector3 = pose["pos"]
+		var is_sector_cut: bool = friendly_sector_cut if is_friendly else foreign_sector_cut
+		if is_sector_cut or not in_sector or node.position.distance_to(target_p) > 80.0:
+			node.position = target_p
+		else:
+			node.position = node.position.lerp(target_p, lerp_pos_t)
+		var target_yaw_rad: float = deg_to_rad(float(pose["yaw_deg"]))
+		node.rotation.y = lerp_angle(node.rotation.y, target_yaw_rad, lerp_rot_t)
+		var target_roll_rad: float = deg_to_rad(float(pose["roll_deg"]))
+		node.rotation.x = lerp_angle(node.rotation.x, target_roll_rad, lerp_rot_t)
 
 		if _combat_engine.units.has(uid):
 			var st: Dictionary = _combat_engine.get_unit_state(uid)
@@ -1955,7 +2122,7 @@ func _update_speed_streaks(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
-	if not visible or _mission_state == null:
+	if not visible or (_mission_state == null and _combat_engine == null):
 		return
 	# Stage heavy GLB ship loads across initial frames AFTER the Bridge UI is already visible on screen!
 	if not _friendly_built:
@@ -2863,7 +3030,7 @@ func _update_pd_railguns(delta: float) -> void:
 
 	# Fire close-range laser/graser beams onto the enemy battlecruisers (and enemy return fire!) within 1.5 lm
 	_laser_fire_cooldown = maxf(0.0, _laser_fire_cooldown - delta)
-	var lasers_live: bool = _mission_state.energy_weapons_firing or _showcase_energy_timer > 0.0
+	var lasers_live: bool = (_mission_state != null and _mission_state.energy_weapons_firing) or _showcase_energy_timer > 0.0
 	if lasers_live and not _cruisers_disintegrated and _has_visible_nodes(_enemy_cl_nodes):
 		if _laser_fire_cooldown <= 0.0:
 			_laser_fire_cooldown = _vfx_rng.randf_range(0.28, 0.52)
@@ -2876,7 +3043,7 @@ func _update_pd_railguns(delta: float) -> void:
 			var origin_pt: Vector3 = hit_pt + Vector3(-48.0, _vfx_rng.randf_range(-4.0, 6.0), _vfx_rng.randf_range(-12.0, 12.0))
 			_spawn_laser_beam(origin_pt, hit_pt, Color(0.35, 0.88, 1.0), true)
 			# Hostile battlecruisers return crimson-orange energy broadsides!
-			if _mission_state.enemy_energy_weapons_firing or _showcase_energy_timer > 0.0:
+			if (_mission_state != null and _mission_state.enemy_energy_weapons_firing) or _showcase_energy_timer > 0.0:
 				var firing_cl: Node3D = _enemy_cl_nodes[_vfx_rng.randi_range(0, _enemy_cl_nodes.size() - 1)]
 				var e_origin: Vector3 = firing_cl.global_position + Vector3(
 					_vfx_rng.randf_range(-4.0, 4.0),
@@ -3359,15 +3526,16 @@ func _process_pending_events(delta: float) -> void:
 		if ev["delay"] <= 0.0:
 			var kind: String = ev["kind"]
 			if kind == "LAUNCH_BAY_MISSILE":
-				_emit_single_bay_missile(
-					ev["ship"],
-					ev["local_bay"],
-					ev["eject_local"],
-					ev["dir"],
-					ev["variant"],
-					ev["flash_col"],
-					ev["do_flash"]
-				)
+				if is_instance_valid(ev.get("ship", null)):
+					_emit_single_bay_missile(
+						ev["ship"],
+						ev["local_bay"],
+						ev["eject_local"],
+						ev["dir"],
+						ev["variant"],
+						ev["flash_col"],
+						ev["do_flash"]
+					)
 			elif kind == "REACTOR_BREACH":
 				var target_ship: Node3D = ev["hide_node"]
 				_spawn_realistic_explosion(ev["pos"], "SHIP_DESTROY", ev["scale"])
@@ -3871,33 +4039,59 @@ func _update_camera(delta: float) -> void:
 
 	match _current_scene:
 		DirectorScene.TASK_FORCE_CRUISE:
+			var spread_mult: float = 1.0
+			var picket_bias_x: float = 0.0
+			if _combat_engine != null:
+				var max_escort_r: float = 0.0
+				var sum_x: float = 0.0
+				var cnt_x: int = 0
+				for f_uid in _engine_unit_nodes:
+					var f_rec: Dictionary = _engine_unit_nodes[f_uid]
+					if not bool(f_rec.get("is_friendly", false)):
+						continue
+					var fu = _combat_engine.get_unit(f_uid)
+					if fu == null or not fu.is_alive() or fu.is_flagship or str(fu.hull_class).to_upper() == "FREIGHTER":
+						continue
+					var f_node: Node3D = f_rec["root"]
+					if is_instance_valid(f_node) and f_node.visible:
+						var fp3: Vector3 = f_node.position
+						var er: float = Vector2(fp3.x, fp3.z).length()
+						# Only frame tight-screen escorts; let flanking/picketing ships visibly pull away into the distance
+						if er <= 24.0:
+							max_escort_r = maxf(max_escort_r, er)
+							sum_x += fp3.x
+							cnt_x += 1
+				if max_escort_r > 18.0:
+					spread_mult = clampf(max_escort_r / 20.0, 1.0, 1.22)
+				if cnt_x > 0:
+					picket_bias_x = clampf((sum_x / float(cnt_x)) * 0.25, -3.0, 6.0)
 			match v:
 				0:
 					_shot_label = "HERO ORBIT"
-					target_pos = Vector3(0.0, 0.0, 0.0)
+					target_pos = Vector3(picket_bias_x, 0.0, 0.0)
 					desired_cam = Vector3(
-						cos(_camera_orbit_angle) * 25.5,
-						8.0 + sin(_camera_orbit_angle * 0.7) * 1.8,
-						sin(_camera_orbit_angle) * 25.5
+						picket_bias_x + cos(_camera_orbit_angle) * 25.5 * spread_mult,
+						(8.0 + sin(_camera_orbit_angle * 0.7) * 1.8) * spread_mult,
+						sin(_camera_orbit_angle) * 25.5 * spread_mult
 					)
-					desired_fov = 48.0
+					desired_fov = 48.0 if spread_mult <= 1.05 else 54.0
 				1:
 					_shot_label = "UNDER-KEEL FLYBY"
-					target_pos = Vector3(2.0, 0.5, 0.0)
-					desired_cam = Vector3(16.0 - t_pan * 3.8, -5.8 + t_pan * 0.6, 13.5 - t_pan * 1.2)
-					desired_fov = 44.0
+					target_pos = Vector3(2.0 + picket_bias_x * 0.6, 0.5, 0.0)
+					desired_cam = Vector3((16.0 - t_pan * 3.8) * spread_mult, -5.8 * spread_mult + t_pan * 0.6, (13.5 - t_pan * 1.2) * spread_mult)
+					desired_fov = 46.0 if spread_mult <= 1.05 else 52.0
 					desired_roll = 0.08
 				2:
 					_shot_label = "BRIDGE OVER-SHOULDER"
-					target_pos = _spitfire_node.position.lerp(Vector3(10.0, 0.5, -2.0), 0.45)
-					desired_cam = Vector3(-11.0 + t_pan * 1.6, 4.6, -12.5 + t_pan * 0.8)
-					desired_fov = 40.0
+					target_pos = _spitfire_node.position.lerp(Vector3(10.0 + picket_bias_x, 0.5, -2.0), 0.45)
+					desired_cam = Vector3((-11.0 + t_pan * 1.6) * spread_mult, 4.6 * spread_mult, (-12.5 + t_pan * 0.8) * spread_mult)
+					desired_fov = 44.0 if spread_mult <= 1.05 else 52.0
 					desired_roll = -0.06
 				_:
 					_shot_label = "STERN PLUME PASS"
-					target_pos = Vector3(4.0, 0.0, 0.0)
-					desired_cam = Vector3(-23.0 + t_pan * 1.2, 5.2, 14.5 - t_pan * 2.4)
-					desired_fov = 52.0
+					target_pos = Vector3(4.0 + picket_bias_x, 0.0, 0.0)
+					desired_cam = Vector3((-23.0 + t_pan * 1.2) * spread_mult, 5.2 * spread_mult, (14.5 - t_pan * 2.4) * spread_mult)
+					desired_fov = 52.0 if spread_mult <= 1.05 else 56.0
 		DirectorScene.SCREEN_MANEUVER:
 			match v:
 				0:
@@ -3951,7 +4145,7 @@ func _update_camera(delta: float) -> void:
 					desired_cam = Vector3(-22.0, 11.5, -18.0 + t_pan * 3.0)
 					desired_fov = 52.0
 		DirectorScene.STRIKE_LAUNCH:
-			var launch_ref: Vector3 = _warspite_node.position if _mission_state.forward_wing_defeated else _gallant_node.position
+			var launch_ref: Vector3 = _warspite_node.position if (_mission_state == null or _mission_state.forward_wing_defeated) else _gallant_node.position
 			match v:
 				0:
 					_shot_label = "VLS DECK CLOSE"
@@ -4273,7 +4467,7 @@ func _update_camera(delta: float) -> void:
 			# Spectacular 4-angle movie choreography showing the Valkyrie from all angles & side-airlock hard dock!
 			var dock_world: Vector3 = _enemy_cruiser_group.position + (Vector3(1.4, 0.2, -3.2) if _is_ghost_trail else Vector3(-0.8, 2.1, -14.6))
 			var cruiser_world: Vector3 = _enemy_cruiser_group.position + (Vector3(2.0, 0.2, 0.0) if _is_ghost_trail else Vector3(0.0, 2.2, -10.5))
-			var prog_b: float = _mission_state.get_boarding_progress()
+			var prog_b: float = _mission_state.get_boarding_progress() if _mission_state != null else 0.0
 			if _combat_engine != null:
 				var b_tid_c: String = str(_combat_engine.active_boarding_target_id)
 				var focus_c: String = b_tid_c if not b_tid_c.is_empty() else _engine_focus_unit_id
@@ -4414,10 +4608,10 @@ func _update_hud_labels() -> void:
 			_hud_scene_label.text = "ESCORT SCREEN — MOVING TO STATION"
 			_hud_detail_label.text = "RANS Spitfire and RANS Gallant accelerating ahead to form the PD defense screen."
 		DirectorScene.ENGINE_IGNITION:
-			_hud_scene_label.text = "MAIN DRIVES IGNITED — " + _mission_state.get_intercept_course_name()
+			_hud_scene_label.text = "MAIN DRIVES IGNITED — " + (_mission_state.get_intercept_course_name() if _mission_state != null else "INTERCEPT")
 			_hud_detail_label.text = "Task Group 14.2 lighting plasma drives along the Astrogator's plotted course."
 		DirectorScene.STRIKE_LAUNCH:
-			if _mission_state.forward_wing_defeated:
+			if _mission_state == null or _mission_state.forward_wing_defeated:
 				_hud_scene_label.text = "BROADSIDE SALVO LAUNCH — RANS WARSPITE"
 				_hud_detail_label.text = "Warspite unleashing a heavy anti-ship salvo toward the hostile battlecruisers."
 			else:
@@ -4465,7 +4659,7 @@ func _update_hud_labels() -> void:
 			_hud_scene_label.text = "ORBITAL INSERTION — CALEDON PRIME"
 			_hud_detail_label.text = "Task Group 14.2 settling into diplomatic parking orbit above Caledon Prime."
 		DirectorScene.MARINE_BOARDING:
-			var b_state: String = _mission_state.get_boarding_status_name()
+			var b_state: String = _mission_state.get_boarding_status_name() if _mission_state != null else "DOCKING"
 			if b_state == "COMPLETED":
 				_hud_scene_label.text = "INTEL CAPTURED — THE VAELOR HEGEMONY"
 				_hud_detail_label.text = "Republic Marines extracted nav-cores from VHCS Iron Talon — unmasking The Vaelor Hegemony!"
@@ -4536,12 +4730,27 @@ func _apply_engine_caption() -> bool:
 	match _current_scene:
 		DirectorScene.TASK_FORCE_CRUISE:
 			var names: Array[String] = []
+			var any_non_screen: bool = false
+			var stance_tags: Array[String] = []
 			for fid in _combat_engine.units:
 				var fu = _combat_engine.units[fid]
 				if fu.get_iff_name() == "FRIENDLY" and fu.is_alive() and not fu.is_flagship:
-					names.append(str(fu.display_name).split(" (")[0].replace("RANS ", ""))
-			_hud_scene_label.text = "TASK GROUP 14.2 — CRUISE FORMATION"
-			_hud_detail_label.text = "RANS Warspite escorted by %s." % (", ".join(names) if not names.is_empty() else "no remaining escorts")
+					var short_f: String = str(fu.display_name).split(" (")[0].replace("RANS ", "")
+					if int(fu.ai_behavior) == 1:
+						var st_nm: String = fu.get_escort_stance_name()
+						if int(fu.escort_stance) != 0:
+							any_non_screen = true
+							if not stance_tags.has(st_nm):
+								stance_tags.append(st_nm)
+						names.append("%s [%s]" % [short_f, st_nm])
+					else:
+						names.append(short_f)
+			_hud_scene_label.text = (
+				"TASK GROUP 14.2 — %s FORMATION" % " / ".join(stance_tags)
+				if any_non_screen
+				else "TASK GROUP 14.2 — CRUISE FORMATION"
+			)
+			_hud_detail_label.text = "RANS Warspite with %s." % (", ".join(names) if not names.is_empty() else "no remaining escorts")
 		DirectorScene.STRIKE_LAUNCH:
 			_hud_scene_label.text = "SALVO LAUNCH — %s" % (nm if not nm.is_empty() else "TASK GROUP 14.2")
 			_hud_detail_label.text = "Republic anti-ship missiles rippling out of the broadside tubes toward the designated target."

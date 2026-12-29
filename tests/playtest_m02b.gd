@@ -29,7 +29,7 @@ func _ready() -> void:
 	if camp != null:
 		camp.save_enabled = false
 		camp.active_mission_id = "mission_02b"
-	var packed: PackedScene = load("res://scenes/bridge_ui_mockup.tscn")
+	var packed: PackedScene = load("res://scenes/bridge_ui.tscn")
 	bridge = packed.instantiate()
 	add_child(bridge)
 	await get_tree().process_frame

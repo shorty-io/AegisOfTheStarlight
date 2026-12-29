@@ -1271,7 +1271,7 @@ func _run_campaign_state_tests() -> void:
 	# Branch A: Mission 01 Victory WITH intel -> unlocks Mission 02A (Operation Starfall) + RANS EW modifier
 	camp.record_mission_01_result("VICTORY", true, 900.0)
 	_check_equal(camp.active_mission_id, "mission_02a", "Intel victory unlocks Mission 02A (Operation Starfall)")
-	_check(camp.is_mission_unlocked("mission_02a") and not camp.is_mission_unlocked("mission_02b"), "Only Branch A (02A) is unlocked on intel victory")
+	_check(camp.is_mission_unlocked("mission_02a") and camp.is_mission_unlocked("mission_02b"), "Intel victory unlocks Branch A (02A) as active while Branch B (02B) stays replayable")
 	_check_equal(camp.get_active_mission_system_id(), "tarsis_reach", "Active mission system shifts to Tarsis Reach")
 	var sec = SectorScript.create_default_sector()
 	camp.apply_modifiers_to_factions(sec.factions)
@@ -1299,7 +1299,8 @@ func _run_campaign_state_tests() -> void:
 	var s_cat: Dictionary = ShipScript.create_catalog()
 	_check(m_cat["rans_starlance"].max_range_lm > m_cat["vhn_iron_pike"].max_range_lm, "Republic Starlance out-ranges Vaelor Iron Pike")
 	_check(m_cat["ksdf_hayabusa"].max_range_lm > m_cat["rans_starlance"].max_range_lm, "Kagura Hayabusa-9 out-ranges Republic Starlance")
-	_check(m_cat["vhn_iron_pike"].warhead_damage > m_cat["rans_starlance"].warhead_damage, "Vaelor Iron Pike hits harder per warhead than Starlance")
+	# GDD §missile table: Starlance 58 warhead vs Iron Pike 42
+	_check(m_cat["rans_starlance"].warhead_damage > m_cat["vhn_iron_pike"].warhead_damage, "Republic Starlance carries a heavier warhead than Vaelor Iron Pike (GDD table)")
 	_check(s_cat["vhn_raider_bc"].armor_rating > s_cat["rans_warspite_cl"].armor_rating, "Vaelor Battlecruiser has thicker armor than Warspite")
 	_check(s_cat["rans_spectre_ff"].max_acceleration_g > s_cat["rans_warspite_cl"].max_acceleration_g, "Spectre scout frigate accelerates faster than Warspite")
 	_check_equal(s_cat["rans_warspite_cl"].get_broadside_salvos_capacity(), 6, "Warspite 36-missile magazine / 6 tubes yields 6 full broadsides")
@@ -1367,6 +1368,7 @@ func _run_operation_starfall_tests() -> void:
 	# 5. CampaignState applies -2 VHN Industry & -1 VHN Economy on Operation Starfall victory
 	var camp = CampaignScript.new()
 	camp.save_enabled = false
+	camp.record_mission_01_result("VICTORY", true, 900.0) # Main-branch path into 02A
 	camp.record_mission_02a_result("VICTORY", true, true, 1200.0)
 	_check_equal(int(camp.faction_modifiers.get("VHN", {}).get("industry", 0)), -2, "Operation Starfall victory inflicts -2 VHN Industrial Capacity")
 	_check_equal(int(camp.faction_modifiers.get("VHN", {}).get("economy", 0)), -1, "Operation Starfall victory inflicts -1 VHN Economic Output")
@@ -1421,6 +1423,7 @@ func _run_ghost_trail_tests() -> void:
 	# 5. CampaignState unlocks reinforced Operation Starfall (+1 VHN Political Will)
 	var camp = CampaignScript.new()
 	camp.save_enabled = false
+	camp.record_mission_01_result("VICTORY", false, 900.0) # Main-branch path into 02B
 	camp.record_mission_02b_result("VICTORY", true, false, 600.0)
 	_check(camp.vaelor_unmasked and camp.is_mission_unlocked("mission_02a"), "Ghost Trail victory unmasks Vaelor and unlocks Operation Starfall")
 	_check_equal(int(camp.faction_modifiers.get("VHN", {}).get("political_will", 0)), 1, "Ghost Trail re-merge grants Vaelor +1 Political Will")
