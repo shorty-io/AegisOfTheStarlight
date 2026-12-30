@@ -1042,6 +1042,11 @@ func _open_sector_map(auto_select_active: bool = false) -> void:
 			_action_window.visible = false
 		get_tree().change_scene_to_file("res://scenes/story_event_concordia.tscn")
 		return
+	if camp_ev != null and bool(camp_ev.get("cinder_event_pending")):
+		if is_instance_valid(_action_window):
+			_action_window.visible = false
+		get_tree().change_scene_to_file("res://scenes/story_event_cinder.tscn")
+		return
 	if not is_instance_valid(_sector_map_overlay):
 		var scene: PackedScene = load("res://scenes/sector_map.tscn") as PackedScene
 		if scene == null:
@@ -1075,6 +1080,12 @@ func _on_sector_mission_launch(mission_id: String) -> void:
 		if is_instance_valid(_action_window):
 			_action_window.visible = false
 		get_tree().change_scene_to_file("res://scenes/story_event_concordia.tscn")
+		return
+	if mission_id == "story_cinder":
+		_close_sector_map()
+		if is_instance_valid(_action_window):
+			_action_window.visible = false
+		get_tree().change_scene_to_file("res://scenes/story_event_cinder.tscn")
 		return
 	if camp != null:
 		camp.active_mission_id = mission_id

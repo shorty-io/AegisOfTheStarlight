@@ -703,15 +703,21 @@ func _select_system(system_id: String) -> void:
 	var camp: Node = _get_campaign()
 	var fid: String = sys.get("faction_id", "")
 	var veridian_fallen: bool = (system_id == "veridian" and camp != null and bool(camp.get("veridian_event_seen")))
-	if veridian_fallen:
+	var cinder_fallen: bool = (system_id == "cinder" and camp != null and bool(camp.get("cinder_event_seen")))
+	if veridian_fallen or cinder_fallen:
 		fid = "VHN"
 	var fac: Resource = _sector_data.factions.get(fid, null)
 	var f_col: Color = fac.color if fac != null else COLOR_ACCENT
 
 	_sys_title_label.text = sys["name"].to_upper()
+	var status_str: String = sys.get("status_tag", "")
+	if veridian_fallen:
+		status_str = "VHN OCCUPIED — ARMISTICE LINE FALLEN"
+	elif cinder_fallen:
+		status_str = "VHN OCCUPIED — PUPPET REGIME INSTALLED"
 	_sys_faction_label.text = "%s  ·  %s" % [
 		fac.display_name if fac != null else fid,
-		"VHN OCCUPIED — ARMISTICE LINE FALLEN" if veridian_fallen else sys.get("status_tag", "")
+		status_str
 	]
 	_sys_faction_label.add_theme_color_override("font_color", f_col)
 

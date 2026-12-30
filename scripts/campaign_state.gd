@@ -32,6 +32,8 @@ var veridian_event_pending: bool = false
 var veridian_event_seen: bool = false
 var concordia_event_pending: bool = false
 var concordia_event_seen: bool = false
+var cinder_event_pending: bool = false
+var cinder_event_seen: bool = false
 var faction_modifiers: Dictionary = {}
 var boarded_ship_ids: Array[String] = []
 var boarded_weapon_ids: Array[String] = []
@@ -120,6 +122,16 @@ const MISSION_CATALOG: Dictionary = {
 		"summary": "Escort unarmed diplomatic picket RANS Mercury into Cinder I (Ashfall) orbit with Glaive-armed Task Force 14.2 (Warspite, Spitfire, Gallant). Survive Brotherhood of Ashfall LAC swarms inside Cinder's 4.6 lm hyper-limit and neutralize the Brotherhood LAC Tender BNS Furnace Queen.",
 		"scene_path": "res://scenes/bridge_ui.tscn",
 		"playable": true
+	},
+	"story_cinder": {
+		"id": "story_cinder",
+		"title": "STORY EVENT: THE COUP OF ASHFALL",
+		"system_id": "cinder",
+		"branch_label": "ACT II CRISIS — RNI TACTICAL PLAYBACK & SUBSPACE INTERCEPTS",
+		"summary": "Replay the RNI reconstruction of the Brotherhood of Ashfall coup in Cinder, the Hegemony fleet's sudden invasion inside the 4.6 lm hyper-limit, the installation of a Vaelor puppet regime, and the Mutual Defense Clause crisis facing Alcyone and Caledon.",
+		"scene_path": "res://scenes/story_event_cinder.tscn",
+		"playable": true,
+		"is_story_event": true
 	}
 }
 
@@ -162,6 +174,8 @@ func set_commander_profile(profile: Resource, reset_progress: bool = false) -> v
 		veridian_event_seen = false
 		concordia_event_pending = false
 		concordia_event_seen = false
+		cinder_event_pending = false
+		cinder_event_seen = false
 		faction_modifiers.clear()
 		boarded_ship_ids.clear()
 		boarded_weapon_ids.clear()
@@ -513,9 +527,27 @@ func record_mission_06_result(
 			_add_log("M06 DECISIVE VICTORY: RANS Mercury reached Ashfall orbit AND Marine boarding of BNS Furnace Queen captured Vaelor arms manifests! (+1 RANS Sensor/EW, +1 RANS Will, +1 TDF Will, %d/10 LACs neutralized)." % lacs_killed)
 		else:
 			_add_log("M06 VICTORY: RANS Mercury delivered diplomats to Ashfall orbit and BNS Furnace Queen was neutralized! Cinder signs Alliance Accord (+1 RANS Sensor/EW, +1 RANS Will, %d/10 LACs neutralized)." % lacs_killed)
+		if not cinder_event_seen:
+			cinder_event_pending = true
+		_unlock_mission("story_cinder")
+		active_mission_id = "story_cinder"
+		_add_log("FLASHPOINT: 'The Coup of Ashfall' triggered in Cinder — Brotherhood extremists seize Caldera City as a Hegemony fleet invades!")
 	else:
 		add_faction_modifier("RANS", "political_will", -1)
 		_add_log("M06 WITHDRAWAL: Task Force withdrew before securing Ashfall orbit (-1 RANS Political Will).")
+	save_campaign()
+	campaign_updated.emit()
+
+
+func mark_cinder_event_seen() -> void:
+	var first_seen: bool = not cinder_event_seen
+	cinder_event_pending = false
+	cinder_event_seen = true
+	_unlock_mission("story_cinder")
+	if first_seen:
+		add_faction_modifier("VHN", "industry", 1)
+		add_faction_modifier("TDF", "political_will", -1)
+		_add_log("THE COUP OF ASHFALL: Hegemony fleet occupied Cinder and installed a right-wing puppet regime (+1 VHN Industry, -1 TDF Will). Mutual Defense Clause triggered — Alcyone & Caledon face encirclement.")
 	save_campaign()
 	campaign_updated.emit()
 
@@ -702,6 +734,8 @@ func reset_campaign(keep_commander: bool = false) -> void:
 	veridian_event_seen = false
 	concordia_event_pending = false
 	concordia_event_seen = false
+	cinder_event_pending = false
+	cinder_event_seen = false
 	faction_modifiers.clear()
 	boarded_ship_ids.clear()
 	boarded_weapon_ids.clear()
@@ -748,6 +782,8 @@ func to_dict() -> Dictionary:
 		"veridian_event_seen": veridian_event_seen,
 		"concordia_event_pending": concordia_event_pending,
 		"concordia_event_seen": concordia_event_seen,
+		"cinder_event_pending": cinder_event_pending,
+		"cinder_event_seen": cinder_event_seen,
 		"faction_modifiers": faction_modifiers,
 		"boarded_ship_ids": boarded_ship_ids,
 		"boarded_weapon_ids": boarded_weapon_ids,
@@ -792,6 +828,8 @@ func from_dict(data: Dictionary) -> void:
 	veridian_event_seen = bool(data.get("veridian_event_seen", false))
 	concordia_event_pending = bool(data.get("concordia_event_pending", false))
 	concordia_event_seen = bool(data.get("concordia_event_seen", false))
+	cinder_event_pending = bool(data.get("cinder_event_pending", false))
+	cinder_event_seen = bool(data.get("cinder_event_seen", false))
 	if completed_missions.has("mission_02a"):
 		_unlock_mission("story_veridian")
 		_unlock_mission("mission_03")
@@ -803,6 +841,8 @@ func from_dict(data: Dictionary) -> void:
 		_unlock_mission("story_concordia")
 		if concordia_event_seen:
 			_unlock_mission("mission_06")
+	if completed_missions.has("mission_06") and m06_mercury_arrived and m06_tender_neutralized:
+		_unlock_mission("story_cinder")
 	faction_modifiers = data.get("faction_modifiers", {}).duplicate(true)
 	boarded_ship_ids.clear()
 	for bsid in data.get("boarded_ship_ids", []):
