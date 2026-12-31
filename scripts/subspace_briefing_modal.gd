@@ -250,6 +250,8 @@ func _active_video_path() -> String:
 		return "res://assets/video/briefing_m05.ogv"
 	if mission_id == "mission_06":
 		return "res://assets/video/briefing_m06.ogv"
+	if mission_id == "mission_07":
+		return "res://assets/video/briefing_m07.ogv"
 	return VIDEO_BRIEFING_PATH
 
 
@@ -260,6 +262,33 @@ func _active_subtitle_cues() -> Array[Dictionary]:
 		return [
 			{"t": 0.0, "sub": "[ADM. VANCE] \"Warspite, deploy to neutral New Geneva. Strict rules of engagement—do not fire on unverified civilian or Kagura ships.\""},
 			{"t": 6.5, "sub": "[CMDR. THORNE] \"Move Spectre within four light-minutes to scan each convoy, unmask the blockade runner, and force it to surrender with its nav-core intact.\""}
+		]
+	if mission_id == "mission_07":
+		return [
+			{
+				"t": 0.0,
+				"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+				"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+				"sub": "[ADM. VANCE] \"Commander. We now have the enemy on our front lawn, and we are in no state to take the offensive yet.\""
+			},
+			{
+				"t": 10.0,
+				"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+				"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+				"sub": "[ADM. VANCE] \"The members of the USF are fighting each other once more, and no resolution was reached. Maybe they will wake up once the Hegemony is standing in Concordia.\""
+			},
+			{
+				"t": 21.5,
+				"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+				"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+				"sub": "[ADM. VANCE] \"I proposed to the Prime Minister to declare war on Vaelor for a wartime economy, though persuading Parliament will take time. Meanwhile, our scientists are making our missile salvos far more lethal.\""
+			},
+			{
+				"t": 35.5,
+				"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+				"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+				"sub": "[ADM. VANCE] \"Until then, Vaelor must not touch our factories in Vespera. Take Task Force 14.2 and patrol the Barrow's Drift jump gate. Vance out.\""
+			}
 		]
 	if mission_id == "mission_06":
 		return [
@@ -769,8 +798,11 @@ func _build_ui() -> void:
 	)
 	hdr_left.add_child(_make_label(recipient_line, 11, COLOR_GHOST))
 	hdr_left.add_child(_make_label(
-		"MISSION 06: TWILIGHT ENVOY  —  EYES-ONLY BRIEFING"
-		if mission_id == "mission_06"
+		"MISSION 07: BROKEN FORGE  —  EYES-ONLY BRIEFING"
+		if mission_id == "mission_07"
+		else (
+			"MISSION 06: TWILIGHT ENVOY  —  EYES-ONLY BRIEFING"
+			if mission_id == "mission_06"
 		else (
 			"MISSION 05: SOVEREIGN WITNESS  —  EYES-ONLY BRIEFING"
 			if mission_id == "mission_05"
@@ -791,6 +823,7 @@ func _build_ui() -> void:
 					)
 				)
 			)
+		)
 		),
 		18,
 		COLOR_TEXT
@@ -882,7 +915,14 @@ func _build_ui() -> void:
 	rcol.add_theme_constant_override("separation", 10)
 	right_panel.add_child(rcol)
 
-	if mission_id == "mission_06":
+	if mission_id == "mission_07":
+		rcol.add_child(_make_label("TACTICAL SUMMARY  ·  VESPERA SYSTEM (9.2 LM INDUSTRIAL BASTION)", 11, COLOR_GHOST))
+		rcol.add_child(_make_label("TASK FORCE 14.2 (WARSPITE, VALIANT, SPITFIRE, GALLANT, HALCYON — GLAIVE)", 10, COLOR_MUTED))
+		rcol.add_child(_make_label("• With Veridian and Cinder occupied and the USF deadlocked, Vespera's orbital factories are Alcyone's lifeline.", 11, COLOR_TEXT, true))
+		rcol.add_child(_make_label("• Patrol the Barrow's Drift jump gate on Vespera's SE 9.2 lm hyper-limit to guard against strikes from Cinder.", 11, COLOR_FRIENDLY, true))
+		rcol.add_child(_make_label("• WARNING: Watch long-range passive sensors—ballistic cold-coast raiders can slip past the jump gates dark.", 11, COLOR_ALERT, true))
+		rcol.add_child(_make_label("• OBJECTIVE: Drive any Vaelor intruders out of Vespera and inflict maximum losses before they escape to hyper.", 11, COLOR_GOLD, true))
+	elif mission_id == "mission_06":
 		rcol.add_child(_make_label("TACTICAL SUMMARY  ·  CINDER SYSTEM (4.6 LM RED-DWARF CORRIDOR)", 11, COLOR_GHOST))
 		rcol.add_child(_make_label("TASK FORCE 14.2 (WARSPITE, SPITFIRE, GALLANT — GLAIVE) + RANS MERCURY", 10, COLOR_MUTED))
 		rcol.add_child(_make_label("• Peace talks with Vaelor drag on while the Brotherhood of Ashfall pushes Cinder toward the Hegemony.", 11, COLOR_TEXT, true))

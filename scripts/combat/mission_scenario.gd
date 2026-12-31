@@ -2142,3 +2142,474 @@ static func create_mission_06(glaive_salvos: int = 8):
 		"vip_arrived_flag": "m06_mercury_arrived"
 	}
 	return s
+
+
+static func create_mission_07(glaive_salvos: int = 8):
+	var s = new()
+	s.mission_id = "M07"
+	s.mission_title = "MISSION 07: BROKEN FORGE"
+	s.flagship_id = "warspite"
+	s.star_system_data = StarSystemData.create_vespera_system()
+	var salvos_flag: int = clampi(glaive_salvos, 6, 10)
+	var salvos_esc: int = clampi(glaive_salvos - 2, 5, 8)
+
+	# Geometry inside Vespera's 9.2 lm K1V hyper-limit:
+	# - Vespera II (Aurelia) & 3 Orbital Factories at (-3.01, -1.09) lm
+	# - TF 14.2 starts on SE Barrow's Drift patrol at (+3.20, +1.80) lm (~6.85 lm from Aurelia -> visible on 1.0x holotank!)
+	# - Vaelor Task Group Obsidian coasted in ballistically from NNW to (-3.80, -6.90) lm (~5.9 lm from factories, ~11.2 lm from TF 14.2!)
+	var patrol_wp: Vector2 = Vector2(2.40, 1.35)
+	var escape_dir: Vector2 = Vector2(0.84, -0.54).normalized()
+	var escape_accel_bc: PackedFloat64Array = PackedFloat64Array([escape_dir.x * 3400.0, escape_dir.y * 3400.0])
+	var escape_accel_dd: PackedFloat64Array = PackedFloat64Array([escape_dir.x * 4600.0, escape_dir.y * 4600.0])
+
+	s.unit_specs = [
+		# --- Friendly Task Force 14.2 (Reinforced Vespera Patrol: 2 CL + 3 DD, Glaive-armed) ---
+		{
+			"unit_id": "warspite",
+			"ship_key": "rans_warspite_cl",
+			"pos_lm": Vector2(3.20, 1.80),
+			"vel_c": Vector2(-0.005, -0.003),
+			"config": {
+				"display_name": "RANS Warspite (CL-14)",
+				"is_flagship": true,
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.PLAYER_CONTROLLED,
+				"waypoint_lm": patrol_wp,
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": salvos_flag,
+				"strike_salvos_remaining": salvos_flag,
+				"cm_salvos_max": 6,
+				"cm_salvos_remaining": 6,
+				"max_acceleration_mps2": 58000.0,
+				"max_speed_c": 0.14,
+				"ew_decoy_charges": 2
+			}
+		},
+		{
+			"unit_id": "valiant",
+			"ship_key": "rans_warspite_cl",
+			"pos_lm": Vector2(3.52, 1.58),
+			"vel_c": Vector2(-0.005, -0.003),
+			"config": {
+				"display_name": "RANS Valiant (CL-18)",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "warspite",
+				"formation_offset_lm": Vector2(0.32, -0.22),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": salvos_esc,
+				"strike_salvos_remaining": salvos_esc,
+				"cm_salvos_max": 6,
+				"cm_salvos_remaining": 6,
+				"max_acceleration_mps2": 58000.0,
+				"max_speed_c": 0.14
+			}
+		},
+		{
+			"unit_id": "spitfire",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(2.92, 2.06),
+			"vel_c": Vector2(-0.005, -0.003),
+			"config": {
+				"display_name": "RANS Spitfire (DD-42)",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "warspite",
+				"formation_offset_lm": Vector2(-0.28, 0.26),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": salvos_esc,
+				"strike_salvos_remaining": salvos_esc,
+				"cm_salvos_max": 6,
+				"cm_salvos_remaining": 6,
+				"max_acceleration_mps2": 64000.0,
+				"max_speed_c": 0.15
+			}
+		},
+		{
+			"unit_id": "gallant",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(3.48, 2.08),
+			"vel_c": Vector2(-0.005, -0.003),
+			"config": {
+				"display_name": "RANS Gallant (DD-47)",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "warspite",
+				"formation_offset_lm": Vector2(0.28, 0.28),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": salvos_esc,
+				"strike_salvos_remaining": salvos_esc,
+				"cm_salvos_max": 6,
+				"cm_salvos_remaining": 6,
+				"max_acceleration_mps2": 64000.0,
+				"max_speed_c": 0.15
+			}
+		},
+		{
+			"unit_id": "halcyon",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(2.90, 1.50),
+			"vel_c": Vector2(-0.005, -0.003),
+			"config": {
+				"display_name": "RANS Halcyon (DD-51)",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "warspite",
+				"formation_offset_lm": Vector2(-0.30, -0.30),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": salvos_esc,
+				"strike_salvos_remaining": salvos_esc,
+				"cm_salvos_max": 6,
+				"cm_salvos_remaining": 6,
+				"max_acceleration_mps2": 64000.0,
+				"max_speed_c": 0.15
+			}
+		},
+		# --- Friendly Vespera II (Aurelia) Orbital Factories (Civilian/Industrial — doomed to ballistic strike) ---
+		{
+			"unit_id": "vespera_forge_1",
+			"ship_key": "anvil_station",
+			"pos_lm": Vector2(-2.65, -1.52),
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "Aurelia Forge-1 (Orbital Foundry)",
+				"hull_class": "STATION",
+				"faction_id": "RANS",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.STATIONARY_DEFENSE,
+				"max_hull_hp": 70.0,
+				"max_sidewall_hp": 30.0,
+				"strike_tubes": 0,
+				"cm_tubes": 1,
+				"cm_salvos_max": 1,
+				"cm_salvos_remaining": 1,
+				"can_hyper": false
+			}
+		},
+		{
+			"unit_id": "vespera_glaive_ring",
+			"ship_key": "anvil_station",
+			"pos_lm": Vector2(-3.45, -1.18),
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "Glaive Assembly Ring-2 (Ordnance Plant)",
+				"hull_class": "STATION",
+				"faction_id": "RANS",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.STATIONARY_DEFENSE,
+				"max_hull_hp": 70.0,
+				"max_sidewall_hp": 30.0,
+				"strike_tubes": 0,
+				"cm_tubes": 1,
+				"cm_salvos_max": 1,
+				"cm_salvos_remaining": 1,
+				"can_hyper": false
+			}
+		},
+		{
+			"unit_id": "vespera_refinery_3",
+			"ship_key": "anvil_station",
+			"pos_lm": Vector2(-2.90, -0.58),
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "Tartarus Ore Refinery-3 (Alloy Plant)",
+				"hull_class": "STATION",
+				"faction_id": "RANS",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.STATIONARY_DEFENSE,
+				"max_hull_hp": 70.0,
+				"max_sidewall_hp": 30.0,
+				"strike_tubes": 0,
+				"cm_tubes": 1,
+				"cm_salvos_max": 1,
+				"cm_salvos_remaining": 1,
+				"can_hyper": false
+			}
+		},
+		# --- Hostile Force: Vaelor Deep-Strike Squadron "Task Group Obsidian" (7 Ships, Ballistic Infiltration) ---
+		# Unmasks at T+01:30 just 5.9 lm north of Aurelia's factories, fires real Scythe salvos at all 3, then races NE for hyper!
+		{
+			"unit_id": "vhn_nightblade",
+			"ship_key": "vhn_raider_bc",
+			"pos_lm": Vector2(-3.60, -6.75),
+			"vel_c": Vector2(0.004, -0.002),
+			"config": {
+				"display_name": "VHN Nightblade (Raider BC — Flagship)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.BLOCKADE_RUNNER,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"unmasked": false,
+				"strike_missile_id": "vhn_scythe",
+				"strike_salvos_max": 5,
+				"strike_salvos_remaining": 5,
+				"cm_salvos_max": 4,
+				"cm_salvos_remaining": 4,
+				"can_hyper": true,
+				"hyper_escape_seconds": 760.0,
+				"ai_escape_accel_m": escape_accel_bc
+			}
+		},
+		{
+			"unit_id": "vhn_ashrend",
+			"ship_key": "vhn_raider_bc",
+			"pos_lm": Vector2(-4.05, -7.05),
+			"vel_c": Vector2(0.004, -0.002),
+			"config": {
+				"display_name": "VHN Ashrend (Raider BC)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.BLOCKADE_RUNNER,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"unmasked": false,
+				"strike_missile_id": "vhn_scythe",
+				"strike_salvos_max": 5,
+				"strike_salvos_remaining": 5,
+				"cm_salvos_max": 4,
+				"cm_salvos_remaining": 4,
+				"can_hyper": true,
+				"hyper_escape_seconds": 790.0,
+				"ai_escape_accel_m": escape_accel_bc
+			}
+		},
+		{
+			"unit_id": "vhn_ironfang",
+			"ship_key": "vhn_hammerfall_bc",
+			"pos_lm": Vector2(-3.15, -6.55),
+			"vel_c": Vector2(0.003, 0.001),
+			"config": {
+				"display_name": "VHN Ironfang (Hammerfall Rearguard BC)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.RAIDER_CRUISER,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"strike_missile_id": "vhn_scythe",
+				"strike_salvos_max": 6,
+				"strike_salvos_remaining": 6,
+				"cm_salvos_max": 6,
+				"cm_salvos_remaining": 6,
+				"can_hyper": true,
+				"disengage_hull_ratio": 0.28
+			}
+		},
+		{
+			"unit_id": "vhn_shadow_1",
+			"ship_key": "vhn_raider_dd",
+			"pos_lm": Vector2(-3.32, -7.12),
+			"vel_c": Vector2(0.004, -0.002),
+			"config": {
+				"display_name": "VHN Shadow-1 (Raider DD)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.BLOCKADE_RUNNER,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"unmasked": false,
+				"strike_missile_id": "vhn_scythe",
+				"strike_salvos_max": 4,
+				"strike_salvos_remaining": 4,
+				"cm_salvos_max": 2,
+				"cm_salvos_remaining": 2,
+				"can_hyper": true,
+				"hyper_escape_seconds": 730.0,
+				"ai_escape_accel_m": escape_accel_dd
+			}
+		},
+		{
+			"unit_id": "vhn_shadow_2",
+			"ship_key": "vhn_raider_dd",
+			"pos_lm": Vector2(-4.28, -6.65),
+			"vel_c": Vector2(0.004, -0.002),
+			"config": {
+				"display_name": "VHN Shadow-2 (Raider DD)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.BLOCKADE_RUNNER,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"unmasked": false,
+				"strike_missile_id": "vhn_scythe",
+				"strike_salvos_max": 4,
+				"strike_salvos_remaining": 4,
+				"cm_salvos_max": 2,
+				"cm_salvos_remaining": 2,
+				"can_hyper": true,
+				"hyper_escape_seconds": 810.0,
+				"ai_escape_accel_m": escape_accel_dd
+			}
+		},
+		{
+			"unit_id": "vhn_shadow_3",
+			"ship_key": "vhn_raider_dd",
+			"pos_lm": Vector2(-2.85, -6.28),
+			"vel_c": Vector2(0.003, 0.002),
+			"config": {
+				"display_name": "VHN Shadow-3 (Rearguard DD)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"strike_missile_id": "vhn_scythe",
+				"strike_salvos_max": 4,
+				"strike_salvos_remaining": 4,
+				"cm_salvos_max": 2,
+				"cm_salvos_remaining": 2,
+				"can_hyper": true,
+				"disengage_hull_ratio": 0.30
+			}
+		},
+		{
+			"unit_id": "vhn_shadow_4",
+			"ship_key": "vhn_raider_dd",
+			"pos_lm": Vector2(-3.55, -6.22),
+			"vel_c": Vector2(0.003, 0.002),
+			"config": {
+				"display_name": "VHN Shadow-4 (Rearguard DD)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"strike_missile_id": "vhn_scythe",
+				"strike_salvos_max": 4,
+				"strike_salvos_remaining": 4,
+				"cm_salvos_max": 2,
+				"cm_salvos_remaining": 2,
+				"can_hyper": true,
+				"disengage_hull_ratio": 0.30
+			}
+		}
+	]
+
+	s.triggers = [
+		{
+			"id": "m07_patrol_hail",
+			"time_gte": 20.0,
+			"actions": [
+				{"type": "set_flag", "flag": "m07_patrol_hailed"},
+				{
+					"type": "log_event",
+					"event": "GHOST_SIGNAL_ALERT",
+					"data": {
+						"speaker": "AURELIA ORBITAL CONTROL",
+						"urgent": false,
+						"voice_id": "vespera_control_hail",
+						"text": "Task Force 14.2, Aurelia Control. Barrow's Drift jump gate reads quiet. Glaive assembly rings and orbital foundries are running at 110% shift capacity—keep the gate locked down."
+					}
+				}
+			]
+		},
+		{
+			"id": "m07_ballistic_unmask",
+			"time_gte": 90.0,
+			"actions": [
+				{"type": "set_flag", "flag": "m07_raiders_unmasked"},
+				{
+					"type": "reveal_units",
+					"units": ["vhn_nightblade", "vhn_ashrend", "vhn_ironfang", "vhn_shadow_1", "vhn_shadow_2", "vhn_shadow_3", "vhn_shadow_4"],
+					"unmask": true,
+					"fire_delay": {"base": 75.0, "step": 10.0, "modulo": 4}
+				},
+				# Fire REAL visible VHN-M2 Scythe salvos directly at all 3 orbital factories (FTL-relayed via Aurelia Orbital Control so they appear immediately on the Holotank!)
+				{"type": "order_strike", "launcher": "vhn_nightblade", "target": "vespera_forge_1", "immediate_report": true},
+				{"type": "order_strike", "launcher": "vhn_shadow_1", "target": "vespera_forge_1", "immediate_report": true},
+				{"type": "order_strike", "launcher": "vhn_ashrend", "target": "vespera_glaive_ring", "immediate_report": true},
+				{"type": "order_strike", "launcher": "vhn_shadow_2", "target": "vespera_glaive_ring", "immediate_report": true},
+				{"type": "order_strike", "launcher": "vhn_ironfang", "target": "vespera_refinery_3", "immediate_report": true},
+				{"type": "order_strike", "launcher": "vhn_shadow_3", "target": "vespera_refinery_3", "immediate_report": true},
+				{"type": "order_strike", "launcher": "vhn_shadow_4", "target": "vespera_refinery_3", "immediate_report": true},
+				{
+					"type": "log_event",
+					"event": "GHOST_SIGNAL_ALERT",
+					"data": {
+						"speaker": "SENSORS — BALLISTIC AMBUSH!",
+						"urgent": true,
+						"voice_id": "m07_ballistic_unmask",
+						"text": "GRAVITIC SPIKE NORTH OF AURELIA! Seven Vaelor Hegemony warships coasted in dark without wedges—they just lit drives 5.9 lm off the orbital factories and launched a massive Scythe barrage!"
+					}
+				}
+			]
+		},
+		{
+			"id": "m07_factory_mayday",
+			"time_gte": 122.0,
+			"actions": [
+				{"type": "set_flag", "flag": "m07_factory_mayday_sent"},
+				{
+					"type": "log_event",
+					"event": "GHOST_SIGNAL_ALERT",
+					"data": {
+						"speaker": "AURELIA FORGE-1 [MAYDAY]",
+						"urgent": true,
+						"voice_id": "vespera_factory_mayday",
+						"text": "MAYDAY! MAYDAY! Massive two-stage Scythe barrage inbound on all three orbital factories! Our light point defense can't stop them—Warspite, you're too far to save us! Cut them off before they reach hyper!"
+					}
+				}
+			]
+		},
+		{
+			"id": "m07_factory_1_lost",
+			"time_gte": 245.0,
+			"actions": [
+				{"type": "destroy_unit", "unit": "vespera_forge_1", "killer_id": "vhn_nightblade", "weapon": "VHN-M2 Scythe Saturation Salvo", "target_friendly": true},
+				{
+					"type": "log_event",
+					"event": "GHOST_SIGNAL_ALERT",
+					"data": {
+						"speaker": "TACTICAL — ORBITAL LOSS",
+						"urgent": true,
+						"voice_id": "m07_factory_1_lost",
+						"text": "Aurelia Forge-1 just suffered a catastrophic reactor breach under Scythe saturation fire! Orbital foundry destroyed!"
+					}
+				}
+			]
+		},
+		{
+			"id": "m07_factory_2_lost",
+			"time_gte": 268.0,
+			"actions": [
+				{"type": "destroy_unit", "unit": "vespera_glaive_ring", "killer_id": "vhn_ashrend", "weapon": "VHN-M2 Scythe Saturation Salvo", "target_friendly": true},
+				{
+					"type": "log_event",
+					"event": "GHOST_SIGNAL_ALERT",
+					"data": {
+						"speaker": "TACTICAL — ORBITAL LOSS",
+						"urgent": true,
+						"voice_id": "m07_factory_2_lost",
+						"text": "Glaive Assembly Ring-2 has broken apart in high orbit! Vespera's primary missile production line is gone!"
+					}
+				}
+			]
+		},
+		{
+			"id": "m07_factory_3_lost",
+			"time_gte": 292.0,
+			"actions": [
+				{"type": "set_flag", "flag": "m07_factories_lost"},
+				{"type": "destroy_unit", "unit": "vespera_refinery_3", "killer_id": "vhn_nightblade", "weapon": "VHN-M2 Scythe Saturation Salvo", "target_friendly": true},
+				{
+					"type": "log_event",
+					"event": "GHOST_SIGNAL_ALERT",
+					"data": {
+						"speaker": "TACTICAL — INTERCEPT ORDER",
+						"urgent": true,
+						"voice_id": "m07_factory_3_lost",
+						"text": "Tartarus Ore Refinery-3 is gone—all three Vespera factories are lost! Vaelor strike cruisers are burning hard for the NE hyper-limit! Plot intercept and make them pay!"
+					}
+				}
+			]
+		}
+	]
+
+	s.victory_rules = {
+		"type": "DRIVE_OUT_RAIDERS",
+		"raiders_unmasked_flag": "m07_raiders_unmasked",
+		"heavy_retribution_kills": 4,
+		"orbit_body_id": "vespera_ii",
+		"orbit_body_name": "VESPERA II (AURELIA)"
+	}
+	return s

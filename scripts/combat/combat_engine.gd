@@ -563,7 +563,8 @@ func order_strike(
 	allow_roe_violation: bool = false,
 	flight_profile: int = CombatSalvoRef.FlightProfile.SPRINT,
 	is_feint: bool = false,
-	tot_group_id: String = ""
+	tot_group_id: String = "",
+	immediate_report: bool = false
 ) -> Dictionary:
 	var launcher = units.get(launcher_id, null)
 	var target = units.get(target_unit_id, null)
@@ -656,8 +657,8 @@ func order_strike(
 	salvo.revealed_terminal = (flight_profile != CombatSalvoRef.FlightProfile.COLD_COAST)
 	salvo.origin_m = PackedFloat64Array([lp[0], lp[1]])
 
-	# Hostile launches are subject to light-speed report delay; Cold Coast stays dark until terminal pop-up!
-	if salvo.is_friendly:
+	# Hostile launches are subject to light-speed report delay unless FTL-relayed (immediate_report); Cold Coast stays dark until terminal pop-up!
+	if salvo.is_friendly or immediate_report:
 		salvo.report_time = sim_time
 	elif flight_profile == CombatSalvoRef.FlightProfile.COLD_COAST and dist > salvo.coast_reveal_range_lm:
 		salvo.report_time = INF

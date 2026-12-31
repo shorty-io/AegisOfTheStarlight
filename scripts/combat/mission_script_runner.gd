@@ -64,7 +64,8 @@ const ACTION_PARAMS: Dictionary = {
 	"destroy_unit": ["unit", "killer_id", "weapon", "target_friendly"],
 	"set_waypoint": ["unit", "pos_lm"],
 	"stop_unit": ["unit", "clear_waypoint"],
-	"set_unit_status": ["unit", "status"]
+	"set_unit_status": ["unit", "status"],
+	"order_strike": ["launcher", "target", "allow_roe_violation", "immediate_report"]
 }
 
 const ACTION_COMMON_KEYS: Array[String] = ["type", "when", "comment"]
@@ -338,6 +339,22 @@ func execute_action(ctrl, act: Dictionary, ev: Dictionary = {}) -> void:
 			var st_name: String = str(act.get("status", "")).to_upper()
 			if ust != null and CombatUnitRef.Status.has(st_name):
 				ust.status = int(CombatUnitRef.Status[st_name])
+		"order_strike":
+			var l_id: String = _resolve_unit_id(ctrl, act.get("launcher", ""))
+			var t_id: String = _resolve_unit_id(ctrl, act.get("target", ""))
+			var lu = engine.get_unit(l_id)
+			if lu != null and lu.is_alive():
+				lu.strike_reload_ready_time = minf(lu.strike_reload_ready_time, engine.sim_time)
+				engine.order_strike(
+					l_id,
+					t_id,
+					false,
+					bool(act.get("allow_roe_violation", true)),
+					0,
+					false,
+					"",
+					bool(act.get("immediate_report", false))
+				)
 		_:
 			push_warning("MissionScriptRunner: unknown action type '%s'" % atype)
 

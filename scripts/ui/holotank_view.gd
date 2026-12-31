@@ -1920,27 +1920,43 @@ func _draw_generic_combat_picture() -> void:
 
 		if iff_name == "FRIENDLY":
 			var col: Color = COLOR_FRIENDLY
-			if str(u.get("follow_leader_id", "")).is_empty():
+			var f_hclass: String = str(u.get("hull_class", ""))
+			if str(u.get("follow_leader_id", "")).is_empty() and f_hclass != "STATION":
 				_draw_missile_range_ring(
 					true_screen,
 					float(u.get("strike_range_lm", 0.0)),
 					lm_scale,
 					col
 				)
-			var d_pts: PackedVector2Array = PackedVector2Array([
-				true_screen + Vector2(0.0, -3.5),
-				true_screen + Vector2(3.5, 0.0),
-				true_screen + Vector2(0.0, 3.5),
-				true_screen + Vector2(-3.5, 0.0)
-			])
-			draw_colored_polygon(d_pts, Color(col, 0.85))
+			if f_hclass == "STATION":
+				draw_rect(Rect2(true_screen - Vector2(6.0, 6.0), Vector2(12.0, 12.0)), Color(col, 0.30), true)
+				draw_rect(Rect2(true_screen - Vector2(6.0, 6.0), Vector2(12.0, 12.0)), col, false, 1.8)
+				draw_arc(true_screen, 10.0, 0.0, TAU, 24, Color(col, 0.45), 1.0)
+				obstacle_rects.append(Rect2(true_screen - Vector2(10.0, 10.0), Vector2(20.0, 20.0)))
+				label_requests.append({
+					"anchor": true_screen,
+					"text": "%s (%.0f%%)" % [display_name.to_upper(), hull_pct],
+					"font_size": 9,
+					"color": col,
+					"priority": 74,
+					"radius": 12.0,
+					"preferred_dir": Vector2(-1.0, 0.0)
+				})
+			else:
+				var d_pts: PackedVector2Array = PackedVector2Array([
+					true_screen + Vector2(0.0, -3.5),
+					true_screen + Vector2(3.5, 0.0),
+					true_screen + Vector2(0.0, 3.5),
+					true_screen + Vector2(-3.5, 0.0)
+				])
+				draw_colored_polygon(d_pts, Color(col, 0.85))
 			_hover_targets.append({
 				"position": true_screen,
-				"hit_radius": 10.0,
+				"hit_radius": 14.0 if f_hclass == "STATION" else 10.0,
 				"accent": col,
 				"title": display_name,
 				"lines": [
-					"FRIENDLY (%s) · Hull %.0f%%" % [str(u.get("hull_class", "")), hull_pct],
+					"FRIENDLY (%s) · Hull %.0f%%" % [f_hclass, hull_pct],
 					"P-SW %.0f%% · S-SW %.0f%%" % [float(u.get("port_sw_pct", 0.0)), float(u.get("stbd_sw_pct", 0.0))]
 				]
 			})

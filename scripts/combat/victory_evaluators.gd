@@ -25,7 +25,8 @@ func _init() -> void:
 		"DESTROY_AND_HYPER_OUT": _eval_none,
 		"DESTROY_TARGET": _eval_destroy_target,
 		"CAPTURE_OR_NEUTRALIZE_TARGET": _eval_capture_or_neutralize,
-		"NEUTRALIZE_ALL_HOSTILES": _eval_neutralize_all_hostiles
+		"NEUTRALIZE_ALL_HOSTILES": _eval_neutralize_all_hostiles,
+		"DRIVE_OUT_RAIDERS": _eval_drive_out_raiders
 	}
 	updaters = {
 		"ESCORT_CONVOY": _update_escort_convoy,
@@ -251,3 +252,22 @@ func _eval_neutralize_all_hostiles(ctrl, rules: Dictionary) -> Dictionary:
 			return _result("VICTORY", "Task Group reached target orbit with captured nav-cores!")
 		return _result("PARTIAL_VICTORY", "Task Group reached target orbit — raiders remain unidentified.")
 	return {}
+
+
+func _eval_drive_out_raiders(ctrl, rules: Dictionary) -> Dictionary:
+	var engine = ctrl.engine
+	var unmask_flag: String = str(rules.get("raiders_unmasked_flag", "m07_raiders_unmasked"))
+	if not unmask_flag.is_empty() and not ctrl.has_mission_flag(unmask_flag):
+		return {}
+	# Wait until all hostile warships are either destroyed, surrendered, or driven into hyper
+	var active_hostiles: int = _count_hostiles(engine, func(_uid, u): return u.is_alive())
+	if active_hostiles > 0:
+		return {}
+	var total_hostiles: int = _count_hostiles(engine, func(_uid, _u): return true)
+	var neutralized: int = _count_hostiles(engine, func(_uid, u):
+		return u.status == CombatUnitRef.Status.DESTROYED or u.status == CombatUnitRef.Status.SURRENDERED
+	)
+	var heavy_thresh: int = int(rules.get("heavy_retribution_kills", 4))
+	if neutralized >= heavy_thresh:
+		return _result("VICTORY", "BITTER VICTORY — HEAVY RETRIBUTION: Vespera's orbital factories were destroyed, but Task Force 14.2 mauled the retreating Vaelor raiders (%d/%d neutralized before hyper)!" % [neutralized, total_hostiles])
+	return _result("PARTIAL_VICTORY", "PYRRHIC VICTORY — INTRUDERS DRIVEN OUT: The Vaelor raiders have been driven from Vespera (%d/%d neutralized), but Aurelia's orbital factories lie in ruins. Alcyone stands on the brink." % [neutralized, total_hostiles])

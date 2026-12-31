@@ -473,6 +473,77 @@ static func create_cinder_system() -> Resource:
 	return sys
 
 
+static func create_vespera_system() -> Resource:
+	var sys = new()
+	sys.system_name = "Vespera"
+	sys.faction_tag = "RANS · Frontier Industrial Bastion"
+	sys.star_name = "Vespera"
+	sys.spectral_class = "K1V Orange Main Sequence"
+	sys.star_mass_solar = 0.84
+	sys.star_color = Color(1.0, 0.72, 0.36)
+	sys.hyper_limit_lm = 9.2
+	sys.hyper_limit_au = 1.11
+	# Star centered at origin (0,0) so the 9.2 lm hyper-limit frames the entire theater cleanly:
+	# - Vespera II (Aurelia) orbits at 3.20 lm, angle 200 deg -> world pos (-3.01, -1.09) lm
+	# - Barrow's Drift Jump Gate lies SE on the 9.2 lm boundary (+6.84, +6.16)
+	# - New Geneva / NE escape vector lies NNE on the 9.2 lm boundary (+5.28, -7.54)
+	sys.star_world_origin_lm = Vector2(0.0, 0.0)
+
+	sys.bodies = [
+		{
+			"id": "vespera_ii",
+			"name": "VESPERA II (AURELIA)",
+			"short_name": "AURELIA",
+			"orbit_au": 0.72,
+			"orbit_lm": 3.20,
+			"angle_rad": deg_to_rad(200.0),
+			"radius_px": 8.6,
+			"color": Color(0.88, 0.68, 0.34),
+			"has_rings": false,
+			"stations": ["Aurelia Forge-1", "Glaive Assembly Ring-2", "Tartarus Ore Refinery-3"],
+			"trojans": [],
+			"notes": "Cool amber-steppe frontier world; home to the Republic's primary Glaive missile assembly rings and orbital foundries."
+		},
+		{
+			"id": "vespera_iv",
+			"name": "VESPERA IV (TARTARUS)",
+			"short_name": "TARTARUS",
+			"orbit_au": 1.60,
+			"orbit_lm": 7.40,
+			"angle_rad": deg_to_rad(125.0),
+			"radius_px": 7.2,
+			"color": Color(0.76, 0.34, 0.22),
+			"has_rings": false,
+			"stations": ["Tartarus Heavy-Alloy Mines"],
+			"trojans": [],
+			"notes": "Volcanic super-Earth rich in heavy metals and super-dense armor plating alloys."
+		}
+	]
+
+	sys.hyper_junctions = [
+		{
+			"destination": "BARROW'S DRIFT",
+			"faction": "Talos · SE Patrol Gate",
+			"angle_rad": deg_to_rad(42.0),
+			"color": Color(0.95, 0.78, 0.34)
+		},
+		{
+			"destination": "NEW GENEVA",
+			"faction": "Talos · Northern Frontier",
+			"angle_rad": deg_to_rad(-55.0),
+			"color": Color(1.0, 0.42, 0.32)
+		},
+		{
+			"destination": "ALCYONE",
+			"faction": "RANS · Capital Corridor",
+			"angle_rad": deg_to_rad(180.0),
+			"color": Color(0.32, 0.86, 1.0)
+		}
+	]
+
+	return sys
+
+
 func get_body_world_lm(body: Dictionary) -> Vector2:
 	var r: float = float(body["orbit_lm"])
 	var a: float = float(body["angle_rad"])

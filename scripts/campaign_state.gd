@@ -28,6 +28,8 @@ var m05_false_flag_proven: bool = false
 var m06_mercury_arrived: bool = false
 var m06_tender_neutralized: bool = false
 var m06_tender_boarded: bool = false
+var m07_raiders_neutralized: int = 0
+var m07_heavy_retribution: bool = false
 var veridian_event_pending: bool = false
 var veridian_event_seen: bool = false
 var concordia_event_pending: bool = false
@@ -132,6 +134,15 @@ const MISSION_CATALOG: Dictionary = {
 		"scene_path": "res://scenes/story_event_cinder.tscn",
 		"playable": true,
 		"is_story_event": true
+	},
+	"mission_07": {
+		"id": "mission_07",
+		"title": "MISSION 07: BROKEN FORGE",
+		"system_id": "vespera",
+		"branch_label": "ACT II CRISIS — VESPERA INDUSTRIAL DEFENSE & PURSUIT",
+		"summary": "Patrol Vespera's Barrow's Drift jump gate with Glaive-armed Task Force 14.2 (Warspite, Valiant, Spitfire, Gallant, Halcyon) while Vaelor's ballistic deep-strike raiders slip in dark to shatter Aurelia's orbital factories. Intercept and punish the retreating raiders before they reach the 9.2 lm hyper-limit.",
+		"scene_path": "res://scenes/bridge_ui.tscn",
+		"playable": true
 	}
 }
 
@@ -170,6 +181,8 @@ func set_commander_profile(profile: Resource, reset_progress: bool = false) -> v
 		m06_mercury_arrived = false
 		m06_tender_neutralized = false
 		m06_tender_boarded = false
+		m07_raiders_neutralized = 0
+		m07_heavy_retribution = false
 		veridian_event_pending = false
 		veridian_event_seen = false
 		concordia_event_pending = false
@@ -544,10 +557,40 @@ func mark_cinder_event_seen() -> void:
 	cinder_event_pending = false
 	cinder_event_seen = true
 	_unlock_mission("story_cinder")
+	_unlock_mission("mission_07")
+	if active_mission_id == "mission_06" or active_mission_id == "story_cinder":
+		active_mission_id = "mission_07"
 	if first_seen:
 		add_faction_modifier("VHN", "industry", 1)
 		add_faction_modifier("TDF", "political_will", -1)
-		_add_log("THE COUP OF ASHFALL: Hegemony fleet occupied Cinder and installed a right-wing puppet regime (+1 VHN Industry, -1 TDF Will). Mutual Defense Clause triggered — Alcyone & Caledon face encirclement.")
+		_add_log("THE COUP OF ASHFALL: Hegemony fleet occupied Cinder and installed a right-wing puppet regime (+1 VHN Industry, -1 TDF Will). Mutual Defense Clause triggered — Mission 07: Broken Forge unlocked in Vespera.")
+	save_campaign()
+	campaign_updated.emit()
+
+
+func record_mission_07_result(
+	outcome: String,
+	raiders_neutralized: int,
+	sim_time_seconds: float = 0.0
+) -> void:
+	if outcome != "VICTORY" and outcome != "PARTIAL_VICTORY" and outcome != "ESCAPED":
+		return
+	completed_missions["mission_07"] = {
+		"outcome": outcome,
+		"raiders_neutralized": raiders_neutralized,
+		"sim_time_seconds": sim_time_seconds
+	}
+	m07_raiders_neutralized = clampi(raiders_neutralized, 0, 7)
+	m07_heavy_retribution = (outcome == "VICTORY" or m07_raiders_neutralized >= 4)
+	# Vespera's orbital factories are lost regardless of tactical retribution
+	add_faction_modifier("RANS", "industry", -2)
+	if m07_heavy_retribution:
+		add_faction_modifier("RANS", "political_will", -1)
+		add_faction_modifier("VHN", "political_will", -1)
+		_add_log("M07 BITTER VICTORY (HEAVY RETRIBUTION): Vespera's orbital factories destroyed (-2 RANS Industry), but TF 14.2 mauled the retreating Vaelor raiders (%d/7 neutralized; -1 RANS Will, -1 VHN Will)." % m07_raiders_neutralized)
+	else:
+		add_faction_modifier("RANS", "political_will", -2)
+		_add_log("M07 PYRRHIC VICTORY: Vaelor raiders driven from Vespera (%d/7 neutralized), but Aurelia's orbital factories lie in ruins (-2 RANS Industry, -2 RANS Will). Alcyone stands on the brink of surrender." % m07_raiders_neutralized)
 	save_campaign()
 	campaign_updated.emit()
 
@@ -625,6 +668,20 @@ func get_mission_consequence_lines(mission_id: String, outcome: String) -> Array
 			"• WARNING: Depot 09 survived intact — Vaelor accelerates the Veridian offensive at full logistical strength.",
 			"• Rushed Prototype Penalty: Warspite receives only an emergency Glaive batch (%d salvos) in Mission 03." % m03_glaive_salvo_allocation,
 			"• VHN Hammerfall remains operational for Act II; Strategic shift: +1 VHN Political Will, -1 RANS Political Will."
+		]
+	elif mid == "m07" or mid == "mission_07":
+		if outcome == "VICTORY" or m07_heavy_retribution:
+			return [
+				"• STRATEGIC LOSS: Vespera's three orbital factories were shattered by Vaelor's ballistic Scythe strike (-2 RANS Industry).",
+				"• HEAVY RETRIBUTION: TF 14.2 mauled the retreating raiders (%d/7 neutralized), showing the Commons the Republic still has teeth (-1 RANS Will, -1 VHN Will)." % m07_raiders_neutralized
+			]
+		elif outcome == "PARTIAL_VICTORY":
+			return [
+				"• STRATEGIC LOSS: Vespera's orbital factories lie in ruins (-2 RANS Industry, -2 RANS Political Will).",
+				"• Intruders driven out (%d/7 raiders neutralized before hyper) — Alcyone stands on the brink of surrender." % m07_raiders_neutralized
+			]
+		return [
+			"• DEFEAT: Task Force 14.2 was lost in Vespera."
 		]
 	elif mid == "m06" or mid == "mission_06":
 		if m06_mercury_arrived and m06_tender_neutralized and m06_tender_boarded:
@@ -730,6 +787,8 @@ func reset_campaign(keep_commander: bool = false) -> void:
 	m06_mercury_arrived = false
 	m06_tender_neutralized = false
 	m06_tender_boarded = false
+	m07_raiders_neutralized = 0
+	m07_heavy_retribution = false
 	veridian_event_pending = false
 	veridian_event_seen = false
 	concordia_event_pending = false
@@ -778,6 +837,8 @@ func to_dict() -> Dictionary:
 		"m06_mercury_arrived": m06_mercury_arrived,
 		"m06_tender_neutralized": m06_tender_neutralized,
 		"m06_tender_boarded": m06_tender_boarded,
+		"m07_raiders_neutralized": m07_raiders_neutralized,
+		"m07_heavy_retribution": m07_heavy_retribution,
 		"veridian_event_pending": veridian_event_pending,
 		"veridian_event_seen": veridian_event_seen,
 		"concordia_event_pending": concordia_event_pending,
@@ -824,6 +885,8 @@ func from_dict(data: Dictionary) -> void:
 	m06_mercury_arrived = bool(data.get("m06_mercury_arrived", false))
 	m06_tender_neutralized = bool(data.get("m06_tender_neutralized", false))
 	m06_tender_boarded = bool(data.get("m06_tender_boarded", false))
+	m07_raiders_neutralized = int(data.get("m07_raiders_neutralized", 0))
+	m07_heavy_retribution = bool(data.get("m07_heavy_retribution", false))
 	veridian_event_pending = bool(data.get("veridian_event_pending", false))
 	veridian_event_seen = bool(data.get("veridian_event_seen", false))
 	concordia_event_pending = bool(data.get("concordia_event_pending", false))
@@ -843,6 +906,8 @@ func from_dict(data: Dictionary) -> void:
 			_unlock_mission("mission_06")
 	if completed_missions.has("mission_06") and m06_mercury_arrived and m06_tender_neutralized:
 		_unlock_mission("story_cinder")
+		if cinder_event_seen:
+			_unlock_mission("mission_07")
 	faction_modifiers = data.get("faction_modifiers", {}).duplicate(true)
 	boarded_ship_ids.clear()
 	for bsid in data.get("boarded_ship_ids", []):

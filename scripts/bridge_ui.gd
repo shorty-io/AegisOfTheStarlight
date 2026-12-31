@@ -112,6 +112,8 @@ var _prototype_tag_label: Label
 func _create_active_scenario():
 	var MissionScenarioRef = preload("res://scripts/combat/mission_scenario.gd")
 	var camp: Node = get_node_or_null("/root/CampaignState")
+	if camp != null and camp.active_mission_id == "mission_07":
+		return MissionScenarioRef.create_mission_07(8)
 	if camp != null and camp.active_mission_id == "mission_06":
 		return MissionScenarioRef.create_mission_06(8)
 	if camp != null and camp.active_mission_id == "mission_05":
@@ -466,6 +468,7 @@ func _handle_combat_engine_alerts(fresh_events: Array[Dictionary]) -> void:
 		_set_status("NEW CONTACT DETECTED · %s" % ", ".join(detected_names), COLOR_ALERT)
 
 	# 1b. Counter-missile launch/intercept reports, surrenders, and Marine boarding alerts (with bridge voice!)
+	var had_urgent_ghost_alert: bool = false
 	for ev in fresh_events:
 		var et2: String = str(ev.get("type", ""))
 		var d2: Dictionary = ev.get("data", {})
@@ -599,8 +602,10 @@ func _handle_combat_engine_alerts(fresh_events: Array[Dictionary]) -> void:
 		elif et2 == "GHOST_SIGNAL_ALERT":
 			var g_speaker: String = str(d2.get("speaker", "SENSORS")).to_upper()
 			var g_text: String = str(d2.get("text", "Ghost gravitic transient detected!"))
-			var g_voice: String = str(d2.get("voice_id", ""))
+			var g_voice: String = str(d2.get("voice_id", d2.get("voice_clip", "")))
 			var g_urgent: bool = bool(d2.get("urgent", false))
+			if g_urgent:
+				had_urgent_ghost_alert = true
 			if _audio != null:
 				if g_urgent:
 					_audio.play_klaxon()
@@ -684,13 +689,15 @@ func _handle_combat_engine_alerts(fresh_events: Array[Dictionary]) -> void:
 
 	# 2. Light-delayed alerts & synced 3D launch cues when hostile strike salvos appear on sensors
 	var pic: Dictionary = _combat_controller.get_bridge_tactical_picture()
+	var played_salvo_klaxon: bool = had_urgent_ghost_alert
 	for s in pic.get("salvos", []):
 		if not bool(s.get("is_friendly", false)) and str(s.get("kind_name", "")) == "STRIKE":
 			var sid: String = str(s.get("salvo_id", ""))
 			if not _engine_reported_salvos.has(sid):
 				_engine_reported_salvos[sid] = true
-				if _audio != null:
+				if _audio != null and not played_salvo_klaxon:
 					_audio.play_klaxon()
+					played_salvo_klaxon = true
 				var cnt: int = int(s.get("active_count", 0))
 				var tgt: String = str(s.get("target_unit_id", ""))
 				if _action_window != null and _action_window.has_method("consume_combat_cues"):
@@ -701,8 +708,9 @@ func _handle_combat_engine_alerts(fresh_events: Array[Dictionary]) -> void:
 						"count": cnt,
 						"salvo_id": sid
 					}])
-				_show_officer_callout("TACTICAL", "MISSILE WARNING — INBOUND SALVO [%s] (×%d) TARGETING %s!" % [sid, cnt, tgt.to_upper()], COLOR_ALERT)
-				_set_status("INBOUND HOSTILE SALVO [%s] (×%d) DETECTED" % [sid, cnt], COLOR_ALERT)
+				if not had_urgent_ghost_alert:
+					_show_officer_callout("TACTICAL", "MISSILE WARNING — INBOUND SALVO [%s] (×%d) TARGETING %s!" % [sid, cnt, tgt.to_upper()], COLOR_ALERT)
+					_set_status("INBOUND HOSTILE SALVO [%s] (×%d) DETECTED" % [sid, cnt], COLOR_ALERT)
 
 
 func _process(delta: float) -> void:
@@ -959,7 +967,34 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func _dev_trigger_victory(with_intel: bool) -> void:
 	var CombatUnitRef = preload("res://scripts/combat/combat_unit.gd")
-	if _combat_controller.mission_id == "M06":
+	if _combat_controller.mission_id == "M07":
+		_combat_controller.set_mission_flag("m07_raiders_unmasked", true)
+		_combat_controller.set_mission_flag("m07_factories_lost", true)
+		for fid in ["vespera_forge_1", "vespera_glaive_ring", "vespera_refinery_3"]:
+			var fu = _combat_controller.engine.get_unit(fid)
+			if fu != null:
+				fu.status = CombatUnitRef.Status.DESTROYED
+				fu.hull_hp = 0.0
+		var killed_ids: Array[String] = (
+			["vhn_nightblade", "vhn_ashrend", "vhn_ironfang", "vhn_shadow_1", "vhn_shadow_2"]
+			if with_intel
+			else ["vhn_shadow_1", "vhn_shadow_2"]
+		)
+		for rid in ["vhn_nightblade", "vhn_ashrend", "vhn_ironfang", "vhn_shadow_1", "vhn_shadow_2", "vhn_shadow_3", "vhn_shadow_4"]:
+			var ru = _combat_controller.engine.get_unit(rid)
+			if ru != null:
+				if rid in killed_ids:
+					ru.status = CombatUnitRef.Status.DESTROYED
+					ru.hull_hp = 0.0
+				else:
+					ru.status = CombatUnitRef.Status.HYPERED_OUT
+		_combat_controller.outcome = "VICTORY" if with_intel else "PARTIAL_VICTORY"
+		_combat_controller.outcome_reason = (
+			"Heavy Retribution: Vespera's factories fell, but Task Force 14.2 destroyed 5/7 Vaelor raiders before hyper (DEV)."
+			if with_intel
+			else "Pyrrhic Victory: Vaelor raiders driven from Vespera after destroying the orbital factories; 2/7 raiders destroyed (DEV)."
+		)
+	elif _combat_controller.mission_id == "M06":
 		_combat_controller._m06_mercury_arrived = true
 		var fq_dev = _combat_controller.engine.get_unit("furnace_queen")
 		if fq_dev != null:
@@ -1090,7 +1125,7 @@ func _on_sector_mission_launch(mission_id: String) -> void:
 	if camp != null:
 		camp.active_mission_id = mission_id
 	_close_sector_map()
-	if mission_id == "mission_01" or mission_id == "mission_02a" or mission_id == "mission_02b" or mission_id == "mission_03" or mission_id == "mission_04" or mission_id == "mission_05" or mission_id == "mission_06":
+	if mission_id == "mission_01" or mission_id == "mission_02a" or mission_id == "mission_02b" or mission_id == "mission_03" or mission_id == "mission_04" or mission_id == "mission_05" or mission_id == "mission_06" or mission_id == "mission_07":
 		_restart_mission()
 
 
@@ -1624,7 +1659,14 @@ func _show_debriefing() -> void:
 						str(ub.ship_data.counter_missile_id)
 					)
 		var rec_out: String = "VICTORY" if (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY") else out_str
-		if _combat_controller.mission_id == "M06":
+		if _combat_controller.mission_id == "M07":
+			var m07_kills: int = 0
+			for uid_m7 in _combat_controller.engine.units:
+				var um7 = _combat_controller.engine.units[uid_m7]
+				if um7.iff == 3 and (um7.get_status_name() == "DESTROYED" or um7.get_status_name() == "SURRENDERED"):
+					m07_kills += 1
+			camp_c.record_mission_07_result(out_str, m07_kills, float(sim_s))
+		elif _combat_controller.mission_id == "M06":
 			var v_st6: Dictionary = _combat_controller.get_vip_status()
 			camp_c.record_mission_06_result(
 				out_str,
@@ -1713,7 +1755,15 @@ func _show_debriefing() -> void:
 	_debrief_body_label.text = summary_txt
 	var is_muted: bool = _audio != null and _audio.is_muted()
 	if (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY" or out_str == "ESCAPED") and is_instance_valid(_victory_comm_overlay):
-		if _combat_controller.mission_id == "M06" and out_str == "VICTORY" and _victory_comm_overlay.has_method("start_twilight_debrief_call"):
+		if _combat_controller.mission_id == "M07" and (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY") and _victory_comm_overlay.has_method("start_broken_forge_debrief_call"):
+			var m07_k_d: int = 0
+			for uid_m7d in _combat_controller.engine.units:
+				var um7d = _combat_controller.engine.units[uid_m7d]
+				if um7d.iff == 3 and (um7d.get_status_name() == "DESTROYED" or um7d.get_status_name() == "SURRENDERED"):
+					m07_k_d += 1
+			_victory_comm_overlay.start_broken_forge_debrief_call(out_str == "VICTORY", m07_k_d, summary_txt, is_muted)
+			return
+		elif _combat_controller.mission_id == "M06" and out_str == "VICTORY" and _victory_comm_overlay.has_method("start_twilight_debrief_call"):
 			var v_st6_d: Dictionary = _combat_controller.get_vip_status()
 			_victory_comm_overlay.start_twilight_debrief_call(bool(v_st6_d.get("mandatory_target_boarded", false)), summary_txt, is_muted)
 			return
@@ -1766,6 +1816,8 @@ func _get_loaded_campaign_mission_id() -> String:
 				return "mission_05"
 			"M06":
 				return "mission_06"
+			"M07":
+				return "mission_07"
 	var camp: Node = get_node_or_null("/root/CampaignState")
 	return str(camp.active_mission_id) if camp != null else "mission_01"
 
