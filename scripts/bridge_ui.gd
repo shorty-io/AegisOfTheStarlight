@@ -84,6 +84,7 @@ var _last_inspector_refresh_ms: int = 0
 var _contacts_list_box: VBoxContainer
 var _engine_cic_seen: int = 0
 var _engine_reported_salvos: Dictionary = {}
+var _focused_tf_id: String = ""
 var _engine_active_course_label: String = ""
 var _holotank: HolotankView
 var _holotank_heading_label: Label
@@ -112,6 +113,8 @@ var _prototype_tag_label: Label
 func _create_active_scenario():
 	var MissionScenarioRef = preload("res://scripts/combat/mission_scenario.gd")
 	var camp: Node = get_node_or_null("/root/CampaignState")
+	if camp != null and camp.active_mission_id == "mission_08":
+		return MissionScenarioRef.create_mission_08(7)
 	if camp != null and camp.active_mission_id == "mission_07":
 		return MissionScenarioRef.create_mission_07(8)
 	if camp != null and camp.active_mission_id == "mission_06":
@@ -390,8 +393,11 @@ func _refresh_combat_engine_ui() -> void:
 		"has_unit_target": insp.get("valid", false) and insp.get("kind", "") == "UNIT",
 		"inbound_count": inbound_count,
 		"active_course_label": _engine_active_course_label,
-		"sim_now": float(pic.get("sim_time", 0.0))
+		"sim_now": float(pic.get("sim_time", 0.0)),
+		"focused_tf_id": _focused_tf_id
 	}
+	if _holotank != null:
+		_holotank.set_focused_tf(_focused_tf_id)
 	for st_name in _station_views:
 		var st_panel = _station_views[st_name]
 		if st_panel != null and st_panel.has_method("refresh"):
@@ -419,6 +425,7 @@ func _refresh_combat_engine_ui() -> void:
 				"REINFORCEMENTS_ARRIVED",
 				"CONTACT_DETECTED",
 				"WEDGE_DETECTED",
+				"GHOST_SIGNAL_ALERT",
 				"MISSILE_TUBES_DAMAGED",
 				"MISSILE_TUBE_REPAIRED",
 				"ESCORT_STANCE_CHANGED"
@@ -959,15 +966,41 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_toggle_pause()
 		elif event.keycode == KEY_TAB:
 			_toggle_holotank_map_mode()
-		elif event.ctrl_pressed and event.shift_pressed and event.keycode == KEY_1:
+		elif event.keycode == KEY_F1:
+			_set_focused_tf("")
+		elif event.keycode == KEY_F2:
+			var tfs: Array[Dictionary] = _combat_controller.get_allied_task_forces()
+			if not tfs.is_empty():
+				_set_focused_tf(str(tfs[0]["unit_id"]))
+		elif event.ctrl_pressed and event.shift_pressed and (event.keycode == KEY_1 or event.physical_keycode == KEY_1):
 			_dev_trigger_victory(false)
-		elif event.ctrl_pressed and event.shift_pressed and event.keycode == KEY_2:
+		elif event.ctrl_pressed and event.shift_pressed and (event.keycode == KEY_2 or event.physical_keycode == KEY_2):
 			_dev_trigger_victory(true)
 
 
 func _dev_trigger_victory(with_intel: bool) -> void:
 	var CombatUnitRef = preload("res://scripts/combat/combat_unit.gd")
-	if _combat_controller.mission_id == "M07":
+	if _combat_controller.mission_id == "M08":
+		_combat_controller.set_mission_flag("m08_feint_revealed", true)
+		_combat_controller.set_mission_flag("m08_invasion_revealed", true)
+		for hid in ["vhn_ironclad", "vhn_fang_1", "vhn_picket_1", "vhn_picket_2", "vhn_dominion_1", "vhn_dominion_2", "vhn_bastion_1", "vhn_lancer_1", "vhn_lancer_2"]:
+			var hu = _combat_controller.engine.get_unit(hid)
+			if hu != null:
+				hu.status = CombatUnitRef.Status.DESTROYED
+				hu.hull_hp = 0.0
+		if not with_intel:
+			for tf_loss_id in ["sovereign", "tempest", "sentinel"]:
+				var tlu = _combat_controller.engine.get_unit(tf_loss_id)
+				if tlu != null:
+					tlu.status = CombatUnitRef.Status.DESTROYED
+					tlu.hull_hp = 0.0
+		_combat_controller.outcome = "VICTORY" if with_intel else "PARTIAL_VICTORY"
+		_combat_controller.outcome_reason = (
+			"DECISIVE VICTORY — NEW GENEVA HELD: Both Vaelor Dominion assault transports destroyed with Task Force 14.4 intact (DEV)."
+			if with_intel
+			else "COSTLY VICTORY — NEW GENEVA SAVED: Vaelor invasion broken before reaching New Geneva II, but Task Force 14.4 suffered heavy losses (DEV)."
+		)
+	elif _combat_controller.mission_id == "M07":
 		_combat_controller.set_mission_flag("m07_raiders_unmasked", true)
 		_combat_controller.set_mission_flag("m07_factories_lost", true)
 		for fid in ["vespera_forge_1", "vespera_glaive_ring", "vespera_refinery_3"]:
@@ -975,11 +1008,9 @@ func _dev_trigger_victory(with_intel: bool) -> void:
 			if fu != null:
 				fu.status = CombatUnitRef.Status.DESTROYED
 				fu.hull_hp = 0.0
-		var killed_ids: Array[String] = (
-			["vhn_nightblade", "vhn_ashrend", "vhn_ironfang", "vhn_shadow_1", "vhn_shadow_2"]
-			if with_intel
-			else ["vhn_shadow_1", "vhn_shadow_2"]
-		)
+		var killed_ids: Array[String] = ["vhn_shadow_1", "vhn_shadow_2"]
+		if with_intel:
+			killed_ids = ["vhn_nightblade", "vhn_ashrend", "vhn_ironfang", "vhn_shadow_1", "vhn_shadow_2"]
 		for rid in ["vhn_nightblade", "vhn_ashrend", "vhn_ironfang", "vhn_shadow_1", "vhn_shadow_2", "vhn_shadow_3", "vhn_shadow_4"]:
 			var ru = _combat_controller.engine.get_unit(rid)
 			if ru != null:
@@ -1125,7 +1156,7 @@ func _on_sector_mission_launch(mission_id: String) -> void:
 	if camp != null:
 		camp.active_mission_id = mission_id
 	_close_sector_map()
-	if mission_id == "mission_01" or mission_id == "mission_02a" or mission_id == "mission_02b" or mission_id == "mission_03" or mission_id == "mission_04" or mission_id == "mission_05" or mission_id == "mission_06" or mission_id == "mission_07":
+	if mission_id == "mission_01" or mission_id == "mission_02a" or mission_id == "mission_02b" or mission_id == "mission_03" or mission_id == "mission_04" or mission_id == "mission_05" or mission_id == "mission_06" or mission_id == "mission_07" or mission_id == "mission_08":
 		_restart_mission()
 
 
@@ -1379,26 +1410,27 @@ func _build_holotank_panel(parent: HBoxContainer) -> void:
 	_holotank.map_mode_changed.connect(_on_holotank_map_mode_changed)
 	column.add_child(_holotank)
 
-	# Floating 1-line Live Bridge Officer Callout Strip inside the Holotank top-right/center
+	# Floating Live Bridge Officer Callout Strip inside the Holotank top-right/center (auto-wraps cleanly)
 	_callout_panel = PanelContainer.new()
 	_callout_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_callout_panel.anchor_left = 0.28
+	_callout_panel.anchor_left = 0.26
 	_callout_panel.anchor_right = 0.98
 	_callout_panel.anchor_top = 0.0
 	_callout_panel.anchor_bottom = 0.0
 	_callout_panel.offset_top = 10.0
-	_callout_panel.offset_bottom = 38.0
+	_callout_panel.offset_bottom = 44.0
 	_callout_panel.visible = false
 	var callout_row: HBoxContainer = HBoxContainer.new()
 	callout_row.add_theme_constant_override("separation", 8)
 	callout_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_callout_panel.add_child(callout_row)
 	_callout_station_label = _make_label("[SENSORS]", 11, COLOR_GHOST)
+	_callout_station_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	_callout_station_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	callout_row.add_child(_callout_station_label)
 	_callout_msg_label = _make_label("", 11, COLOR_TEXT)
 	_callout_msg_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_callout_msg_label.clip_text = true
+	_callout_msg_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_callout_msg_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	callout_row.add_child(_callout_msg_label)
 	_holotank.add_child(_callout_panel)
@@ -1466,6 +1498,8 @@ func _build_detail_panel(parent: HBoxContainer) -> void:
 
 	var comms_view: FlagCommsStation = FlagCommsStation.new()
 	comms_view.escort_stance_selected.connect(_set_escort_stance)
+	comms_view.tf_directive_selected.connect(_set_allied_tf_directive)
+	comms_view.tf_focus_toggled.connect(_toggle_focused_tf)
 	comms_view.marine_boarding_requested.connect(_dispatch_marine_boarding)
 	column.add_child(comms_view)
 	_station_views["FLAG COMMS"] = comms_view
@@ -1659,7 +1693,16 @@ func _show_debriefing() -> void:
 						str(ub.ship_data.counter_missile_id)
 					)
 		var rec_out: String = "VICTORY" if (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY") else out_str
-		if _combat_controller.mission_id == "M07":
+		if _combat_controller.mission_id == "M08":
+			var sov_u = _combat_controller.engine.get_unit("sovereign")
+			var sov_alive: bool = sov_u != null and sov_u.is_alive()
+			var tf144_lost: int = 0
+			for tf_uid in ["sovereign", "defiant", "tempest", "sentinel", "corsair"]:
+				var tfu = _combat_controller.engine.get_unit(tf_uid)
+				if tfu == null or not tfu.is_alive():
+					tf144_lost += 1
+			camp_c.record_mission_08_result(out_str, sov_alive, tf144_lost, float(sim_s))
+		elif _combat_controller.mission_id == "M07":
 			var m07_kills: int = 0
 			for uid_m7 in _combat_controller.engine.units:
 				var um7 = _combat_controller.engine.units[uid_m7]
@@ -1755,7 +1798,15 @@ func _show_debriefing() -> void:
 	_debrief_body_label.text = summary_txt
 	var is_muted: bool = _audio != null and _audio.is_muted()
 	if (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY" or out_str == "ESCAPED") and is_instance_valid(_victory_comm_overlay):
-		if _combat_controller.mission_id == "M07" and (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY") and _victory_comm_overlay.has_method("start_broken_forge_debrief_call"):
+		if _combat_controller.mission_id == "M08" and (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY") and _victory_comm_overlay.has_method("start_new_geneva_debrief_call"):
+			var tf144_lost_d: int = 0
+			for tf_uid_d in ["sovereign", "defiant", "tempest", "sentinel", "corsair"]:
+				var tfu_d = _combat_controller.engine.get_unit(tf_uid_d)
+				if tfu_d == null or not tfu_d.is_alive():
+					tf144_lost_d += 1
+			_victory_comm_overlay.start_new_geneva_debrief_call(out_str == "VICTORY", tf144_lost_d, summary_txt, is_muted)
+			return
+		elif _combat_controller.mission_id == "M07" and (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY") and _victory_comm_overlay.has_method("start_broken_forge_debrief_call"):
 			var m07_k_d: int = 0
 			for uid_m7d in _combat_controller.engine.units:
 				var um7d = _combat_controller.engine.units[uid_m7d]
@@ -1818,6 +1869,8 @@ func _get_loaded_campaign_mission_id() -> String:
 				return "mission_06"
 			"M07":
 				return "mission_07"
+			"M08":
+				return "mission_08"
 	var camp: Node = get_node_or_null("/root/CampaignState")
 	return str(camp.active_mission_id) if camp != null else "mission_01"
 
@@ -1839,6 +1892,7 @@ func _restart_mission(replay_current: bool = false) -> void:
 		_briefing_overlay.queue_free()
 	_debrief_header_button.visible = false
 	_selected_contact = ""
+	_focused_tf_id = ""
 	_selected_station = "ASTROGATOR"
 	_selected_speed = "1x"
 	_time_multiplier = 1.0
@@ -1870,6 +1924,8 @@ func _build_footer(parent: VBoxContainer) -> void:
 		COLOR_MUTED
 	)
 	_order_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_order_status.clip_text = true
+	_order_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	row.add_child(_order_status)
 	_prototype_tag_label = _make_label(
 		"PROTOTYPE  ·  LAYERED DEFENSE  ·  MISSION 01",
@@ -1945,6 +2001,9 @@ func _make_style(
 func _on_target_clicked(contact_id: String) -> void:
 	if _audio != null:
 		_audio.play_click()
+	if contact_id.begins_with("tf:"):
+		_toggle_focused_tf(contact_id.substr(3))
+		return
 	_select_contact(contact_id)
 
 
@@ -2260,6 +2319,8 @@ func _execute_tactical_weapon(weapon_id: String) -> void:
 			_fire_warspite_broadside()
 		"engine_escort_strike":
 			_fire_offensive_salvo()
+		"engine_tf_strike":
+			_fire_allied_tf_salvo()
 		"engine_tot":
 			_fire_tot_salvo()
 		"engine_scan":
@@ -2291,6 +2352,50 @@ func _fire_tot_salvo() -> void:
 		_set_status("FLEET ToT BARRAGE STAGED (%d NOW, %d STAGGERED · ETA %.0fs)" % [int(res.get("launched_now", 0)), int(res.get("queued", 0)), float(res.get("eta_s", 0.0))], COLOR_PREDICTION)
 	else:
 		_set_status(str(res.get("reason", "TOT UNAVAILABLE")), COLOR_ALERT)
+
+
+func _fire_allied_tf_salvo() -> void:
+	var tfs: Array[Dictionary] = _combat_controller.get_allied_task_forces()
+	if tfs.is_empty():
+		return
+	var tf_id: String = str(tfs[0]["unit_id"])
+	var res: Dictionary = _combat_controller.issue_tf_strike(tf_id, _selected_contact)
+	if res.get("ok", false):
+		if _audio != null:
+			_audio.play_click()
+			_audio.play_voice("m08_sovereign_ack", true)
+		_show_officer_callout("RANS SOVEREIGN (TF 14.4)", "COPY WARSPITE — TF 14.4 STARLANCE SALVOS AWAY ON DESIGNATED TARGET!", Color(0.34, 0.74, 1.0))
+		_set_status("TF 14.4 LAUNCHED %d STARLANCE SALVO(S)" % int(res.get("fired", 1)), Color(0.34, 0.74, 1.0))
+	else:
+		_set_status(str(res.get("reason", "TF 14.4 STRIKE UNAVAILABLE")), COLOR_ALERT)
+
+
+func _set_focused_tf(tf_id: String) -> void:
+	_focused_tf_id = tf_id
+	if _holotank != null:
+		_holotank.set_focused_tf(_focused_tf_id)
+	if _focused_tf_id.is_empty():
+		_set_status("NAV FOCUS: TF 14.2 (RANS WARSPITE) · Right-click Holotank to plot Warspite waypoint", COLOR_FRIENDLY)
+	else:
+		_set_status("NAV FOCUS: TF 14.4 (RANS SOVEREIGN) · Right-click Holotank to plot TF 14.4 waypoint (F1=Warspite)", Color(0.34, 0.74, 1.0))
+	_refresh_combat_engine_ui()
+
+
+func _toggle_focused_tf(tf_id: String) -> void:
+	_set_focused_tf("" if _focused_tf_id == tf_id else tf_id)
+
+
+func _set_allied_tf_directive(tf_leader_id: String, directive: String) -> void:
+	var res: Dictionary = _combat_controller.issue_tf_directive(tf_leader_id, directive, _selected_contact)
+	if res.get("ok", false):
+		if _audio != null:
+			_audio.play_click()
+			_audio.play_voice("m08_sovereign_ack", false)
+		_show_officer_callout("RANS SOVEREIGN (TF 14.4)", "ACKNOWLEDGED WARSPITE — EXECUTING %s!" % directive.replace("_", " "), Color(0.34, 0.74, 1.0))
+		_set_status("TF 14.4 DIRECTIVE: %s" % directive.replace("_", " "), Color(0.34, 0.74, 1.0))
+	else:
+		_set_status(str(res.get("reason", "TF 14.4 DIRECTIVE FAILED")), COLOR_ALERT)
+	_refresh_combat_engine_ui()
 
 
 func _set_salvo_flight_profile(profile_id: int) -> void:
@@ -2451,6 +2556,16 @@ func _scan_selected_transponder() -> void:
 
 
 func _plot_custom_waypoint(target_lm: Vector2) -> void:
+	if not _focused_tf_id.is_empty():
+		var tf_res: Dictionary = _combat_controller.issue_tf_waypoint(_focused_tf_id, target_lm)
+		if tf_res.get("ok", false):
+			if _audio != null:
+				_audio.play_click()
+				_audio.play_voice("m08_sovereign_ack", false)
+			_show_officer_callout("RANS SOVEREIGN (TF 14.4)", "NEW NAV WAYPOINT RECEIVED — ADJUSTING TF 14.4 VECTOR!", Color(0.34, 0.74, 1.0))
+			_set_status("TF 14.4 PLOTTED WAYPOINT (%.1f lm from Warspite)" % target_lm.length(), Color(0.34, 0.74, 1.0))
+			_refresh_combat_engine_ui()
+		return
 	var flag_id: String = _combat_controller.flagship_id
 	var flag_pos: Vector2 = _combat_controller.engine.get_unit_position_lm(flag_id)
 	var world_lm: Vector2 = flag_pos + target_lm

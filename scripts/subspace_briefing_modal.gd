@@ -252,6 +252,8 @@ func _active_video_path() -> String:
 		return "res://assets/video/briefing_m06.ogv"
 	if mission_id == "mission_07":
 		return "res://assets/video/briefing_m07.ogv"
+	if mission_id == "mission_08":
+		return "res://assets/video/briefing_m08.ogv"
 	return VIDEO_BRIEFING_PATH
 
 
@@ -262,6 +264,27 @@ func _active_subtitle_cues() -> Array[Dictionary]:
 		return [
 			{"t": 0.0, "sub": "[ADM. VANCE] \"Warspite, deploy to neutral New Geneva. Strict rules of engagement—do not fire on unverified civilian or Kagura ships.\""},
 			{"t": 6.5, "sub": "[CMDR. THORNE] \"Move Spectre within four light-minutes to scan each convoy, unmask the blockade runner, and force it to surrender with its nav-core intact.\""}
+		]
+	if mission_id == "mission_08":
+		return [
+			{
+				"t": 0.0,
+				"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+				"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+				"sub": "[ADM. VANCE] \"Commander. Alcyone Intelligence has intercepted the Hegemony's operational plan. They intend to seize New Geneva next—starving the Republic of supplies and forcing us into a truce while they fortify Veridian and Cinder.\""
+			},
+			{
+				"t": 15.0,
+				"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+				"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+				"sub": "[ADM. VANCE] \"Under no circumstances can we let them take New Geneva. Relief forces are covering Vespera—deploy with sister Task Force 14.4 under Sovereign.\""
+			},
+			{
+				"t": 27.0,
+				"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+				"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+				"sub": "[ADM. VANCE] \"Sovereign's ships carry Starlances only. Coordinate both task forces—and hold New Geneva.\""
+			}
 		]
 	if mission_id == "mission_07":
 		return [
@@ -798,9 +821,12 @@ func _build_ui() -> void:
 	)
 	hdr_left.add_child(_make_label(recipient_line, 11, COLOR_GHOST))
 	hdr_left.add_child(_make_label(
-		"MISSION 07: BROKEN FORGE  —  EYES-ONLY BRIEFING"
-		if mission_id == "mission_07"
+		"MISSION 08: THE DEFENSE OF NEW GENEVA  —  EYES-ONLY BRIEFING"
+		if mission_id == "mission_08"
 		else (
+			"MISSION 07: BROKEN FORGE  —  EYES-ONLY BRIEFING"
+			if mission_id == "mission_07"
+			else (
 			"MISSION 06: TWILIGHT ENVOY  —  EYES-ONLY BRIEFING"
 			if mission_id == "mission_06"
 		else (
@@ -823,6 +849,7 @@ func _build_ui() -> void:
 					)
 				)
 			)
+		)
 		)
 		),
 		18,
@@ -915,7 +942,14 @@ func _build_ui() -> void:
 	rcol.add_theme_constant_override("separation", 10)
 	right_panel.add_child(rcol)
 
-	if mission_id == "mission_07":
+	if mission_id == "mission_08":
+		rcol.add_child(_make_label("TACTICAL SUMMARY  ·  NEW GENEVA VERIDIAN HYPER-BOUNDARY (10.1 LM)", 11, COLOR_GHOST))
+		rcol.add_child(_make_label("TF 14.2 (WARSPITE — GLAIVE 10.2 LM)  +  TF 14.4 (SOVEREIGN — STARLANCE 7.5 LM)", 10, COLOR_MUTED))
+		rcol.add_child(_make_label("• Alcyone Intelligence intercepted Vaelor's plan to seize New Geneva and starve the Republic into a truce while cementing Veridian and Cinder.", 11, COLOR_TEXT, true))
+		rcol.add_child(_make_label("• Relief units now cover Vespera. Coordinate BOTH TF 14.2 and sister TF 14.4 (RANS Sovereign) along the Veridian boundary.", 11, COLOR_FRIENDLY, true))
+		rcol.add_child(_make_label("• JOINT COMMAND: Press F2 (or click Sovereign / Flag Comms) to plot TF 14.4 waypoints, set directives (HOLD / INTERCEPT / PINCER / SUPPORT), or fire Joint ToT Barrages.", 11, COLOR_GOLD, true))
+		rcol.add_child(_make_label("• CRITICAL: TF 14.4 carries Starlances (7.5 lm) only after Vespera's loss. Stop every Vaelor Dominion LHA before it reaches New Geneva II!", 11, COLOR_ALERT, true))
+	elif mission_id == "mission_07":
 		rcol.add_child(_make_label("TACTICAL SUMMARY  ·  VESPERA SYSTEM (9.2 LM INDUSTRIAL BASTION)", 11, COLOR_GHOST))
 		rcol.add_child(_make_label("TASK FORCE 14.2 (WARSPITE, VALIANT, SPITFIRE, GALLANT, HALCYON — GLAIVE)", 10, COLOR_MUTED))
 		rcol.add_child(_make_label("• With Veridian and Cinder occupied and the USF deadlocked, Vespera's orbital factories are Alcyone's lifeline.", 11, COLOR_TEXT, true))

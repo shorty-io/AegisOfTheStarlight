@@ -63,7 +63,8 @@ enum AIBehavior {
 	CONVOY_TRANSIT,
 	BLOCKADE_RUNNER,
 	AMBUSH_LURK,
-	COLD_DOCKED
+	COLD_DOCKED,
+	ALLIED_TASK_FORCE
 }
 
 # Identity & metadata
@@ -151,6 +152,9 @@ var roll_remaining_s: float = 0.0
 var roll_duration_s: float = 8.0
 var roll_target_aspect: int = Aspect.PORT
 var escort_stance: int = EscortStance.AEGIS_SCREEN
+var task_group_id: String = ""
+var tf_directive: String = "HOLD_SECTOR"
+var tf_target_id: String = ""
 var ai_pending_feint_followup_time: float = -1.0
 var ai_pending_feint_target_id: String = ""
 
@@ -267,6 +271,9 @@ static func from_ship_data(
 	u.has_transponder_scanner = bool(config.get("has_transponder_scanner", u.hull_class == "FF"))
 	u.transponder_scanner_range_lm = float(config.get("transponder_scanner_range_lm", 4.0))
 	u.follow_leader_id = str(config.get("follow_leader_id", ""))
+	u.task_group_id = str(config.get("task_group_id", ""))
+	u.tf_directive = str(config.get("tf_directive", "HOLD_SECTOR"))
+	u.tf_target_id = str(config.get("tf_target_id", ""))
 	if config.has("formation_offset_lm"):
 		var off: Vector2 = config["formation_offset_lm"]
 		u.formation_offset_m = PackedFloat64Array([off.x * LIGHT_MINUTE_M, off.y * LIGHT_MINUTE_M])

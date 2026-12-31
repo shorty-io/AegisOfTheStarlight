@@ -28,6 +28,7 @@ const VIDEO_M04_PARTIAL_PATH: String = "res://assets/video/partial_m04.ogv"
 const VIDEO_M05_VICTORY_PATH: String = "res://assets/video/victory_m05.ogv"
 const VIDEO_M06_VICTORY_PATH: String = "res://assets/video/victory_m06.ogv"
 const VIDEO_M07_VICTORY_PATH: String = "res://assets/video/victory_m07.ogv"
+const VIDEO_M08_VICTORY_PATH: String = "res://assets/video/victory_m08.ogv"
 
 const CUES_INTEL: Array[Dictionary] = [
 	{"t": 0.0, "sub": "[MACALLISTER] \"Welcome to Caledon Prime orbit, Warspite. Please accept our deepest apologies that our pickets failed to detect and pursue those raiders ourselves.\""},
@@ -143,6 +144,7 @@ var _stream_m04_partial: VideoStreamTheora
 var _stream_m05_victory: VideoStreamTheora
 var _stream_m06_victory: VideoStreamTheora
 var _stream_m07_victory: VideoStreamTheora
+var _stream_m08_victory: VideoStreamTheora
 var _feed_overlay: CaledonFeedOverlay
 var _header_sub_label: Label
 var _header_title_label: Label
@@ -170,6 +172,7 @@ var _twilight_tender_boarded: bool = false
 var _broken_forge_mode: bool = false
 var _broken_forge_heavy: bool = false
 var _broken_forge_kills: int = 0
+var _new_geneva_mode: bool = false
 var _muted: bool = false
 var _elapsed: float = 0.0
 var _speech_level: float = 0.0
@@ -295,6 +298,21 @@ func _preload_videos() -> void:
 
 
 func _active_cues() -> Array[Dictionary]:
+	if _new_geneva_mode:
+		return [
+			{
+				"t": 0.0,
+				"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+				"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+				"sub": "[ADM. VANCE] \"Commander, well done. By shattering Vaelor's assault force at New Geneva, you have broken their encirclement strategy and kept the Republic's supply lifeline open.\""
+			},
+			{
+				"t": 12.0,
+				"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+				"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+				"sub": "[ADM. VANCE] \"The Hegemony counted on starving us into a truce. Instead, their Dominion troopships are wreckage in New Geneva orbit. Stand by for new orders.\""
+			}
+		]
 	if _broken_forge_mode:
 		return [
 			{
@@ -711,6 +729,49 @@ func start_broken_forge_debrief_call(heavy_retribution: bool, raiders_neutralize
 		_stream_m07_victory = VideoStreamTheora.new()
 		_stream_m07_victory.file = VIDEO_M07_VICTORY_PATH
 	_start_stream(_stream_m07_victory, "INCOMING HIGHGATE DEBRIEF — FLEET ADMIRAL ALISTAIR VANCE")
+
+
+func start_new_geneva_debrief_call(decisive: bool, tf144_losses: int, summary_text: String, muted: bool = false) -> void:
+	_new_geneva_mode = true
+	_broken_forge_mode = false
+	_twilight_mode = false
+	_witness_mode = false
+	_lifeline_mode = false
+	_glaive_mode = false
+	_starfall_mode = false
+	_ghost_trail_mode = false
+	_intel_captured = false
+	_muted = muted
+	_summary_label.text = summary_text
+	if _header_sub_label != null:
+		_header_sub_label.text = "ENCRYPTED HIGHGATE DEBRIEF  ·  FLEET ADMIRAL ALISTAIR VANCE (RANS)"
+	if _header_title_label != null:
+		_header_title_label.text = (
+			"THE DEFENSE OF NEW GENEVA — DECISIVE VICTORY"
+			if decisive
+			else "THE DEFENSE OF NEW GENEVA — COSTLY VICTORY"
+		)
+		_header_title_label.add_theme_color_override("font_color", COLOR_GOLD if decisive else Color(0.95, 0.78, 0.34))
+	if _replay_btn != null:
+		_replay_btn.text = "REPLAY M08"
+	if _intel_badge_label != null:
+		_intel_badge_label.text = (
+			"NEW GENEVA HELD · VAELOR ENCIRCLEMENT BROKEN · TF 14.4 INTACT (%d/5 LOST)" % tf144_losses
+			if decisive
+			else "NEW GENEVA SAVED · HEAVY TF 14.4 LOSSES (%d/5 LOST) · SUPPLY CORRIDOR OPEN" % tf144_losses
+		)
+		_intel_badge_label.add_theme_color_override("font_color", COLOR_GOLD if decisive else Color(0.95, 0.78, 0.34))
+	if _feed_overlay != null:
+		_feed_overlay.relay_live_text = "ENCRYPTED SUBSPACE  ·  HIGHGATE COMMAND (ALCYONE)"
+		_feed_overlay.relay_end_text = "TRANSMISSION ENDED  ·  NEW GENEVA SUPPLY LIFELINE SECURED"
+		_feed_overlay.channel_text = "HIGHGATE // VICTORY"
+		_feed_overlay.speaker_line_1 = "FLEET ADMIRAL ALISTAIR VANCE"
+		_feed_overlay.speaker_line_2 = "CINC REPUBLIC HOME FLEET  ·  ALCYONE"
+	_load_portrait("res://assets/portraits/admiral_vance.jpg")
+	if _stream_m08_victory == null and (ResourceLoader.exists(VIDEO_M08_VICTORY_PATH) or FileAccess.file_exists(ProjectSettings.globalize_path(VIDEO_M08_VICTORY_PATH))):
+		_stream_m08_victory = VideoStreamTheora.new()
+		_stream_m08_victory.file = VIDEO_M08_VICTORY_PATH
+	_start_stream(_stream_m08_victory, "INCOMING HIGHGATE DEBRIEF — FLEET ADMIRAL ALISTAIR VANCE")
 
 
 func _start_stream(active_stream: VideoStreamTheora, status_txt: String) -> void:

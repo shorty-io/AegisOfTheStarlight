@@ -19,6 +19,7 @@ signal waypoint_plotted(target_lm: Vector2)
 
 var _picture: Dictionary = {}
 var _selected_contact_id: String = ""
+var _focused_tf_id: String = ""
 var _show_intercept_preview: bool = false
 var _highlighted_intercept_id: String = ""
 var _hover_pos: Vector2 = Vector2(-1.0, -1.0)
@@ -59,6 +60,11 @@ func set_bridge_fx_state(red_alert_blend: float, sweep_phase: float, hit_flash: 
 
 func set_selected_contact(contact_id: String) -> void:
 	_selected_contact_id = contact_id
+	queue_redraw()
+
+
+func set_focused_tf(tf_id: String) -> void:
+	_focused_tf_id = tf_id
 	queue_redraw()
 
 
@@ -1919,7 +1925,10 @@ func _draw_generic_combat_picture() -> void:
 		var hull_pct: float = float(u.get("hull_pct", 100.0))
 
 		if iff_name == "FRIENDLY":
-			var col: Color = COLOR_FRIENDLY
+			var is_tf_leader: bool = bool(u.get("is_tf_leader", false))
+			var tg_id: String = str(u.get("task_group_id", ""))
+			var is_allied_tf: bool = is_tf_leader or (not tg_id.is_empty() and tg_id != "TF 14.2")
+			var col: Color = Color(0.34, 0.74, 1.0) if is_allied_tf else COLOR_FRIENDLY
 			var f_hclass: String = str(u.get("hull_class", ""))
 			if str(u.get("follow_leader_id", "")).is_empty() and f_hclass != "STATION":
 				_draw_missile_range_ring(
@@ -1928,7 +1937,62 @@ func _draw_generic_combat_picture() -> void:
 					lm_scale,
 					col
 				)
-			if f_hclass == "STATION":
+			if is_tf_leader:
+				var is_tf_focused: bool = (_focused_tf_id == uid)
+				var tf_vel_c: Vector2 = u.get("velocity_c", Vector2.ZERO)
+				var tf_spd: float = tf_vel_c.length()
+				var tf_dir: Vector2 = Vector2(tf_vel_c.x, -tf_vel_c.y).normalized() if tf_spd > 1.0e-5 else Vector2.LEFT
+				var tf_side: Vector2 = Vector2(-tf_dir.y, tf_dir.x)
+				if tf_spd > 1.0e-5:
+					var tf_vlen: float = clampf(28.0 + tf_spd * 1800.0, 28.0, 64.0)
+					draw_line(true_screen + tf_dir * 8.0, true_screen + tf_dir * tf_vlen, Color(col, 0.85), 1.8)
+				if bool(u.get("waypoint_active", false)):
+					var tf_wp_s: Vector2 = _to_screen(u.get("waypoint_rel_lm", Vector2.ZERO), center, lm_scale)
+					_draw_dashed_line(true_screen, tf_wp_s, Color(col, 0.78))
+					var tf_diam: PackedVector2Array = PackedVector2Array([
+						tf_wp_s + Vector2(0.0, -6.0),
+						tf_wp_s + Vector2(6.0, 0.0),
+						tf_wp_s + Vector2(0.0, 6.0),
+						tf_wp_s + Vector2(-6.0, 0.0),
+						tf_wp_s + Vector2(0.0, -6.0)
+					])
+					draw_polyline(tf_diam, col, 1.6, true)
+					draw_string(font, tf_wp_s + Vector2(9.0, -3.0), "%s NAV" % (tg_id if not tg_id.is_empty() else "TF 14.4"), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 9, col)
+				draw_colored_polygon(
+					PackedVector2Array([
+						true_screen + tf_dir * 9.0,
+						true_screen - tf_dir * 6.0 + tf_side * 5.5,
+						true_screen - tf_dir * 3.0,
+						true_screen - tf_dir * 6.0 - tf_side * 5.5
+					]),
+					col
+				)
+				if is_tf_focused:
+					draw_arc(true_screen, 15.0, 0.0, TAU, 28, COLOR_PREDICTION, 2.0)
+				obstacle_rects.append(Rect2(true_screen - Vector2(14.0, 14.0), Vector2(28.0, 28.0)))
+				var tf_dir_tag: String = str(u.get("tf_directive", "HOLD_SECTOR")).replace("_", " ")
+				label_requests.append({
+					"anchor": true_screen,
+					"text": "%s [%s]%s" % [tg_id if not tg_id.is_empty() else "TF 14.4", tf_dir_tag, " · R-CLICK NAV" if is_tf_focused else ""],
+					"font_size": 10,
+					"color": COLOR_PREDICTION if is_tf_focused else col,
+					"priority": 96 if is_tf_focused else 88,
+					"radius": 16.0,
+					"preferred_dir": Vector2(0.0, 1.0)
+				})
+				_hover_targets.append({
+					"position": true_screen,
+					"hit_radius": 20.0,
+					"contact_id": "tf:" + uid,
+					"accent": col,
+					"title": display_name,
+					"lines": [
+						"ALLIED TASK FORCE LEADER · Hull %.0f%%" % hull_pct,
+						"Directive: %s · Range %.1f lm (Starlance)" % [tf_dir_tag, float(u.get("strike_range_lm", 7.5))],
+						"Click (or press F2) to focus for Right-Click Waypoints · F1 returns to Warspite."
+					]
+				})
+			elif f_hclass == "STATION":
 				draw_rect(Rect2(true_screen - Vector2(6.0, 6.0), Vector2(12.0, 12.0)), Color(col, 0.30), true)
 				draw_rect(Rect2(true_screen - Vector2(6.0, 6.0), Vector2(12.0, 12.0)), col, false, 1.8)
 				draw_arc(true_screen, 10.0, 0.0, TAU, 24, Color(col, 0.45), 1.0)
@@ -1942,6 +2006,16 @@ func _draw_generic_combat_picture() -> void:
 					"radius": 12.0,
 					"preferred_dir": Vector2(-1.0, 0.0)
 				})
+				_hover_targets.append({
+					"position": true_screen,
+					"hit_radius": 14.0,
+					"accent": col,
+					"title": display_name,
+					"lines": [
+						"FRIENDLY (%s) · Hull %.0f%%" % [f_hclass, hull_pct],
+						"P-SW %.0f%% · S-SW %.0f%%" % [float(u.get("port_sw_pct", 0.0)), float(u.get("stbd_sw_pct", 0.0))]
+					]
+				})
 			else:
 				var d_pts: PackedVector2Array = PackedVector2Array([
 					true_screen + Vector2(0.0, -3.5),
@@ -1950,16 +2024,16 @@ func _draw_generic_combat_picture() -> void:
 					true_screen + Vector2(-3.5, 0.0)
 				])
 				draw_colored_polygon(d_pts, Color(col, 0.85))
-			_hover_targets.append({
-				"position": true_screen,
-				"hit_radius": 14.0 if f_hclass == "STATION" else 10.0,
-				"accent": col,
-				"title": display_name,
-				"lines": [
-					"FRIENDLY (%s) · Hull %.0f%%" % [f_hclass, hull_pct],
-					"P-SW %.0f%% · S-SW %.0f%%" % [float(u.get("port_sw_pct", 0.0)), float(u.get("stbd_sw_pct", 0.0))]
-				]
-			})
+				_hover_targets.append({
+					"position": true_screen,
+					"hit_radius": 10.0,
+					"accent": col,
+					"title": display_name,
+					"lines": [
+						"FRIENDLY (%s) · Hull %.0f%%" % [f_hclass, hull_pct],
+						"P-SW %.0f%% · S-SW %.0f%%" % [float(u.get("port_sw_pct", 0.0)), float(u.get("stbd_sw_pct", 0.0))]
+					]
+				})
 		elif iff_name == "CIVILIAN" or iff_name == "NEUTRAL":
 			var c_col: Color = Color(0.95, 0.80, 0.32) if iff_name == "CIVILIAN" else Color(0.32, 0.86, 0.78)
 			if is_selected:
@@ -2328,4 +2402,3 @@ func _draw_sector_wedge(
 
 func _to_screen(position_lm: Vector2, center: Vector2, scale: float) -> Vector2:
 	return center + Vector2(position_lm.x, -position_lm.y) * scale
-

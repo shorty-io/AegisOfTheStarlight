@@ -30,6 +30,8 @@ var m06_tender_neutralized: bool = false
 var m06_tender_boarded: bool = false
 var m07_raiders_neutralized: int = 0
 var m07_heavy_retribution: bool = false
+var m08_sovereign_survived: bool = false
+var m08_tf144_losses: int = 0
 var veridian_event_pending: bool = false
 var veridian_event_seen: bool = false
 var concordia_event_pending: bool = false
@@ -143,6 +145,15 @@ const MISSION_CATALOG: Dictionary = {
 		"summary": "Patrol Vespera's Barrow's Drift jump gate with Glaive-armed Task Force 14.2 (Warspite, Valiant, Spitfire, Gallant, Halcyon) while Vaelor's ballistic deep-strike raiders slip in dark to shatter Aurelia's orbital factories. Intercept and punish the retreating raiders before they reach the 9.2 lm hyper-limit.",
 		"scene_path": "res://scenes/bridge_ui.tscn",
 		"playable": true
+	},
+	"mission_08": {
+		"id": "mission_08",
+		"title": "MISSION 08: THE DEFENSE OF NEW GENEVA",
+		"system_id": "new_geneva",
+		"branch_label": "ACT II CLIMAX — JOINT TASK FORCE FLEET DEFENSE",
+		"summary": "Alcyone Intelligence intercepted Vaelor's plan to seize New Geneva and starve the Republic into a truce. Coordinate both Task Force 14.2 (Glaive-armed) and Starlance-armed sister Task Force 14.4 (RANS Sovereign) along the Veridian hyper-boundary to defeat a two-pronged invasion and destroy Vaelor's Dominion assault transports before they reach New Geneva II.",
+		"scene_path": "res://scenes/bridge_ui.tscn",
+		"playable": true
 	}
 }
 
@@ -183,6 +194,8 @@ func set_commander_profile(profile: Resource, reset_progress: bool = false) -> v
 		m06_tender_boarded = false
 		m07_raiders_neutralized = 0
 		m07_heavy_retribution = false
+		m08_sovereign_survived = false
+		m08_tf144_losses = 0
 		veridian_event_pending = false
 		veridian_event_seen = false
 		concordia_event_pending = false
@@ -591,6 +604,38 @@ func record_mission_07_result(
 	else:
 		add_faction_modifier("RANS", "political_will", -2)
 		_add_log("M07 PYRRHIC VICTORY: Vaelor raiders driven from Vespera (%d/7 neutralized), but Aurelia's orbital factories lie in ruins (-2 RANS Industry, -2 RANS Will). Alcyone stands on the brink of surrender." % m07_raiders_neutralized)
+	_unlock_mission("mission_08")
+	active_mission_id = "mission_08"
+	save_campaign()
+	campaign_updated.emit()
+
+
+func record_mission_08_result(
+	outcome: String,
+	sovereign_survived: bool,
+	tf144_losses: int,
+	sim_time_seconds: float = 0.0
+) -> void:
+	if outcome != "VICTORY" and outcome != "PARTIAL_VICTORY":
+		return
+	completed_missions["mission_08"] = {
+		"outcome": outcome,
+		"sovereign_survived": sovereign_survived,
+		"tf144_losses": tf144_losses,
+		"sim_time_seconds": sim_time_seconds
+	}
+	m08_sovereign_survived = sovereign_survived
+	m08_tf144_losses = clampi(tf144_losses, 0, 5)
+	if outcome == "VICTORY":
+		add_faction_modifier("RANS", "political_will", 2)
+		add_faction_modifier("TDF", "political_will", 2)
+		add_faction_modifier("VHN", "political_will", -2)
+		_add_log("M08 DECISIVE VICTORY: Task Forces 14.2 & 14.4 shattered Vaelor's New Geneva invasion with RANS Sovereign intact (+2 RANS Will, +2 TDF Will, -2 VHN Will). Vaelor's encirclement strategy is broken!")
+	else:
+		add_faction_modifier("RANS", "political_will", 1)
+		add_faction_modifier("RANS", "fleet_strength", -1)
+		add_faction_modifier("VHN", "political_will", -1)
+		_add_log("M08 COSTLY VICTORY: New Geneva II saved from Vaelor occupation, but TF 14.4 suffered heavy losses (%d/5 lost; +1 RANS Will, -1 RANS Fleet, -1 VHN Will)." % m08_tf144_losses)
 	save_campaign()
 	campaign_updated.emit()
 
@@ -668,6 +713,20 @@ func get_mission_consequence_lines(mission_id: String, outcome: String) -> Array
 			"• WARNING: Depot 09 survived intact — Vaelor accelerates the Veridian offensive at full logistical strength.",
 			"• Rushed Prototype Penalty: Warspite receives only an emergency Glaive batch (%d salvos) in Mission 03." % m03_glaive_salvo_allocation,
 			"• VHN Hammerfall remains operational for Act II; Strategic shift: +1 VHN Political Will, -1 RANS Political Will."
+		]
+	elif mid == "m08" or mid == "mission_08":
+		if outcome == "VICTORY":
+			return [
+				"• DECISIVE VICTORY: Both Vaelor Dominion assault transports destroyed before reaching New Geneva II!",
+				"• TF 14.4 (RANS Sovereign) survived intact (%d/5 lost) — Alcyone's supply lifeline holds (+2 RANS Will, +2 TDF Will, -2 VHN Will)." % m08_tf144_losses
+			]
+		elif outcome == "PARTIAL_VICTORY":
+			return [
+				"• COSTLY VICTORY: New Geneva II saved and Vaelor's encirclement broken (+1 RANS Will, -1 VHN Will).",
+				"• HEAVY ALLIED LOSSES: Task Force 14.4 lost %d/5 warships defending the southern flank (-1 RANS Fleet)." % m08_tf144_losses
+			]
+		return [
+			"• DEFEAT: Vaelor assault forces breached New Geneva II's orbital perimeter."
 		]
 	elif mid == "m07" or mid == "mission_07":
 		if outcome == "VICTORY" or m07_heavy_retribution:
@@ -789,6 +848,8 @@ func reset_campaign(keep_commander: bool = false) -> void:
 	m06_tender_boarded = false
 	m07_raiders_neutralized = 0
 	m07_heavy_retribution = false
+	m08_sovereign_survived = false
+	m08_tf144_losses = 0
 	veridian_event_pending = false
 	veridian_event_seen = false
 	concordia_event_pending = false
@@ -839,6 +900,8 @@ func to_dict() -> Dictionary:
 		"m06_tender_boarded": m06_tender_boarded,
 		"m07_raiders_neutralized": m07_raiders_neutralized,
 		"m07_heavy_retribution": m07_heavy_retribution,
+		"m08_sovereign_survived": m08_sovereign_survived,
+		"m08_tf144_losses": m08_tf144_losses,
 		"veridian_event_pending": veridian_event_pending,
 		"veridian_event_seen": veridian_event_seen,
 		"concordia_event_pending": concordia_event_pending,
@@ -887,6 +950,8 @@ func from_dict(data: Dictionary) -> void:
 	m06_tender_boarded = bool(data.get("m06_tender_boarded", false))
 	m07_raiders_neutralized = int(data.get("m07_raiders_neutralized", 0))
 	m07_heavy_retribution = bool(data.get("m07_heavy_retribution", false))
+	m08_sovereign_survived = bool(data.get("m08_sovereign_survived", false))
+	m08_tf144_losses = int(data.get("m08_tf144_losses", 0))
 	veridian_event_pending = bool(data.get("veridian_event_pending", false))
 	veridian_event_seen = bool(data.get("veridian_event_seen", false))
 	concordia_event_pending = bool(data.get("concordia_event_pending", false))
@@ -908,6 +973,8 @@ func from_dict(data: Dictionary) -> void:
 		_unlock_mission("story_cinder")
 		if cinder_event_seen:
 			_unlock_mission("mission_07")
+	if completed_missions.has("mission_07"):
+		_unlock_mission("mission_08")
 	faction_modifiers = data.get("faction_modifiers", {}).duplicate(true)
 	boarded_ship_ids.clear()
 	for bsid in data.get("boarded_ship_ids", []):

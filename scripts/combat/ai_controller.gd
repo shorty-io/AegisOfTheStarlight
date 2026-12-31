@@ -34,6 +34,8 @@ func update_unit(engine, unit, _dt: float) -> void:
 			_update_combatant(engine, unit, 3.8)
 		CombatUnitRef.AIBehavior.PICKET_DESTROYER:
 			_update_combatant(engine, unit, 2.6)
+		CombatUnitRef.AIBehavior.ALLIED_TASK_FORCE:
+			_update_allied_task_force(engine, unit)
 
 
 func _update_formation_escort(engine, unit) -> void:
@@ -87,6 +89,24 @@ func _update_formation_escort(engine, unit) -> void:
 			var ay: float = la[1] + err_y * kp + verr_y * kd
 			engine.set_unit_acceleration(unit.unit_id, _clamp_accel(ax, ay, unit.get_effective_max_acceleration()))
 			unit.presented_aspect = leader.presented_aspect
+
+			# Escorts attached to an Allied Task Force leader (e.g. TF 14.4) fire autonomously alongside their leader
+			if leader.ai_behavior == CombatUnitRef.AIBehavior.ALLIED_TASK_FORCE:
+				if unit.can_fire_strike(engine.sim_time) and unit.is_broadside_unmasked():
+					if unit.ai_next_fire_time < 0.0 or engine.sim_time >= unit.ai_next_fire_time:
+						var fire_tgt = null
+						if not leader.tf_target_id.is_empty():
+							var ct = engine.get_unit(leader.tf_target_id)
+							if ct != null and ct.is_alive() and ct.iff == CombatUnitRef.IFF.HOSTILE and engine.distance_lm(unit.unit_id, ct.unit_id) <= unit.strike_range_lm:
+								fire_tgt = ct
+						if fire_tgt == null:
+							var near_h = _find_nearest_hostile(engine, unit)
+							if near_h != null and engine.distance_lm(unit.unit_id, near_h.unit_id) <= unit.strike_range_lm:
+								fire_tgt = near_h
+						if fire_tgt != null:
+							var res_e: Dictionary = engine.order_strike(unit.unit_id, fire_tgt.unit_id)
+							if res_e.get("ok", false):
+								unit.ai_next_fire_time = engine.sim_time + unit.strike_reload_seconds
 
 	if unit.ai_auto_cm:
 		_try_defensive_cm(engine, unit, 2.5)
@@ -215,6 +235,111 @@ func _update_blockade_runner(engine, unit) -> void:
 			var res: Dictionary = engine.order_strike(unit.unit_id, target.unit_id)
 			if res.get("ok", false):
 				unit.ai_next_fire_time = engine.sim_time + unit.strike_reload_seconds
+
+
+func _update_allied_task_force(engine, unit) -> void:
+	# Sister Allied Task Force leader (e.g., TF 14.4 RANS Sovereign):
+	# Automated sidewall rolling & Counter-Missile defense, hybrid player directives + right-click waypoints.
+	_pick_best_sidewall(engine, unit)
+	_try_defensive_cm(engine, unit, 2.5)
+
+	var st: Dictionary = engine.get_unit_state(unit.unit_id)
+	var pos: PackedFloat64Array = st["position"]
+	var vel: PackedFloat64Array = st["velocity"]
+	var max_acc: float = unit.get_effective_max_acceleration()
+
+	var desired_m: PackedFloat64Array = PackedFloat64Array([pos[0], pos[1]])
+	var have_goal: bool = false
+
+	if unit.waypoint_active:
+		var dx_w: float = unit.waypoint_m[0] - pos[0]
+		var dy_w: float = unit.waypoint_m[1] - pos[1]
+		if sqrt(dx_w * dx_w + dy_w * dy_w) <= 0.15 * LIGHT_MINUTE_M:
+			unit.waypoint_active = false
+			if unit.tf_directive == "WAYPOINT":
+				unit.tf_directive = "HOLD_SECTOR"
+		else:
+			desired_m = unit.waypoint_m
+			have_goal = true
+	else:
+		var target = null
+		if not unit.tf_target_id.is_empty():
+			var cand = engine.get_unit(unit.tf_target_id)
+			if cand != null and cand.is_alive() and cand.iff == CombatUnitRef.IFF.HOSTILE:
+				target = cand
+		if target == null:
+			target = _find_nearest_hostile(engine, unit)
+
+		if unit.tf_directive == "INTERCEPT_TARGET" and target != null:
+			var t_st: Dictionary = engine.get_unit_state(target.unit_id)
+			var tp: PackedFloat64Array = t_st["position"]
+			var d_vec: PackedFloat64Array = _direction_between(engine, target.unit_id, unit.unit_id)
+			var pref_m: float = minf(5.2, unit.strike_range_lm * 0.72) * LIGHT_MINUTE_M
+			desired_m = PackedFloat64Array([tp[0] + d_vec[0] * pref_m, tp[1] + d_vec[1] * pref_m])
+			have_goal = true
+		elif unit.tf_directive == "PINCER_FLANK" and target != null:
+			var t_st2: Dictionary = engine.get_unit_state(target.unit_id)
+			var tp2: PackedFloat64Array = t_st2["position"]
+			var flag_id: String = ""
+			for uid_f in engine.units:
+				if engine.units[uid_f].is_flagship and engine.units[uid_f].is_alive():
+					flag_id = uid_f
+					break
+			var ref_dir: PackedFloat64Array = (
+				_direction_between(engine, target.unit_id, flag_id)
+				if not flag_id.is_empty()
+				else _direction_between(engine, target.unit_id, unit.unit_id)
+			)
+			# Swing ~75 degrees off flagship-to-target axis to establish a two-axis crossfire!
+			var cos_a: float = 0.2588
+			var sin_a: float = -0.9659
+			var rx: float = ref_dir[0] * cos_a - ref_dir[1] * sin_a
+			var ry: float = ref_dir[0] * sin_a + ref_dir[1] * cos_a
+			var flank_r: float = minf(5.4, unit.strike_range_lm * 0.76) * LIGHT_MINUTE_M
+			desired_m = PackedFloat64Array([tp2[0] + rx * flank_r, tp2[1] + ry * flank_r])
+			have_goal = true
+		elif unit.tf_directive == "SUPPORT_FLAGSHIP":
+			for uid_f2 in engine.units:
+				if engine.units[uid_f2].is_flagship and engine.units[uid_f2].is_alive():
+					var f_st: Dictionary = engine.get_unit_state(uid_f2)
+					var fp: PackedFloat64Array = f_st["position"]
+					desired_m = PackedFloat64Array([fp[0] - 0.95 * LIGHT_MINUTE_M, fp[1] - 0.95 * LIGHT_MINUTE_M])
+					have_goal = true
+					break
+
+	if have_goal:
+		var dx: float = desired_m[0] - pos[0]
+		var dy: float = desired_m[1] - pos[1]
+		var dist_m: float = sqrt(dx * dx + dy * dy)
+		if dist_m > 0.05 * LIGHT_MINUTE_M:
+			var ux: float = dx / dist_m
+			var uy: float = dy / dist_m
+			var desired_spd: float = minf(unit.max_speed_mps, sqrt(maxf(0.0, 2.0 * max_acc * 0.55 * dist_m)))
+			var ax: float = (ux * desired_spd - vel[0]) * 0.06
+			var ay: float = (uy * desired_spd - vel[1]) * 0.06
+			engine.set_unit_acceleration(unit.unit_id, _clamp_accel(ax, ay, max_acc))
+		else:
+			engine.set_unit_acceleration(unit.unit_id, _clamp_accel(-vel[0] * 0.08, -vel[1] * 0.08, max_acc))
+	else:
+		# HOLD_SECTOR: damp velocity smoothly to hold patrol boundary
+		engine.set_unit_acceleration(unit.unit_id, _clamp_accel(-vel[0] * 0.06, -vel[1] * 0.06, max_acc))
+
+	# Autonomous strike fire against designated target (or nearest hostile in range)
+	if unit.can_fire_strike(engine.sim_time) and unit.is_broadside_unmasked():
+		if unit.ai_next_fire_time < 0.0 or engine.sim_time >= unit.ai_next_fire_time:
+			var fire_tgt = null
+			if not unit.tf_target_id.is_empty():
+				var ct = engine.get_unit(unit.tf_target_id)
+				if ct != null and ct.is_alive() and ct.iff == CombatUnitRef.IFF.HOSTILE and engine.distance_lm(unit.unit_id, ct.unit_id) <= unit.strike_range_lm:
+					fire_tgt = ct
+			if fire_tgt == null:
+				var near_h = _find_nearest_hostile(engine, unit)
+				if near_h != null and engine.distance_lm(unit.unit_id, near_h.unit_id) <= unit.strike_range_lm:
+					fire_tgt = near_h
+			if fire_tgt != null:
+				var res: Dictionary = engine.order_strike(unit.unit_id, fire_tgt.unit_id)
+				if res.get("ok", false):
+					unit.ai_next_fire_time = engine.sim_time + unit.strike_reload_seconds
 
 
 func _update_combatant(engine, unit, preferred_range_lm: float) -> void:

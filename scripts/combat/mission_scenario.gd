@@ -136,7 +136,7 @@ static func create_mission_01():
 			"unit_id": "iron_talon",
 			"ship_key": "vhn_raider_bc",
 			"pos_lm": Vector2(6.4, 0.45),
-			"vel_c": Vector2(-0.002, 0.0),
+			"vel_c": Vector2(0.0, -0.002),
 			"config": {
 				"display_name": "Unflagged Raider BC-1",
 				"faction_id": "UNKNOWN",
@@ -153,7 +153,7 @@ static func create_mission_01():
 			"unit_id": "black_spire",
 			"ship_key": "vhn_raider_bc",
 			"pos_lm": Vector2(6.7, -0.55),
-			"vel_c": Vector2(-0.002, 0.0),
+			"vel_c": Vector2(0.0, -0.002),
 			"config": {
 				"display_name": "Unflagged Raider BC-2",
 				"faction_id": "UNKNOWN",
@@ -306,7 +306,7 @@ static func create_mission_02a(heightened_alert: bool = false):
 			"unit_id": "picket_dd_1",
 			"ship_key": "vhn_raider_dd",
 			"pos_lm": Vector2(3.4, 1.35),
-			"vel_c": Vector2(-0.002, 0.0),
+			"vel_c": Vector2(0.0, -0.002),
 			"config": {
 				"display_name": "VHN Picket DD-1",
 				"iff": CombatUnitRef.IFF.HOSTILE,
@@ -318,7 +318,7 @@ static func create_mission_02a(heightened_alert: bool = false):
 			"unit_id": "picket_dd_2",
 			"ship_key": "vhn_raider_dd",
 			"pos_lm": Vector2(3.6, -1.35),
-			"vel_c": Vector2(-0.002, 0.0),
+			"vel_c": Vector2(0.0, -0.002),
 			"config": {
 				"display_name": "VHN Picket DD-2",
 				"iff": CombatUnitRef.IFF.HOSTILE,
@@ -670,7 +670,7 @@ static func create_mission_03(glaive_salvos: int = 6, hammerfall_intact: bool = 
 			"unit_id": "vhn_sovereign",
 			"ship_key": "vhn_hammerfall_bc",
 			"pos_lm": Vector2(8.55, 0.65),
-			"vel_c": Vector2(-0.002, 0.0),
+			"vel_c": Vector2(0.0, -0.002),
 			"config": {
 				"display_name": "VHN Sovereign (BC)",
 				"faction_id": "VHN",
@@ -685,7 +685,7 @@ static func create_mission_03(glaive_salvos: int = 6, hammerfall_intact: bool = 
 			"unit_id": "vhn_ironclaw",
 			"ship_key": "vhn_raider_bc",
 			"pos_lm": Vector2(8.65, -0.75),
-			"vel_c": Vector2(-0.002, 0.0),
+			"vel_c": Vector2(0.0, -0.002),
 			"config": {
 				"display_name": "VHN Ironclaw (CL)",
 				"faction_id": "VHN",
@@ -700,7 +700,7 @@ static func create_mission_03(glaive_salvos: int = 6, hammerfall_intact: bool = 
 			"unit_id": "vhn_duskblade",
 			"ship_key": "vhn_raider_bc",
 			"pos_lm": Vector2(8.95, 1.35),
-			"vel_c": Vector2(-0.002, 0.0),
+			"vel_c": Vector2(0.0, -0.002),
 			"config": {
 				"display_name": "VHN Duskblade (CL)",
 				"faction_id": "VHN",
@@ -715,7 +715,7 @@ static func create_mission_03(glaive_salvos: int = 6, hammerfall_intact: bool = 
 			"unit_id": "vhn_redoubt",
 			"ship_key": "vhn_raider_bc",
 			"pos_lm": Vector2(9.05, -1.40),
-			"vel_c": Vector2(-0.002, 0.0),
+			"vel_c": Vector2(0.0, -0.002),
 			"config": {
 				"display_name": "VHN Hammerfall (CA)" if hammerfall_intact else "VHN Redoubt (CL)",
 				"faction_id": "VHN",
@@ -2178,11 +2178,11 @@ static func create_mission_07(glaive_salvos: int = 8):
 				"strike_missile_id": "rans_glaive",
 				"strike_salvos_max": salvos_flag,
 				"strike_salvos_remaining": salvos_flag,
-				"cm_salvos_max": 6,
-				"cm_salvos_remaining": 6,
+				"cm_salvos_max": 8,
+				"cm_salvos_remaining": 8,
 				"max_acceleration_mps2": 58000.0,
 				"max_speed_c": 0.14,
-				"ew_decoy_charges": 2
+				"ew_decoy_charges": 3
 			}
 		},
 		{
@@ -2611,5 +2611,557 @@ static func create_mission_07(glaive_salvos: int = 8):
 		"heavy_retribution_kills": 4,
 		"orbit_body_id": "vespera_ii",
 		"orbit_body_name": "VESPERA II (AURELIA)"
+	}
+	return s
+
+
+static func create_mission_08(glaive_salvos: int = 10):
+	var s = new()
+	s.mission_id = "M08"
+	s.mission_title = "MISSION 08: THE DEFENSE OF NEW GENEVA"
+	s.flagship_id = "warspite"
+	s.star_system_data = StarSystemData.create_new_geneva_system()
+	# Post-Vespera magazine reality: TF 14.2 still carries Glaives (10.2 lm), while TF 14.4 is equipped ONLY with Starlances (7.5 lm)
+	var salvos_flag: int = clampi(glaive_salvos, 8, 10)
+	var salvos_esc: int = clampi(glaive_salvos - 2, 6, 8)
+	var concord_pos: Vector2 = Vector2(8.0, 0.0)
+
+	# New Geneva Veridian Hyper-Boundary Geometry (10.1 lm hyper-limit; Concord at (8.0, 0.0)):
+	# - TF 14.2 holds the NE Veridian boundary at (1.20, +2.20) lm (~7.15 lm from New Geneva II)
+	# - TF 14.4 holds the SE Veridian boundary at (1.60, -2.60) lm (~4.8 lm south of TF 14.2, ~6.9 lm from New Geneva II)
+	# - Prong 1 (Pinning Vanguard) translates in NW at (-4.40, +4.10) lm at T+00:40
+	# - Prong 2 (Dominion LHA Invasion) translates in SW at (-3.80, -4.40) lm at T+02:20 and burns for New Geneva II!
+	s.unit_specs = [
+		# --- Friendly Task Force 14.2 (Player Flagship Group: 2 CL + 3 DD, Glaive-armed) ---
+		{
+			"unit_id": "warspite",
+			"ship_key": "rans_warspite_cl",
+			"pos_lm": Vector2(1.20, 1.65),
+			"vel_c": Vector2(0.0, -0.002),
+			"config": {
+				"display_name": "RANS Warspite (CL-14)",
+				"is_flagship": true,
+				"task_group_id": "TF 14.2",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.PLAYER_CONTROLLED,
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": salvos_flag,
+				"strike_salvos_remaining": salvos_flag,
+				"cm_salvos_max": 8,
+				"cm_salvos_remaining": 8,
+				"max_acceleration_mps2": 58000.0,
+				"max_speed_c": 0.14,
+				"ew_decoy_charges": 3
+			}
+		},
+		{
+			"unit_id": "valiant",
+			"ship_key": "rans_warspite_cl",
+			"pos_lm": Vector2(1.52, 1.41),
+			"vel_c": Vector2(0.0, -0.002),
+			"config": {
+				"display_name": "RANS Valiant (CL-18)",
+				"task_group_id": "TF 14.2",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "warspite",
+				"formation_offset_lm": Vector2(0.32, -0.24),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": salvos_esc,
+				"strike_salvos_remaining": salvos_esc,
+				"cm_salvos_max": 6,
+				"cm_salvos_remaining": 6,
+				"max_acceleration_mps2": 58000.0,
+				"max_speed_c": 0.14
+			}
+		},
+		{
+			"unit_id": "spitfire",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(0.92, 1.93),
+			"vel_c": Vector2(0.0, -0.002),
+			"config": {
+				"display_name": "RANS Spitfire (DD-42)",
+				"task_group_id": "TF 14.2",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "warspite",
+				"formation_offset_lm": Vector2(-0.28, 0.28),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": salvos_esc,
+				"strike_salvos_remaining": salvos_esc,
+				"cm_salvos_max": 6,
+				"cm_salvos_remaining": 6,
+				"max_acceleration_mps2": 64000.0,
+				"max_speed_c": 0.15
+			}
+		},
+		{
+			"unit_id": "gallant",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(1.48, 1.93),
+			"vel_c": Vector2(0.0, -0.002),
+			"config": {
+				"display_name": "RANS Gallant (DD-47)",
+				"task_group_id": "TF 14.2",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "warspite",
+				"formation_offset_lm": Vector2(0.28, 0.28),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": salvos_esc,
+				"strike_salvos_remaining": salvos_esc,
+				"cm_salvos_max": 6,
+				"cm_salvos_remaining": 6,
+				"max_acceleration_mps2": 64000.0,
+				"max_speed_c": 0.15
+			}
+		},
+		{
+			"unit_id": "halcyon",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(0.90, 1.35),
+			"vel_c": Vector2(0.0, -0.002),
+			"config": {
+				"display_name": "RANS Halcyon (DD-51)",
+				"task_group_id": "TF 14.2",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "warspite",
+				"formation_offset_lm": Vector2(-0.30, -0.30),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": salvos_esc,
+				"strike_salvos_remaining": salvos_esc,
+				"cm_salvos_max": 6,
+				"cm_salvos_remaining": 6,
+				"max_acceleration_mps2": 64000.0,
+				"max_speed_c": 0.15
+			}
+		},
+		# --- Friendly Task Force 14.4 (Allied Sister Group: 2 CL + 3 DD, Starlance-only 7.5 lm!) ---
+		{
+			"unit_id": "sovereign",
+			"ship_key": "rans_warspite_cl",
+			"pos_lm": Vector2(1.60, -1.55),
+			"vel_c": Vector2(0.0, -0.002),
+			"config": {
+				"display_name": "RANS Sovereign (CL-21 · TF 14.4)",
+				"task_group_id": "TF 14.4",
+				"tf_directive": "HOLD_SECTOR",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.ALLIED_TASK_FORCE,
+				"ai_auto_cm": true,
+				"strike_missile_id": "rans_starlance",
+				"strike_salvos_max": 9,
+				"strike_salvos_remaining": 9,
+				"cm_salvos_max": 7,
+				"cm_salvos_remaining": 7,
+				"max_acceleration_mps2": 58000.0,
+				"max_speed_c": 0.14
+			}
+		},
+		{
+			"unit_id": "defiant",
+			"ship_key": "rans_warspite_cl",
+			"pos_lm": Vector2(1.92, -1.79),
+			"vel_c": Vector2(0.0, -0.002),
+			"config": {
+				"display_name": "RANS Defiant (CL-24 · TF 14.4)",
+				"task_group_id": "TF 14.4",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "sovereign",
+				"formation_offset_lm": Vector2(0.32, -0.24),
+				"ai_auto_cm": true,
+				"strike_missile_id": "rans_starlance",
+				"strike_salvos_max": 8,
+				"strike_salvos_remaining": 8,
+				"cm_salvos_max": 6,
+				"cm_salvos_remaining": 6,
+				"max_acceleration_mps2": 58000.0,
+				"max_speed_c": 0.14
+			}
+		},
+		{
+			"unit_id": "tempest",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(1.32, -1.27),
+			"vel_c": Vector2(0.0, -0.002),
+			"config": {
+				"display_name": "RANS Tempest (DD-58 · TF 14.4)",
+				"task_group_id": "TF 14.4",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "sovereign",
+				"formation_offset_lm": Vector2(-0.28, 0.28),
+				"ai_auto_cm": true,
+				"strike_missile_id": "rans_starlance",
+				"strike_salvos_max": 8,
+				"strike_salvos_remaining": 8,
+				"cm_salvos_max": 6,
+				"cm_salvos_remaining": 6,
+				"max_acceleration_mps2": 64000.0,
+				"max_speed_c": 0.15
+			}
+		},
+		{
+			"unit_id": "sentinel",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(1.88, -1.27),
+			"vel_c": Vector2(0.0, -0.002),
+			"config": {
+				"display_name": "RANS Sentinel (DD-61 · TF 14.4)",
+				"task_group_id": "TF 14.4",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "sovereign",
+				"formation_offset_lm": Vector2(0.28, 0.28),
+				"ai_auto_cm": true,
+				"strike_missile_id": "rans_starlance",
+				"strike_salvos_max": 8,
+				"strike_salvos_remaining": 8,
+				"cm_salvos_max": 6,
+				"cm_salvos_remaining": 6,
+				"max_acceleration_mps2": 64000.0,
+				"max_speed_c": 0.15
+			}
+		},
+		{
+			"unit_id": "corsair",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(1.30, -1.85),
+			"vel_c": Vector2(0.0, -0.002),
+			"config": {
+				"display_name": "RANS Corsair (DD-64 · TF 14.4)",
+				"task_group_id": "TF 14.4",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "sovereign",
+				"formation_offset_lm": Vector2(-0.30, -0.30),
+				"ai_auto_cm": true,
+				"strike_missile_id": "rans_starlance",
+				"strike_salvos_max": 8,
+				"strike_salvos_remaining": 8,
+				"cm_salvos_max": 6,
+				"cm_salvos_remaining": 6,
+				"max_acceleration_mps2": 64000.0,
+				"max_speed_c": 0.15
+			}
+		},
+		# --- Hostile Prong 1: Vaelor Pinning Vanguard (4 ships — translates in NW at T+00:40) ---
+		{
+			"unit_id": "vhn_ironclad",
+			"ship_key": "vhn_hammerfall_bc",
+			"pos_lm": Vector2(-4.40, 3.60),
+			"vel_c": Vector2(0.012, -0.004),
+			"config": {
+				"display_name": "VHN Ironclad (Hammerfall BC)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.RAIDER_CRUISER,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"strike_missile_id": "vhn_scythe",
+				"strike_salvos_max": 3,
+				"strike_salvos_remaining": 3,
+				"cm_salvos_max": 3,
+				"cm_salvos_remaining": 3,
+				"disengage_hull_ratio": 0.30
+			}
+		},
+		{
+			"unit_id": "vhn_fang_1",
+			"ship_key": "vhn_raider_bc",
+			"pos_lm": Vector2(-4.85, 3.95),
+			"vel_c": Vector2(0.012, -0.004),
+			"config": {
+				"display_name": "VHN Fang-1 (Raider BC)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.RAIDER_CRUISER,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"strike_missile_id": "vhn_scythe",
+				"strike_salvos_max": 3,
+				"strike_salvos_remaining": 3,
+				"cm_salvos_max": 2,
+				"cm_salvos_remaining": 2,
+				"disengage_hull_ratio": 0.32
+			}
+		},
+		{
+			"unit_id": "vhn_picket_1",
+			"ship_key": "vhn_raider_dd",
+			"pos_lm": Vector2(-4.00, 3.88),
+			"vel_c": Vector2(0.014, -0.004),
+			"config": {
+				"display_name": "VHN Picket-1 (Raider DD)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"strike_missile_id": "vhn_iron_pike",
+				"strike_salvos_max": 3,
+				"strike_salvos_remaining": 3,
+				"cm_salvos_max": 1,
+				"cm_salvos_remaining": 1
+			}
+		},
+		{
+			"unit_id": "vhn_picket_2",
+			"ship_key": "vhn_raider_dd",
+			"pos_lm": Vector2(-4.10, 3.28),
+			"vel_c": Vector2(0.014, -0.004),
+			"config": {
+				"display_name": "VHN Picket-2 (Raider DD)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"strike_missile_id": "vhn_iron_pike",
+				"strike_salvos_max": 3,
+				"strike_salvos_remaining": 3,
+				"cm_salvos_max": 1,
+				"cm_salvos_remaining": 1
+			}
+		},
+		# --- Hostile Prong 2: Vaelor Dominion Invasion Force (5 ships — translates in SW at T+02:20, burns for New Geneva II!) ---
+		{
+			"unit_id": "vhn_dominion_1",
+			"ship_key": "vhn_dominion_lha",
+			"pos_lm": Vector2(-3.20, -3.40),
+			"vel_c": Vector2(0.012, 0.005),
+			"config": {
+				"display_name": "VHN Dominion (LHA-01 · Assault Transport)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.CONVOY_TRANSIT,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"waypoint_lm": concord_pos,
+				"max_acceleration_mps2": 14000.0,
+				"max_speed_c": 0.048,
+				"max_hull_hp": 150.0,
+				"max_sidewall_hp": 80.0,
+				"strike_tubes": 0,
+				"cm_salvos_max": 2,
+				"cm_salvos_remaining": 2,
+				"can_hyper": false
+			}
+		},
+		{
+			"unit_id": "vhn_dominion_2",
+			"ship_key": "vhn_dominion_lha",
+			"pos_lm": Vector2(-3.65, -3.85),
+			"vel_c": Vector2(0.012, 0.005),
+			"config": {
+				"display_name": "VHN Hegemon (LHA-02 · Assault Transport)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.CONVOY_TRANSIT,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"waypoint_lm": concord_pos,
+				"max_acceleration_mps2": 14000.0,
+				"max_speed_c": 0.048,
+				"max_hull_hp": 150.0,
+				"max_sidewall_hp": 80.0,
+				"strike_tubes": 0,
+				"cm_salvos_max": 2,
+				"cm_salvos_remaining": 2,
+				"can_hyper": false
+			}
+		},
+		{
+			"unit_id": "vhn_bastion_1",
+			"ship_key": "vhn_hammerfall_bc",
+			"pos_lm": Vector2(-2.75, -3.05),
+			"vel_c": Vector2(0.012, 0.005),
+			"config": {
+				"display_name": "VHN Bastion-1 (Hammerfall BC)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.RAIDER_CRUISER,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"strike_missile_id": "vhn_scythe",
+				"strike_salvos_max": 3,
+				"strike_salvos_remaining": 3,
+				"cm_salvos_max": 3,
+				"cm_salvos_remaining": 3,
+				"disengage_hull_ratio": 0.28
+			}
+		},
+		{
+			"unit_id": "vhn_lancer_1",
+			"ship_key": "vhn_raider_dd",
+			"pos_lm": Vector2(-2.55, -3.35),
+			"vel_c": Vector2(0.014, 0.005),
+			"config": {
+				"display_name": "VHN Lancer-1 (Escort DD)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"strike_missile_id": "vhn_iron_pike",
+				"strike_salvos_max": 3,
+				"strike_salvos_remaining": 3,
+				"cm_salvos_max": 1,
+				"cm_salvos_remaining": 1
+			}
+		},
+		{
+			"unit_id": "vhn_lancer_2",
+			"ship_key": "vhn_raider_dd",
+			"pos_lm": Vector2(-2.85, -3.75),
+			"vel_c": Vector2(0.014, 0.005),
+			"config": {
+				"display_name": "VHN Lancer-2 (Escort DD)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"strike_missile_id": "vhn_iron_pike",
+				"strike_salvos_max": 3,
+				"strike_salvos_remaining": 3,
+				"cm_salvos_max": 1,
+				"cm_salvos_remaining": 1
+			}
+		}
+	]
+
+	s.triggers = [
+		{
+			"id": "m08_sovereign_checkin",
+			"time_gte": 15.0,
+			"actions": [
+				{"type": "set_flag", "flag": "m08_sovereign_checked_in"},
+				{
+					"type": "log_event",
+					"event": "GHOST_SIGNAL_ALERT",
+					"data": {
+						"speaker": "RANS SOVEREIGN (TF 14.4)",
+						"urgent": false,
+						"voice_id": "m08_sovereign_checkin",
+						"text": "Warspite, Sovereign. Task Force 14.4 is on station along the southern Veridian boundary. Relief units have Vespera covered—we're running Mk-14 Starlances only after the Glaive ring loss, so we'll need to close inside 7.5 lm. Ready for your orders!"
+					}
+				}
+			]
+		},
+		{
+			"id": "m08_northern_feint",
+			"time_gte": 40.0,
+			"actions": [
+				{"type": "set_flag", "flag": "m08_feint_revealed"},
+				{
+					"type": "reveal_units",
+					"units": ["vhn_ironclad", "vhn_fang_1", "vhn_picket_1", "vhn_picket_2"],
+					"unmask": true,
+					"fire_delay": {"base": 35.0, "step": 14.0, "modulo": 4}
+				},
+				{
+					"type": "log_event",
+					"event": "GHOST_SIGNAL_ALERT",
+					"data": {
+						"speaker": "SENSORS — VERIDIAN BOUNDARY!",
+						"urgent": true,
+						"voice_id": "m08_northern_feint",
+						"text": "HYPER-TRANSLATION SPIKE! Six Vaelor Hegemony warships just broke out along the northern Veridian vector—three battlecruisers and three destroyers burning straight at Task Force 14.2!"
+					}
+				}
+			]
+		},
+		{
+			"id": "m08_dominion_invasion",
+			"time_gte": 140.0,
+			"actions": [
+				{"type": "set_flag", "flag": "m08_invasion_revealed"},
+				{
+					"type": "reveal_units",
+					"units": ["vhn_dominion_1", "vhn_dominion_2", "vhn_bastion_1", "vhn_lancer_1", "vhn_lancer_2"],
+					"unmask": true,
+					"fire_delay": {"base": 30.0, "step": 14.0, "modulo": 3}
+				},
+				{
+					"type": "log_event",
+					"event": "GHOST_SIGNAL_ALERT",
+					"data": {
+						"speaker": "RANS SOVEREIGN — INVASION SPIKE!",
+						"urgent": true,
+						"voice_id": "m08_dominion_invasion",
+						"text": "WARSPITE, THE NORTH WAS A FEINT! Massive hyper-translation on our southern flank—two Vaelor Dominion planetary assault transports and heavy escorts burning hard for New Geneva II! We must stop those LHAs before they reach orbit!"
+					}
+				}
+			]
+		},
+		{
+			"id": "m08_lha_down_1",
+			"on_event": "UNIT_DESTROYED",
+			"event_match": {"unit_id": "vhn_dominion_1"},
+			"actions": [
+				{
+					"type": "log_event",
+					"event": "GHOST_SIGNAL_ALERT",
+					"data": {
+						"speaker": "TACTICAL — ASSAULT TRANSPORT KILL",
+						"urgent": false,
+						"voice_id": "m08_lha_down_1",
+						"text": "Splash VHN Dominion! First Vaelor planetary assault transport is breaking apart—keep hammering the second LHA!"
+					}
+				}
+			]
+		},
+		{
+			"id": "m08_lha_down_2",
+			"on_event": "UNIT_DESTROYED",
+			"event_match": {"unit_id": "vhn_dominion_2"},
+			"actions": [
+				{
+					"type": "log_event",
+					"event": "GHOST_SIGNAL_ALERT",
+					"data": {
+						"speaker": "TACTICAL — ASSAULT TRANSPORT KILL",
+						"urgent": false,
+						"voice_id": "m08_lha_down_2",
+						"text": "VHN Hegemon destroyed! That's the second assault transport down—New Geneva's orbital perimeter is holding!"
+					}
+				}
+			]
+		},
+		{
+			"id": "m08_sovereign_lost",
+			"on_event": "UNIT_DESTROYED",
+			"event_match": {"unit_id": "sovereign"},
+			"actions": [
+				{
+					"type": "log_event",
+					"event": "GHOST_SIGNAL_ALERT",
+					"data": {
+						"speaker": "FLAG COMMS — TF 14.4 FLAGSHIP LOST",
+						"urgent": true,
+						"voice_id": "m08_sovereign_lost",
+						"text": "RANS Sovereign just went dark—we lost Task Force 14.4's flagship! Hold the line, Warspite, do not let Vaelor reach New Geneva!"
+					}
+				}
+			]
+		}
+	]
+
+	s.victory_rules = {
+		"type": "DEFEND_SYSTEM_INVASION",
+		"invasion_flag": "m08_invasion_revealed",
+		"defense_point_lm": concord_pos,
+		"breach_radius_lm": 1.2,
+		"defense_name": "New Geneva II (Concord)",
+		"lha_unit_ids": ["vhn_dominion_1", "vhn_dominion_2"],
+		"allied_tf_leader_id": "sovereign",
+		"allied_tf_units": ["sovereign", "defiant", "tempest", "sentinel", "corsair"],
+		"allied_tf_max_losses": 2,
+		"orbit_body_id": "new_geneva_ii",
+		"orbit_body_name": "NEW GENEVA II (CONCORD)"
 	}
 	return s

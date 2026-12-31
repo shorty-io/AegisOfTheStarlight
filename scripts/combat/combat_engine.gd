@@ -1444,6 +1444,14 @@ func get_tactical_picture(observer_unit_id: String) -> Dictionary:
 				light_delay_s
 			) / LIGHT_MINUTE_M
 
+		var u_vel: PackedFloat64Array = tv
+		var u_acc: PackedFloat64Array = ta
+		var u_wp_rel: Vector2 = Vector2.ZERO
+		if u.waypoint_active:
+			u_wp_rel = Vector2(
+				(u.waypoint_m[0] - obs_pos[0]) / LIGHT_MINUTE_M,
+				(u.waypoint_m[1] - obs_pos[1]) / LIGHT_MINUTE_M
+			)
 		unit_tracks.append({
 			"unit_id": uid,
 			"display_name": u.display_name,
@@ -1454,6 +1462,9 @@ func get_tactical_picture(observer_unit_id: String) -> Dictionary:
 			"status": u.status,
 			"status_name": u.get_status_name(),
 			"is_flagship": u.is_flagship,
+			"is_tf_leader": u.ai_behavior == CombatUnitRef.AIBehavior.ALLIED_TASK_FORCE,
+			"task_group_id": u.task_group_id,
+			"tf_directive": u.tf_directive,
 			"hull_pct": (u.hull_hp / maxf(1.0, u.max_hull_hp)) * 100.0,
 			"port_sw_pct": (u.port_sidewall_hp / maxf(1.0, u.max_sidewall_hp)) * 100.0,
 			"stbd_sw_pct": (u.starboard_sidewall_hp / maxf(1.0, u.max_sidewall_hp)) * 100.0,
@@ -1463,6 +1474,11 @@ func get_tactical_picture(observer_unit_id: String) -> Dictionary:
 			"uncertainty_lm": uncertainty_lm,
 			"light_delay_s": light_delay_s,
 			"distance_lm": rel_true_lm.length(),
+			"velocity_c": Vector2(u_vel[0] / LIGHT_SPEED_MPS, u_vel[1] / LIGHT_SPEED_MPS),
+			"accel_vec": Vector2(u_acc[0], u_acc[1]),
+			"accel_mps2": sqrt(u_acc[0] * u_acc[0] + u_acc[1] * u_acc[1]),
+			"waypoint_active": u.waypoint_active,
+			"waypoint_rel_lm": u_wp_rel,
 			"drive_state": u.get_drive_state_name(),
 			"wedge_spinup_remaining": maxf(0.0, u.wedge_ready_time - sim_time) if u.drive_state == CombatUnitRef.DriveState.SPINNING_UP else 0.0,
 			"transponder_scanned": u.transponder_scanned,

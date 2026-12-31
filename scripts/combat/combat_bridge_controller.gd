@@ -587,6 +587,8 @@ func get_contact_inspector(contact_id: String) -> Dictionary:
 		and dist <= flagship.strike_range_lm
 	)
 	var escort_id: String = _pick_best_strike_escort(contact_id)
+	var allied_tf_id: String = _get_primary_allied_tf_id()
+	var can_tf_strike: bool = is_hostile and not allied_tf_id.is_empty() and _can_allied_tf_strike(allied_tf_id, contact_id)
 	var scanner_tel: Dictionary = _get_scanner_telemetry(contact_id)
 	var scanner_id: String = str(scanner_tel["scanner_id"])
 	var can_scan: bool = (
@@ -616,6 +618,8 @@ func get_contact_inspector(contact_id: String) -> Dictionary:
 		"can_strike": can_strike,
 		"can_escort_strike": is_hostile and not escort_id.is_empty(),
 		"ready_escort_id": escort_id,
+		"allied_tf_id": allied_tf_id,
+		"can_tf_strike": can_tf_strike,
 		"can_scan": can_scan,
 		"scanner_id": scanner_id,
 		"scanner_alive": bool(scanner_tel["scanner_alive"]),
@@ -685,7 +689,12 @@ func get_friendly_escorts() -> Array[Dictionary]:
 		if uid == flagship_id:
 			continue
 		var u = engine.units[uid]
-		if u.iff == CombatUnitRef.IFF.FRIENDLY and engine.is_player_faction(u) and u.ai_behavior == CombatUnitRef.AIBehavior.FORMATION_ESCORT:
+		if (
+			u.iff == CombatUnitRef.IFF.FRIENDLY
+			and engine.is_player_faction(u)
+			and u.ai_behavior == CombatUnitRef.AIBehavior.FORMATION_ESCORT
+			and (u.follow_leader_id == flagship_id or u.follow_leader_id.is_empty())
+		):
 			out.append({
 				"unit_id": uid,
 				"display_name": u.display_name,
@@ -697,6 +706,117 @@ func get_friendly_escorts() -> Array[Dictionary]:
 				"salvos": u.strike_salvos_remaining
 			})
 	return out
+
+
+func get_allied_task_forces() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for uid in engine.units:
+		var u = engine.units[uid]
+		if u.iff == CombatUnitRef.IFF.FRIENDLY and u.ai_behavior == CombatUnitRef.AIBehavior.ALLIED_TASK_FORCE:
+			var esc_alive: int = 0
+			var esc_total: int = 0
+			var total_salvos: int = u.strike_salvos_remaining if u.is_alive() else 0
+			var max_salvos: int = u.strike_salvos_max
+			for euid in engine.units:
+				var eu = engine.units[euid]
+				if eu.follow_leader_id == uid:
+					esc_total += 1
+					max_salvos += eu.strike_salvos_max
+					if eu.is_alive():
+						esc_alive += 1
+						total_salvos += eu.strike_salvos_remaining
+			out.append({
+				"unit_id": uid,
+				"task_group_id": u.task_group_id if not u.task_group_id.is_empty() else "TF 14.4",
+				"display_name": u.display_name,
+				"alive": u.is_alive(),
+				"hull_pct": (u.hull_hp / maxf(1.0, u.max_hull_hp)) * 100.0,
+				"directive": u.tf_directive,
+				"target_id": u.tf_target_id,
+				"range_lm": u.strike_range_lm,
+				"salvos": total_salvos,
+				"salvos_max": max_salvos,
+				"escorts_alive": esc_alive,
+				"escorts_total": esc_total,
+				"waypoint_active": u.waypoint_active
+			})
+	return out
+
+
+func _get_primary_allied_tf_id() -> String:
+	for uid in engine.units:
+		var u = engine.units[uid]
+		if u.iff == CombatUnitRef.IFF.FRIENDLY and u.ai_behavior == CombatUnitRef.AIBehavior.ALLIED_TASK_FORCE:
+			return uid
+	return ""
+
+
+func _can_allied_tf_strike(tf_leader_id: String, target_unit_id: String) -> bool:
+	for uid in engine.units:
+		var u = engine.units[uid]
+		if (uid == tf_leader_id or u.follow_leader_id == tf_leader_id) and u.is_alive() and u.can_fire_strike(engine.sim_time):
+			if engine.distance_lm(uid, target_unit_id) <= u.strike_range_lm:
+				return true
+	return false
+
+
+func issue_tf_directive(tf_leader_id: String, directive: String, target_id: String = "") -> Dictionary:
+	var leader = engine.get_unit(tf_leader_id)
+	if leader == null or not leader.is_alive():
+		return {"ok": false, "reason": "Allied Task Force leader unavailable."}
+	leader.tf_directive = directive
+	if not target_id.is_empty():
+		leader.tf_target_id = target_id
+	leader.waypoint_active = false
+	var tg_lbl: String = leader.task_group_id if not leader.task_group_id.is_empty() else leader.display_name
+	_cic_log.append({
+		"time": engine.sim_time,
+		"text": "[FLAG COMMS] %s (%s) directive set: %s" % [tg_lbl, leader.display_name, directive.replace("_", " ")],
+		"type": "TF_DIRECTIVE"
+	})
+	return {"ok": true, "directive": directive, "task_group_id": tg_lbl}
+
+
+func issue_tf_waypoint(tf_leader_id: String, rel_to_flagship_lm: Vector2) -> Dictionary:
+	var leader = engine.get_unit(tf_leader_id)
+	if leader == null or not leader.is_alive():
+		return {"ok": false, "reason": "Allied Task Force leader unavailable."}
+	var flag_pos: Vector2 = engine.get_unit_position_lm(flagship_id) if not flagship_id.is_empty() else Vector2.ZERO
+	var world_lm: Vector2 = flag_pos + rel_to_flagship_lm
+	leader.waypoint_m = PackedFloat64Array([
+		world_lm.x * CombatUnitRef.LIGHT_MINUTE_M,
+		world_lm.y * CombatUnitRef.LIGHT_MINUTE_M
+	])
+	leader.waypoint_active = true
+	leader.tf_directive = "WAYPOINT"
+	var tg_lbl: String = leader.task_group_id if not leader.task_group_id.is_empty() else leader.display_name
+	_cic_log.append({
+		"time": engine.sim_time,
+		"text": "[FLAG COMMS] %s nav waypoint plotted (%.1f lm from Warspite)." % [tg_lbl, rel_to_flagship_lm.length()],
+		"type": "TF_WAYPOINT"
+	})
+	return {"ok": true, "world_lm": world_lm, "task_group_id": tg_lbl}
+
+
+func issue_tf_strike(tf_leader_id: String, target_unit_id: String, allow_roe_violation: bool = false) -> Dictionary:
+	var fired: int = 0
+	var last_reason: String = "No ships in Allied Task Force ready or within Starlance range (7.5 lm)."
+	for uid in engine.units:
+		var u = engine.units[uid]
+		if (uid == tf_leader_id or u.follow_leader_id == tf_leader_id) and u.is_alive() and u.can_fire_strike(engine.sim_time):
+			if engine.distance_lm(uid, target_unit_id) <= u.strike_range_lm:
+				var res: Dictionary = engine.order_strike(uid, target_unit_id, false, allow_roe_violation, selected_flight_profile)
+				if res.get("ok", false):
+					fired += 1
+				else:
+					last_reason = str(res.get("reason", last_reason))
+	_collect_new_events()
+	if fired > 0:
+		var leader = engine.get_unit(tf_leader_id)
+		if leader != null:
+			leader.tf_target_id = target_unit_id
+		return {"ok": true, "fired": fired}
+	return {"ok": false, "reason": last_reason}
 
 
 func issue_counter_missile(target_salvo_id: String, launcher_id: String = "") -> Dictionary:
@@ -932,6 +1052,7 @@ func get_bridge_tactical_picture() -> Dictionary:
 	pic["hyper_boundary_rel_lm"] = hyper_tel["boundary_rel_lm"]
 	pic["convoy_status"] = get_convoy_status()
 	pic["vip_status"] = get_vip_status()
+	pic["allied_task_forces"] = get_allied_task_forces()
 
 	return pic
 

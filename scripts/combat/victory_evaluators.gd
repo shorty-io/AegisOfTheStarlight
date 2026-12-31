@@ -26,7 +26,8 @@ func _init() -> void:
 		"DESTROY_TARGET": _eval_destroy_target,
 		"CAPTURE_OR_NEUTRALIZE_TARGET": _eval_capture_or_neutralize,
 		"NEUTRALIZE_ALL_HOSTILES": _eval_neutralize_all_hostiles,
-		"DRIVE_OUT_RAIDERS": _eval_drive_out_raiders
+		"DRIVE_OUT_RAIDERS": _eval_drive_out_raiders,
+		"DEFEND_SYSTEM_INVASION": _eval_defend_system_invasion
 	}
 	updaters = {
 		"ESCORT_CONVOY": _update_escort_convoy,
@@ -271,3 +272,41 @@ func _eval_drive_out_raiders(ctrl, rules: Dictionary) -> Dictionary:
 	if neutralized >= heavy_thresh:
 		return _result("VICTORY", "BITTER VICTORY — HEAVY RETRIBUTION: Vespera's orbital factories were destroyed, but Task Force 14.2 mauled the retreating Vaelor raiders (%d/%d neutralized before hyper)!" % [neutralized, total_hostiles])
 	return _result("PARTIAL_VICTORY", "PYRRHIC VICTORY — INTRUDERS DRIVEN OUT: The Vaelor raiders have been driven from Vespera (%d/%d neutralized), but Aurelia's orbital factories lie in ruins. Alcyone stands on the brink." % [neutralized, total_hostiles])
+
+
+func _eval_defend_system_invasion(ctrl, rules: Dictionary) -> Dictionary:
+	var engine = ctrl.engine
+	var defense_pt: Vector2 = rules.get("defense_point_lm", Vector2(8.0, 0.0))
+	var breach_r: float = float(rules.get("breach_radius_lm", 1.2))
+	var defense_name: String = str(rules.get("defense_name", "New Geneva II"))
+	var lha_ids: Array = rules.get("lha_unit_ids", [])
+
+	# Immediate defeat if any assault transport reaches orbital drop range
+	for lid in lha_ids:
+		var lu = engine.get_unit(str(lid))
+		if lu != null and lu.is_alive() and lu.visible_on_sensors:
+			if engine.get_unit_position_lm(str(lid)).distance_to(defense_pt) <= breach_r:
+				return _result("FAILED", "NEW GENEVA BREACHED: %s reached %s orbital drop range — Vaelor ground forces are landing!" % [lu.display_name, defense_name])
+
+	var inv_flag: String = str(rules.get("invasion_flag", "m08_invasion_revealed"))
+	if not inv_flag.is_empty() and not ctrl.has_mission_flag(inv_flag):
+		return {}
+
+	# Wait until all hostile warships (including both LHAs) are neutralized or driven into hyper
+	var active_hostiles: int = _count_hostiles(engine, func(_uid, u): return u.is_alive())
+	if active_hostiles > 0:
+		return {}
+
+	var tf_leader_id: String = str(rules.get("allied_tf_leader_id", "sovereign"))
+	var tf_units: Array = rules.get("allied_tf_units", [])
+	var tf_leader = engine.get_unit(tf_leader_id)
+	var tf_leader_alive: bool = tf_leader != null and tf_leader.is_alive()
+	var tf_lost: int = 0
+	for tuid in tf_units:
+		var tu = engine.get_unit(str(tuid))
+		if tu == null or not tu.is_alive():
+			tf_lost += 1
+	var max_losses: int = int(rules.get("allied_tf_max_losses", 2))
+	if tf_leader_alive and tf_lost <= max_losses:
+		return _result("VICTORY", "DECISIVE VICTORY — NEW GENEVA HELD: Both Vaelor Dominion assault transports were destroyed and the Veridian invasion shattered with Task Force 14.4 intact! Alcyone's supply lifeline holds!")
+	return _result("PARTIAL_VICTORY", "COSTLY VICTORY — NEW GENEVA SAVED: The Vaelor invasion was broken before reaching %s, but Task Force 14.4 suffered heavy losses (%d/%d lost)." % [defense_name, tf_lost, maxi(1, tf_units.size())])

@@ -105,11 +105,12 @@ func refresh(ctx: Dictionary) -> void:
 				else ("RELOADING BROADSIDE %02d:%02d · MAG %d/%d" % [int(fl_cd) / 60, int(fl_cd) % 60, fl_rem, fl_max] if fl_cd > 0.5
 				else "FIRE WARSPITE BROADSIDE (×%d) · MAG %d/%d" % [fl_tubes_act, fl_rem, fl_max])))
 			)
-			var tot_ok: bool = bool(insp.get("can_strike", false)) or bool(insp.get("can_escort_strike", false))
+			var tot_ok: bool = bool(insp.get("can_strike", false)) or bool(insp.get("can_escort_strike", false)) or bool(insp.get("can_tf_strike", false))
+			var has_allied_tf: bool = not str(insp.get("allied_tf_id", "")).is_empty()
 			var tot_txt: String = (
-				"ALL TUBES OFFLINE — REPAIR IN ENGINEERING" if (fl_tubes_act <= 0 and not bool(insp.get("can_escort_strike", false)))
-				else ("UNMASK BROADSIDE (ROLL PORT/STBD)" if (not fl_unmasked and not bool(insp.get("can_escort_strike", false)))
-				else ("FIRE FLEET ToT BARRAGE (SATURATE PD)" if tot_ok else "ToT BARRAGE RELOADING"))
+				"ALL TUBES OFFLINE — REPAIR IN ENGINEERING" if (fl_tubes_act <= 0 and not bool(insp.get("can_escort_strike", false)) and not bool(insp.get("can_tf_strike", false)))
+				else ("UNMASK BROADSIDE (ROLL PORT/STBD)" if (not fl_unmasked and not bool(insp.get("can_escort_strike", false)) and not bool(insp.get("can_tf_strike", false)))
+				else (("FIRE JOINT FLEET ToT (TF 14.2 + TF 14.4)" if has_allied_tf else "FIRE FLEET ToT BARRAGE (SATURATE PD)") if tot_ok else "ToT BARRAGE RELOADING"))
 			)
 			var esc_rem: int = 0
 			var esc_max: int = 0
@@ -118,7 +119,7 @@ func refresh(ctx: Dictionary) -> void:
 				if uid_e == ctrl.flagship_id:
 					continue
 				var eu = ctrl.engine.units[uid_e]
-				if eu.is_alive() and eu.get_iff_name() == "FRIENDLY" and eu.strike_tubes > 0:
+				if eu.is_alive() and eu.get_iff_name() == "FRIENDLY" and eu.strike_tubes > 0 and (eu.follow_leader_id == ctrl.flagship_id or eu.follow_leader_id.is_empty()) and eu.ai_behavior != 9:
 					esc_rem += eu.strike_salvos_remaining
 					esc_max += eu.strike_salvos_max
 					if eu.strike_salvos_remaining > 0:
@@ -130,6 +131,14 @@ func refresh(ctx: Dictionary) -> void:
 			)
 			opts.append({"id": "engine_broadside", "title": "WARSPITE BROADSIDE", "btn": fl_txt if gq_active else "BATTLE STATIONS REQUIRED", "enabled": gq_active and bool(insp.get("can_strike", false))})
 			opts.append({"id": "engine_escort_strike", "title": "ESCORT STRIKE", "btn": esc_txt if gq_active else "BATTLE STATIONS REQUIRED", "enabled": gq_active and bool(insp.get("can_escort_strike", false))})
+			if has_allied_tf:
+				var tf_ready: bool = bool(insp.get("can_tf_strike", false))
+				opts.append({
+					"id": "engine_tf_strike",
+					"title": "TF 14.4 STRIKE",
+					"btn": ("FIRE TF 14.4 STRIKE (STARLANCE 7.5 lm)" if tf_ready else "TF 14.4 OUT OF STARLANCE RANGE / RELOADING") if gq_active else "BATTLE STATIONS REQUIRED",
+					"enabled": gq_active and tf_ready
+				})
 			opts.append({"id": "engine_tot", "title": "TIME-ON-TARGET SALVO", "btn": tot_txt if gq_active else "BATTLE STATIONS REQUIRED", "enabled": gq_active and tot_ok})
 	elif insp.get("valid", false) and insp.get("kind", "") == "SALVO":
 		target_label.text = "CM LOCK: %s (×%d) — Click FIRE COUNTER-MISSILE below." % [str(insp["salvo_id"]), int(insp["active_count"])]
