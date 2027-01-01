@@ -98,6 +98,43 @@ static func build_republic_battleship(hull_number: String = "BB-01") -> Dictiona
 	return build_republic_cruiser(hull_number)
 
 
+static func build_republic_dauntless(hull_number: String = "BC-22") -> Dictionary:
+	# RANS Dauntless-class Fast Battlecruiser (BC-22) — Blade-hull high-G striker with triple-tiered broadside tube banks
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/rans_dauntless.glb",
+		26.5,
+		Color(0.88, 0.98, 1.0, 1.0),
+		Color(0.18, 0.74, 1.0, 0.92),
+		Color(0.45, 0.95, 1.0),
+		true,
+		[
+			Vector3(-13.18, 1.02, -5.88),
+			Vector3(-13.18, 1.02, 5.88),
+			Vector3(-13.18, -1.75, -5.84),
+			Vector3(-13.18, -1.75, 5.84),
+			Vector3(-13.08, -0.31, -1.02),
+			Vector3(-13.08, -0.31, 1.02)
+		],
+		0.62,
+		hull_number,
+		false,
+		[
+			Vector2(2.8, -1.4),
+			Vector2(2.8, 1.4),
+			Vector2(-2.2, -1.6),
+			Vector2(-2.2, 1.6)
+		],
+		false,
+		false,
+		0.72,
+		true,
+		180.0
+	)
+	if not glb_result.is_empty():
+		return glb_result
+	return build_republic_battlecruiser(hull_number)
+
+
 static func build_republic_battlecruiser(hull_number: String = "BC-04") -> Dictionary:
 	# RANS Aegis-class Battlecruiser (BC) — Split-prow broadside citadel + heavy quad-barrel PDS turrets
 	var glb_result: Dictionary = _try_load_glb_ship(
@@ -2506,6 +2543,7 @@ static func build_3d_missile(variant: String = "RAIDER") -> Node3D:
 	var is_cm: bool = (variant == "COUNTER_MISSILE" or variant == "RAIDER_CM")
 	var is_raider_cm: bool = (variant == "RAIDER_CM")
 	var is_raider: bool = (variant == "RAIDER")
+	var is_mirage: bool = (variant == "REPUBLIC_MIRAGE")
 
 	var body_len: float = 1.45 if is_cm else 2.25
 	var body_rad: float = 0.11 if is_cm else 0.16
@@ -2535,11 +2573,17 @@ static func build_3d_missile(variant: String = "RAIDER") -> Node3D:
 
 	var exhaust_core: Color = (
 		Color(1.0, 0.94, 0.72, 1.0) if (is_raider or is_raider_cm)
-		else (Color(1.0, 0.98, 0.82, 1.0) if is_cm else Color(0.90, 0.98, 1.0, 1.0))
+		else (
+			Color(1.0, 0.98, 0.82, 1.0) if is_cm
+			else (Color(0.86, 0.90, 1.0, 1.0) if is_mirage else Color(0.90, 0.98, 1.0, 1.0))
+		)
 	)
 	var exhaust_outer: Color = (
 		Color(1.0, 0.30, 0.10, 0.96) if (is_raider or is_raider_cm)
-		else (Color(1.0, 0.68, 0.16, 0.95) if is_cm else Color(0.18, 0.78, 1.0, 0.95))
+		else (
+			Color(1.0, 0.68, 0.16, 0.95) if is_cm
+			else (Color(0.46, 0.42, 1.0, 0.95) if is_mirage else Color(0.18, 0.78, 1.0, 0.95))
+		)
 	)
 	var exhaust_mat: ShaderMaterial = _make_exhaust_shader_mat(exhaust_core, exhaust_outer)
 	exhaust_mat.set_shader_parameter("burn_intensity", 2.2)
@@ -2678,6 +2722,7 @@ static func _try_load_glb_missile(variant: String) -> Node3D:
 	var is_scythe_s2: bool = (variant == "VAELOR_SCYTHE_STAGE2")
 	var is_glaive: bool = (variant == "REPUBLIC_GLAIVE")
 	var is_glaive_s2: bool = (variant == "REPUBLIC_GLAIVE_STAGE2")
+	var is_mirage: bool = (variant == "REPUBLIC_MIRAGE")
 	var is_tdf_frontier: bool = (variant == "TDF_FRONTIER")
 	var is_ashari_viper: bool = (variant == "ASHARI_VIPER")
 	var is_raider: bool = (variant == "RAIDER" or is_scythe or is_scythe_s2 or is_tdf_frontier or is_ashari_viper)
@@ -2727,6 +2772,12 @@ static func _try_load_glb_missile(variant: String) -> Node3D:
 		plume_len = 1.95
 		plume_rad = 0.066
 		yaw_deg = 180.0
+	elif is_mirage:
+		res_path = "res://assets/models/missile_republic_mirage.glb"
+		target_len = 1.24
+		plume_len = 2.15
+		plume_rad = 0.080
+		yaw_deg = 180.0
 	elif variant == "RAIDER":
 		res_path = "res://assets/models/missile_raider.glb"
 	elif is_cm:
@@ -2770,11 +2821,17 @@ static func _try_load_glb_missile(variant: String) -> Node3D:
 
 	var exhaust_core: Color = (
 		Color(1.0, 0.94, 0.72, 1.0) if (is_raider or is_raider_cm)
-		else (Color(1.0, 0.98, 0.82, 1.0) if is_cm else Color(0.90, 0.98, 1.0, 1.0))
+		else (
+			Color(1.0, 0.98, 0.82, 1.0) if is_cm
+			else (Color(0.86, 0.90, 1.0, 1.0) if is_mirage else Color(0.90, 0.98, 1.0, 1.0))
+		)
 	)
 	var exhaust_outer: Color = (
 		Color(1.0, 0.30, 0.10, 0.96) if (is_raider or is_raider_cm)
-		else (Color(1.0, 0.68, 0.16, 0.95) if is_cm else Color(0.18, 0.78, 1.0, 0.95))
+		else (
+			Color(1.0, 0.68, 0.16, 0.95) if is_cm
+			else (Color(0.46, 0.42, 1.0, 0.95) if is_mirage else Color(0.18, 0.78, 1.0, 0.95))
+		)
 	)
 	var exhaust_mat: ShaderMaterial = _make_exhaust_shader_mat(exhaust_core, exhaust_outer)
 	exhaust_mat.set_shader_parameter("burn_intensity", 2.3)

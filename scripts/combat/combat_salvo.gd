@@ -39,6 +39,10 @@ var is_tot: bool = false
 var tot_group_id: String = ""
 var flight_profile: int = FlightProfile.SPRINT
 var is_feint: bool = false
+var has_ew_decoys: bool = false
+var ew_decoy_count: int = 0
+var ew_ghost_multiplier: int = 4
+var ew_confusion_bonus: float = 0.0
 var coast_reveal_range_lm: float = 1.15
 var revealed_terminal: bool = true
 var origin_m: PackedFloat64Array = PackedFloat64Array([0.0, 0.0])
@@ -58,6 +62,38 @@ func get_active_missiles() -> Array[Dictionary]:
 		if int(m["status"]) == MissileStatus.IN_FLIGHT:
 			out.append(m)
 	return out
+
+
+func get_active_ew_decoy_count() -> int:
+	var n: int = 0
+	for m in missiles:
+		if int(m["status"]) == MissileStatus.IN_FLIGHT and bool(m.get("is_ew_decoy", false)):
+			n += 1
+	return n
+
+
+func get_active_real_missile_count() -> int:
+	var n: int = 0
+	for m in missiles:
+		if int(m["status"]) == MissileStatus.IN_FLIGHT and not bool(m.get("is_ew_decoy", false)):
+			n += 1
+	return n
+
+
+func get_apparent_signature_count() -> int:
+	var real_n: int = get_active_real_missile_count()
+	var ew_n: int = get_active_ew_decoy_count()
+	return real_n + ew_n * maxi(1, ew_ghost_multiplier)
+
+
+func get_active_ew_confusion() -> float:
+	if not has_ew_decoys or ew_confusion_bonus <= 0.0 or ew_decoy_count <= 0:
+		return 0.0
+	var active_ew: int = get_active_ew_decoy_count()
+	if active_ew <= 0:
+		return 0.0
+	var ratio: float = clampf(float(active_ew) / float(ew_decoy_count), 0.0, 1.0)
+	return clampf(ew_confusion_bonus * (0.35 + 0.65 * ratio), 0.0, 0.55)
 
 
 func is_active() -> bool:

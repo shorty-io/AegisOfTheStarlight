@@ -645,20 +645,25 @@ func issue_strike(
 		if chosen.is_empty():
 			return {"ok": false, "reason": "No friendly escort ready or in missile range."}
 	var prof: int = flight_profile if flight_profile >= 0 else selected_flight_profile
-	var res: Dictionary = engine.order_strike(chosen, target_unit_id, is_tot, allow_roe_violation, prof)
+	var res: Dictionary = engine.order_strike(chosen, target_unit_id, is_tot, allow_roe_violation, prof, false, "", false, selected_ew_mix)
 	_collect_new_events()
 	return res
 
 
 var selected_flight_profile: int = CombatSalvoRef.FlightProfile.SPRINT
+var selected_ew_mix: bool = false
 
 
 func set_flight_profile(profile: int) -> void:
 	selected_flight_profile = profile
 
 
+func set_ew_mix(enabled: bool) -> void:
+	selected_ew_mix = enabled
+
+
 func issue_tot_barrage(target_unit_id: String, allow_roe_violation: bool = false) -> Dictionary:
-	var res: Dictionary = engine.order_tot_barrage(target_unit_id, selected_flight_profile, allow_roe_violation)
+	var res: Dictionary = engine.order_tot_barrage(target_unit_id, selected_flight_profile, allow_roe_violation, selected_ew_mix)
 	_collect_new_events()
 	return res
 
@@ -805,7 +810,7 @@ func issue_tf_strike(tf_leader_id: String, target_unit_id: String, allow_roe_vio
 		var u = engine.units[uid]
 		if (uid == tf_leader_id or u.follow_leader_id == tf_leader_id) and u.is_alive() and u.can_fire_strike(engine.sim_time):
 			if engine.distance_lm(uid, target_unit_id) <= u.strike_range_lm:
-				var res: Dictionary = engine.order_strike(uid, target_unit_id, false, allow_roe_violation, selected_flight_profile)
+				var res: Dictionary = engine.order_strike(uid, target_unit_id, false, allow_roe_violation, selected_flight_profile, false, "", false, selected_ew_mix)
 				if res.get("ok", false):
 					fired += 1
 				else:

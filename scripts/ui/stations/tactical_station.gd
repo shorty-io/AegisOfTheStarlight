@@ -9,6 +9,7 @@ const BridgeUIHelpersRef = preload("res://scripts/ui/bridge_ui_helpers.gd")
 const CombatSalvoRef = preload("res://scripts/combat/combat_salvo.gd")
 
 signal flight_profile_selected(profile: int)
+signal ew_mix_toggled(enabled: bool)
 signal weapon_requested(weapon_id: String)
 signal counter_missile_requested()
 signal counter_missile_hover_changed(hovered: bool)
@@ -16,6 +17,7 @@ signal counter_missile_hover_changed(hovered: bool)
 var pd_label: Label
 var salvo_profile_sprint_btn: Button
 var salvo_profile_cold_btn: Button
+var ew_mix_button: Button
 var target_label: Label
 var options_box: VBoxContainer
 var option_widgets: Dictionary = {}
@@ -50,6 +52,12 @@ func _build() -> void:
 	salvo_profile_cold_btn.pressed.connect(func() -> void: flight_profile_selected.emit(1))
 	prof_row.add_child(salvo_profile_cold_btn)
 	add_child(prof_row)
+
+	ew_mix_button = BridgeUIHelpersRef.make_button("MIX MIRAGE EW: OFF", Color(0.64, 0.52, 1.0))
+	ew_mix_button.tooltip_text = "Mix RANS-EW Mirage ghost-replication decoys into strike broadsides (4× false signatures per bird, +35% enemy CM & PD confusion)."
+	ew_mix_button.visible = false
+	ew_mix_button.pressed.connect(func() -> void: ew_mix_toggled.emit(not ew_mix_button.text.contains("ON")))
+	add_child(ew_mix_button)
 
 	add_child(BridgeUIHelpersRef.make_label("TARGET FIRE CONTROL  (RULE-BASED)", 10, BridgeThemeRef.COLOR_MUTED))
 	target_label = BridgeUIHelpersRef.make_label("Select a hostile contact on the left or Holotank.", 11, BridgeThemeRef.COLOR_PREDICTION)
@@ -98,12 +106,14 @@ func refresh(ctx: Dictionary) -> void:
 			var fl_tubes_act: int = fl.get_active_strike_tubes() if fl != null else 6
 			var fl_cd: float = maxf(0.0, fl.strike_reload_ready_time - sim_now) if fl != null else 0.0
 			var fl_unmasked: bool = bool(insp.get("broadside_unmasked", true))
+			var fl_short: String = "DAUNTLESS" if (fl != null and str(fl.display_name).to_upper().contains("DAUNTLESS")) else "WARSPITE"
+			var fl_ew_tag: String = " + MIRAGE EW" if (ctrl.selected_ew_mix and fl != null and fl.ew_decoy_salvos_remaining > 0) else ""
 			var fl_txt: String = (
 				"ALL TUBES OFFLINE — REPAIR IN ENGINEERING" if fl_tubes_act <= 0
 				else ("UNMASK BROADSIDE (ROLL PORT/STBD)" if not fl_unmasked
 				else ("BROADSIDE EMPTY (0/%d)" % fl_max if fl_rem <= 0
 				else ("RELOADING BROADSIDE %02d:%02d · MAG %d/%d" % [int(fl_cd) / 60, int(fl_cd) % 60, fl_rem, fl_max] if fl_cd > 0.5
-				else "FIRE WARSPITE BROADSIDE (×%d) · MAG %d/%d" % [fl_tubes_act, fl_rem, fl_max])))
+				else "FIRE %s BROADSIDE (×%d%s) · MAG %d/%d" % [fl_short, fl_tubes_act, fl_ew_tag, fl_rem, fl_max])))
 			)
 			var tot_ok: bool = bool(insp.get("can_strike", false)) or bool(insp.get("can_escort_strike", false)) or bool(insp.get("can_tf_strike", false))
 			var has_allied_tf: bool = not str(insp.get("allied_tf_id", "")).is_empty()
@@ -170,10 +180,24 @@ func refresh(ctx: Dictionary) -> void:
 			b_ref.text = str(o["btn"])
 			b_ref.disabled = not bool(o["enabled"])
 
-	# Sync Salvo Profile toggle buttons
+	# Sync Salvo Profile & Mirage EW Mix toggle buttons
 	var cur_prof: int = ctrl.selected_flight_profile
 	salvo_profile_sprint_btn.text = "● SPRINT" if cur_prof == CombatSalvoRef.FlightProfile.SPRINT else "SPRINT"
 	salvo_profile_cold_btn.text = "● COLD COAST" if cur_prof == CombatSalvoRef.FlightProfile.COLD_COAST else "COLD COAST"
+	var ew_rem_total: int = 0
+	var ew_max_total: int = 0
+	for uid_ew in ctrl.engine.units:
+		var uew = ctrl.engine.units[uid_ew]
+		if uew.is_alive() and uew.get_iff_name() == "FRIENDLY" and uew.ew_decoy_salvos_max > 0:
+			ew_rem_total += uew.ew_decoy_salvos_remaining
+			ew_max_total += uew.ew_decoy_salvos_max
+	ew_mix_button.visible = (ew_max_total > 0)
+	if ew_max_total > 0:
+		ew_mix_button.disabled = (ew_rem_total <= 0)
+		if ew_rem_total <= 0:
+			ew_mix_button.text = "MIRAGE EW DEPLETED (0/%d)" % ew_max_total
+		else:
+			ew_mix_button.text = ("● MIX MIRAGE EW: ON (%d/%d)" if ctrl.selected_ew_mix else "MIX MIRAGE EW: OFF (%d/%d)") % [ew_rem_total, ew_max_total]
 
 	# Counter-missile readiness & minimum arming range check
 	var cm_rem_total: int = 0

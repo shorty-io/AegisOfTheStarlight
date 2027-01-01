@@ -1113,6 +1113,11 @@ func _open_sector_map(auto_select_active: bool = false) -> void:
 			_action_window.visible = false
 		get_tree().change_scene_to_file("res://scenes/story_event_cinder.tscn")
 		return
+	if camp_ev != null and bool(camp_ev.get("dauntless_event_pending")):
+		if is_instance_valid(_action_window):
+			_action_window.visible = false
+		get_tree().change_scene_to_file("res://scenes/story_event_dauntless.tscn")
+		return
 	if not is_instance_valid(_sector_map_overlay):
 		var scene: PackedScene = load("res://scenes/sector_map.tscn") as PackedScene
 		if scene == null:
@@ -1152,6 +1157,12 @@ func _on_sector_mission_launch(mission_id: String) -> void:
 		if is_instance_valid(_action_window):
 			_action_window.visible = false
 		get_tree().change_scene_to_file("res://scenes/story_event_cinder.tscn")
+		return
+	if mission_id == "story_dauntless":
+		_close_sector_map()
+		if is_instance_valid(_action_window):
+			_action_window.visible = false
+		get_tree().change_scene_to_file("res://scenes/story_event_dauntless.tscn")
 		return
 	if camp != null:
 		camp.active_mission_id = mission_id
@@ -1474,6 +1485,7 @@ func _build_detail_panel(parent: HBoxContainer) -> void:
 	# --- MODULAR BRIDGE STATIONS ---
 	var tactical_view: TacticalStation = TacticalStation.new()
 	tactical_view.flight_profile_selected.connect(_set_salvo_flight_profile)
+	tactical_view.ew_mix_toggled.connect(_set_salvo_ew_mix)
 	tactical_view.weapon_requested.connect(_execute_tactical_weapon)
 	tactical_view.counter_missile_requested.connect(_fire_counter_missile)
 	tactical_view.counter_missile_hover_changed.connect(_on_counter_missile_hover_changed)
@@ -2406,6 +2418,19 @@ func _set_salvo_flight_profile(profile_id: int) -> void:
 		_audio.play_click()
 	var pname: String = "COLD COAST (STEALTH POP-UP)" if profile_id == 1 else "BALLISTIC SPRINT"
 	_set_status("SALVO DOCTRINE SET: " + pname, COLOR_GHOST if profile_id == 1 else COLOR_FRIENDLY)
+	_refresh_combat_engine_ui()
+
+
+func _set_salvo_ew_mix(enabled: bool) -> void:
+	if _combat_controller == null:
+		return
+	_combat_controller.set_ew_mix(enabled)
+	if _audio != null:
+		_audio.play_click()
+	_set_status(
+		"MIXED SALVO ENABLED: RANS-EW MIRAGE DECOYS ARMED (4× GHOST SIGNATURES)" if enabled else "MIXED SALVO DISABLED: STANDARD STRIKE ORDNANCE ONLY",
+		Color(0.64, 0.52, 1.0) if enabled else COLOR_FRIENDLY
+	)
 	_refresh_combat_engine_ui()
 
 

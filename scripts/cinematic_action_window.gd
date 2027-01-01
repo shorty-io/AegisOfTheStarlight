@@ -775,7 +775,11 @@ func _rebuild_engine_3d_fleet() -> void:
 			elif hc in ["BB", "DN", "SD"]:
 				built = ShipMeshBuilder.build_republic_battleship("BB-01")
 			elif hc == "BC":
-				built = ShipMeshBuilder.build_republic_battlecruiser("BC-04")
+				var ship_id_str: String = str(u.ship_data.ship_id) if u.ship_data != null else ""
+				if ship_id_str == "rans_dauntless_bc" or str(u.unit_id) == "dauntless":
+					built = ShipMeshBuilder.build_republic_dauntless("BC-22")
+				else:
+					built = ShipMeshBuilder.build_republic_battlecruiser("BC-04")
 			elif u.is_flagship or hc == "CL":
 				built = ShipMeshBuilder.build_republic_cruiser("CL-14")
 			elif hc == "PKT":

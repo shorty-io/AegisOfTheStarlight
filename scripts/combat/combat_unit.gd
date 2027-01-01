@@ -95,6 +95,8 @@ var has_transponder_scanner: bool = false
 var ship_data: Resource = null
 var strike_missile_data: Resource = null
 var cm_missile_data: Resource = null
+var ew_missile_data: Resource = null
+var ew_missile_id: String = ""
 
 # Integrity & layered defense
 var max_hull_hp: float = 100.0
@@ -128,6 +130,11 @@ var cm_salvos_max: int = 3
 var cm_salvos_remaining: int = 3
 var cm_reload_seconds: float = 45.0
 var cm_reload_ready_time: float = -1.0
+
+# Mixed-Salvo EW Penetration-Aid Missiles (e.g. RANS-EW Mirage)
+var ew_decoy_salvos_max: int = 0
+var ew_decoy_salvos_remaining: int = 0
+var ew_decoy_mix_ratio: float = 0.25
 
 var energy_range_lm: float = 1.5
 var energy_dps: float = 0.6
@@ -288,6 +295,11 @@ static func from_ship_data(
 	u.ew_jammer_strength = float(config.get("ew_jammer_strength", 0.0))
 	u.ew_decoy_strength = float(config.get("ew_decoy_strength", 0.0))
 	u.ew_decoy_charges = int(config.get("ew_decoy_charges", 0))
+	var is_dauntless: bool = (p_ship_data != null and str(p_ship_data.ship_id) == "rans_dauntless_bc")
+	u.ew_missile_id = str(config.get("ew_missile_id", "rans_mirage_ew" if is_dauntless else ""))
+	u.ew_decoy_salvos_max = int(config.get("ew_decoy_salvos_max", 4 if is_dauntless else 0))
+	u.ew_decoy_salvos_remaining = int(config.get("ew_decoy_salvos_remaining", u.ew_decoy_salvos_max))
+	u.ew_decoy_mix_ratio = clampf(float(config.get("ew_decoy_mix_ratio", 0.25)), 0.15, 0.50)
 	u.transponder_spoofed = bool(config.get("transponder_spoofed", false))
 	u.true_display_name = str(config.get("true_display_name", u.display_name))
 	u.true_faction_id = str(config.get("true_faction_id", u.faction_id))

@@ -38,6 +38,9 @@ var concordia_event_pending: bool = false
 var concordia_event_seen: bool = false
 var cinder_event_pending: bool = false
 var cinder_event_seen: bool = false
+var dauntless_event_pending: bool = false
+var dauntless_event_seen: bool = false
+var flagship_ship_id: String = "rans_warspite_cl"
 var faction_modifiers: Dictionary = {}
 var boarded_ship_ids: Array[String] = []
 var boarded_weapon_ids: Array[String] = []
@@ -154,6 +157,16 @@ const MISSION_CATALOG: Dictionary = {
 		"summary": "Alcyone Intelligence intercepted Vaelor's plan to seize New Geneva and starve the Republic into a truce. Coordinate both Task Force 14.2 (Glaive-armed) and Starlance-armed sister Task Force 14.4 (RANS Sovereign) along the Veridian hyper-boundary to defeat a two-pronged invasion and destroy Vaelor's Dominion assault transports before they reach New Geneva II.",
 		"scene_path": "res://scenes/bridge_ui.tscn",
 		"playable": true
+	},
+	"story_dauntless": {
+		"id": "story_dauntless",
+		"title": "STORY EVENT: COMMISSIONING OF RANS DAUNTLESS",
+		"system_id": "alcyone",
+		"branch_label": "ACT III PRELUDE — PROMOTION & PROJECT MIRAGE REVEAL",
+		"summary": "Highgate Fleet Yards commissions the Republic's first next-generation Dauntless-class fast battlecruiser (BC-22) with 12-tube broadsides and 480 G drives. Accept promotion to Commodore and review Dr. Lindqvist's new RANS-EW Mirage ghost-replication decoy missile.",
+		"scene_path": "res://scenes/story_event_dauntless.tscn",
+		"playable": true,
+		"is_story_event": true
 	}
 }
 
@@ -202,6 +215,9 @@ func set_commander_profile(profile: Resource, reset_progress: bool = false) -> v
 		concordia_event_seen = false
 		cinder_event_pending = false
 		cinder_event_seen = false
+		dauntless_event_pending = false
+		dauntless_event_seen = false
+		flagship_ship_id = "rans_warspite_cl"
 		faction_modifiers.clear()
 		boarded_ship_ids.clear()
 		boarded_weapon_ids.clear()
@@ -636,6 +652,29 @@ func record_mission_08_result(
 		add_faction_modifier("RANS", "fleet_strength", -1)
 		add_faction_modifier("VHN", "political_will", -1)
 		_add_log("M08 COSTLY VICTORY: New Geneva II saved from Vaelor occupation, but TF 14.4 suffered heavy losses (%d/5 lost; +1 RANS Will, -1 RANS Fleet, -1 VHN Will)." % m08_tf144_losses)
+	if not dauntless_event_seen:
+		dauntless_event_pending = true
+	_unlock_mission("story_dauntless")
+	active_mission_id = "story_dauntless"
+	_add_log("HIGHGATE COMMENDATION: High Command summons TF 14.2 to Alcyone for promotion and commissioning of battlecruiser RANS Dauntless (BC-22)!")
+	save_campaign()
+	campaign_updated.emit()
+
+
+func mark_dauntless_event_seen() -> void:
+	var first_seen: bool = not dauntless_event_seen
+	dauntless_event_pending = false
+	dauntless_event_seen = true
+	flagship_ship_id = "rans_dauntless_bc"
+	_unlock_mission("story_dauntless")
+	var prof = get_commander()
+	if prof != null and str(prof.get("rank")) != "Commodore":
+		prof.set("rank", "Commodore")
+	if first_seen:
+		add_faction_modifier("RANS", "rd_tier", 1)
+		add_faction_modifier("RANS", "sensor_ew", 1)
+		add_faction_modifier("RANS", "political_will", 1)
+		_add_log("COMMISSIONING OF RANS DAUNTLESS: %s promoted to Commodore and assumes command of fast battlecruiser RANS Dauntless (BC-22) armed with RANS-EW Mirage decoy missiles (+1 RANS R&D, +1 RANS Sensor/EW, +1 RANS Will)." % (prof.get_full_title() if prof != null and prof.has_method("get_full_title") else "Commodore"))
 	save_campaign()
 	campaign_updated.emit()
 
@@ -856,6 +895,9 @@ func reset_campaign(keep_commander: bool = false) -> void:
 	concordia_event_seen = false
 	cinder_event_pending = false
 	cinder_event_seen = false
+	dauntless_event_pending = false
+	dauntless_event_seen = false
+	flagship_ship_id = "rans_warspite_cl"
 	faction_modifiers.clear()
 	boarded_ship_ids.clear()
 	boarded_weapon_ids.clear()
@@ -908,6 +950,9 @@ func to_dict() -> Dictionary:
 		"concordia_event_seen": concordia_event_seen,
 		"cinder_event_pending": cinder_event_pending,
 		"cinder_event_seen": cinder_event_seen,
+		"dauntless_event_pending": dauntless_event_pending,
+		"dauntless_event_seen": dauntless_event_seen,
+		"flagship_ship_id": flagship_ship_id,
 		"faction_modifiers": faction_modifiers,
 		"boarded_ship_ids": boarded_ship_ids,
 		"boarded_weapon_ids": boarded_weapon_ids,
@@ -958,6 +1003,9 @@ func from_dict(data: Dictionary) -> void:
 	concordia_event_seen = bool(data.get("concordia_event_seen", false))
 	cinder_event_pending = bool(data.get("cinder_event_pending", false))
 	cinder_event_seen = bool(data.get("cinder_event_seen", false))
+	dauntless_event_pending = bool(data.get("dauntless_event_pending", false))
+	dauntless_event_seen = bool(data.get("dauntless_event_seen", false))
+	flagship_ship_id = str(data.get("flagship_ship_id", "rans_dauntless_bc" if dauntless_event_seen else "rans_warspite_cl"))
 	if completed_missions.has("mission_02a"):
 		_unlock_mission("story_veridian")
 		_unlock_mission("mission_03")
@@ -975,6 +1023,8 @@ func from_dict(data: Dictionary) -> void:
 			_unlock_mission("mission_07")
 	if completed_missions.has("mission_07"):
 		_unlock_mission("mission_08")
+	if completed_missions.has("mission_08"):
+		_unlock_mission("story_dauntless")
 	faction_modifiers = data.get("faction_modifiers", {}).duplicate(true)
 	boarded_ship_ids.clear()
 	for bsid in data.get("boarded_ship_ids", []):

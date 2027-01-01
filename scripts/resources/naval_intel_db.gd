@@ -22,6 +22,7 @@ const SHIP_CONCEPT_ART: Dictionary = {
 	"rans_destroyer": "res://assets/concepts/republic_destroyer_shark_mouth.jpg",
 	"rans_warspite_cl": "res://assets/concepts/warspite_cruiser.jpg",
 	"rans_aegis_bc": "res://assets/concepts/republic_battlecruiser_aegis.jpg",
+	"rans_dauntless_bc": "res://assets/concepts/rans_dauntless.jpg",
 	"rans_tempest_bb": "res://assets/concepts/republic_battleship_tempest.jpg",
 	"vhn_raider_dd": "res://assets/concepts/raider_destroyer.jpg",
 	"vhn_raider_bc": "res://assets/concepts/raider_cruiser.jpg",
@@ -41,6 +42,7 @@ const SHIP_CONCEPT_ART: Dictionary = {
 const WEAPON_CONCEPT_ART: Dictionary = {
 	"rans_starlance": "res://assets/concepts/missile_republic_strike.jpg",
 	"rans_glaive": "res://assets/concepts/missile_republic_glaive.jpg",
+	"rans_mirage_ew": "res://assets/concepts/missile_republic_mirage.jpg",
 	"rans_sparrow_cm": "res://assets/concepts/missile_republic_cm.jpg",
 	"vhn_iron_pike": "res://assets/concepts/missile_raider.jpg",
 	"tdf_frontier": "res://assets/concepts/missile_tdf_frontier.jpg",
@@ -159,6 +161,7 @@ const SHIP_NOTES: Dictionary = {
 	"rans_destroyer": "Fast counter-missile picket and strike escort. Ideal for screening cruisers against heavy Vaelor salvos.",
 	"rans_warspite_cl": "Standard Republic Task Group flagship. High acceleration and 6-tube broadsides enable standoff kiting.",
 	"rans_aegis_bc": "Modern battlecruiser anchor carrying dual external missile pod racks for opening saturation salvos.",
+	"rans_dauntless_bc": "Next-generation Republic fast battlecruiser. Out-accelerates standard light cruisers (480 G) while packing 12-tube triple-tiered broadsides and mixed Mirage EW salvo launchers.",
 	"rans_tempest_bb": "Republic wall-of-battle flagship with four external pod racks and long-range Glaive capability.",
 	"vhn_raider_dd": "Unflagged Vaelor fast-attack destroyer. Thin sidewalls and shallow magazines make it fragile once caught.",
 	"vhn_raider_bc": "Heavy commerce raider with dense foundry hull armor but sluggish reload cycles and weak sidewall regen.",
@@ -180,6 +183,7 @@ const SHIP_NOTES: Dictionary = {
 const WEAPON_NOTES: Dictionary = {
 	"rans_starlance": "Republic mainstay single-stage strike missile. Strong ECCM and terminal agility outperform Vaelor Iron Pikes.",
 	"rans_glaive": "Emergency BUWEAPS 2-stage prototype. At 10.2 lm, it edges out the Hegemony's Scythe standoff envelope.",
+	"rans_mirage_ew": "BUWEAPS Electronic Warfare penetration-aid missile. Projects 4× false strike-missile signatures per bird when mixed into Glaive salvos, saturating hostile counter-missiles and PD grids.",
 	"rans_sparrow_cm": "High-acceleration Republic counter-missile interceptor with tight proportional-navigation tracking.",
 	"vhn_iron_pike": "Single-stage heavy Hegemony workhorse. Outranged by Starlances and vulnerable to Spectre EW jamming.",
 	"vhn_scythe": "Vaelor 2-stage standoff shock weapon first observed during the Veridian invasion. Severely outreaches Starlances.",
@@ -225,6 +229,21 @@ static func get_ship_intel(ship_data: Resource, campaign: Node) -> Dictionary:
 	var fid: String = str(ship_data.faction_id)
 	var tier: int = Tier.UNCONFIRMED
 	var source: String = "No confirmed RNI telemetry on file"
+
+	# Classified next-gen Republic flagship check (RANS Dauntless stays classified until Act III commissioning)
+	if sid == "rans_dauntless_bc":
+		var dauntless_seen: bool = campaign != null and bool(campaign.get("dauntless_event_seen"))
+		if dauntless_seen:
+			return {
+				"tier": Tier.CONFIRMED,
+				"source": "Highgate Fleet Yards — Commissioning Dossier (BC-22)",
+				"classified_title": false
+			}
+		return {
+			"tier": Tier.UNCONFIRMED,
+			"source": "CLASSIFIED — Highgate Slipway 01 (No Clearance)",
+			"classified_title": true
+		}
 
 	# 1. Own or friendly faction -> CONFIRMED hard facts (USFN is NOT friendly)
 	if is_friendly_faction(fid):
@@ -345,6 +364,19 @@ static func get_weapon_intel(missile_data: Resource, campaign: Node) -> Dictiona
 		return {
 			"tier": Tier.UNCONFIRMED,
 			"source": "CLASSIFIED — BUWEAPS Black Program (No Clearance)",
+			"classified_title": true
+		}
+	if mid == "rans_mirage_ew":
+		var dauntless_seen_w: bool = campaign != null and bool(campaign.get("dauntless_event_seen"))
+		if dauntless_seen_w:
+			return {
+				"tier": Tier.CONFIRMED,
+				"source": "BUWEAPS EW Penetration-Aid Dossier (Dr. Lindqvist)",
+				"classified_title": false
+			}
+		return {
+			"tier": Tier.UNCONFIRMED,
+			"source": "CLASSIFIED — BUWEAPS Project Mirage (No Clearance)",
 			"classified_title": true
 		}
 

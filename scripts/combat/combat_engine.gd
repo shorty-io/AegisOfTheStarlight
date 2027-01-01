@@ -75,6 +75,9 @@ func add_unit(
 		var cmid: String = str(unit.ship_data.counter_missile_id)
 		if _missile_catalog.has(cmid):
 			unit.cm_missile_data = _missile_catalog[cmid]
+	if unit.ew_missile_data == null and not str(unit.ew_missile_id).is_empty():
+		if _missile_catalog.has(unit.ew_missile_id):
+			unit.ew_missile_data = _missile_catalog[unit.ew_missile_id]
 
 	units[unit.unit_id] = unit
 	var pos_m: PackedFloat64Array = PackedFloat64Array([pos_lm.x * LIGHT_MINUTE_M, pos_lm.y * LIGHT_MINUTE_M])
@@ -491,7 +494,8 @@ func set_escort_stance(unit_id: String, stance: int) -> Dictionary:
 func order_tot_barrage(
 	target_unit_id: String,
 	flight_profile: int = CombatSalvoRef.FlightProfile.SPRINT,
-	allow_roe_violation: bool = false
+	allow_roe_violation: bool = false,
+	use_ew_mix: bool = false
 ) -> Dictionary:
 	var target = units.get(target_unit_id, null)
 	if target == null or not target.is_alive():
@@ -525,7 +529,7 @@ func order_tot_barrage(
 		var uid: String = str(c["unit_id"])
 		var delay_s: float = maxf(0.0, max_flight_s - float(c["eta_s"]))
 		if delay_s <= 0.75:
-			var res: Dictionary = order_strike(uid, target_unit_id, true, allow_roe_violation, flight_profile, false, tot_id)
+			var res: Dictionary = order_strike(uid, target_unit_id, true, allow_roe_violation, flight_profile, false, tot_id, false, use_ew_mix)
 			if res.get("ok", false):
 				launched_now += 1
 		else:
@@ -535,7 +539,8 @@ func order_tot_barrage(
 				"fire_time": sim_time + delay_s,
 				"flight_profile": flight_profile,
 				"allow_roe": allow_roe_violation,
-				"tot_group_id": tot_id
+				"tot_group_id": tot_id,
+				"use_ew_mix": use_ew_mix
 			})
 			queued_count += 1
 
@@ -564,7 +569,8 @@ func order_strike(
 	flight_profile: int = CombatSalvoRef.FlightProfile.SPRINT,
 	is_feint: bool = false,
 	tot_group_id: String = "",
-	immediate_report: bool = false
+	immediate_report: bool = false,
+	use_ew_mix: bool = false
 ) -> Dictionary:
 	var launcher = units.get(launcher_id, null)
 	var target = units.get(target_unit_id, null)
@@ -672,13 +678,31 @@ func order_strike(
 		return {"ok": false, "reason": "All missile tubes out of order — repair in Engineering."}
 	var salvo_count: int = 2 if is_feint else (active_tubes * (2 if is_tot and tot_group_id.is_empty() and launcher.strike_salvos_remaining >= 2 else 1))
 	var salvos_consumed: int = 0 if is_feint else (2 if (is_tot and tot_group_id.is_empty() and launcher.strike_salvos_remaining >= 2) else 1)
+
+	# Mixed EW Penetration-Aid salvo (e.g. RANS-EW Mirage mixed into Glaive/Starlance broadsides)
+	var ew_count: int = 0
+	var ew_mdata: Resource = launcher.ew_missile_data
+	if use_ew_mix and not is_feint and ew_mdata != null and launcher.ew_decoy_salvos_remaining > 0 and salvo_count >= 2:
+		ew_count = clampi(int(round(float(salvo_count) * launcher.ew_decoy_mix_ratio)), 1, maxi(1, int(salvo_count / 3)))
+		launcher.ew_decoy_salvos_remaining = maxi(0, launcher.ew_decoy_salvos_remaining - 1)
+		salvo.has_ew_decoys = true
+		salvo.ew_decoy_count = ew_count
+		salvo.ew_ghost_multiplier = maxi(2, int(ew_mdata.decoy_ghost_multiplier))
+		salvo.ew_confusion_bonus = float(ew_mdata.cm_pd_confusion_bonus)
+
 	var perp_x: float = -dir_y
 	var perp_y: float = dir_x
 	var spread_m: float = 0.015 * LIGHT_MINUTE_M
 	var est_flight_s: float = maxf(5.0, aim_dist / missile_speed_mps)
 	var max_flight_end: float = sim_time + maxf(burn_dur * 2.5, est_flight_s * 1.8)
 
+	var ew_step: int = maxi(1, int(floor(float(salvo_count) / float(maxi(1, ew_count))))) if ew_count > 0 else 0
+	var ew_placed: int = 0
 	for i in range(salvo_count):
+		var is_ew_bird: bool = false
+		if ew_count > 0 and ew_placed < ew_count and (i % ew_step == 0):
+			is_ew_bird = true
+			ew_placed += 1
 		var offset_idx: float = float(i) - float(salvo_count - 1) * 0.5
 		var mx: float = lp[0] + perp_x * offset_idx * spread_m
 		var my: float = lp[1] + perp_y * offset_idx * spread_m
@@ -687,9 +711,10 @@ func order_strike(
 		salvo.missiles.append({
 			"id": "%s_m%02d" % [salvo.salvo_id, i + 1],
 			"status": CombatSalvoRef.MissileStatus.IN_FLIGHT,
+			"is_ew_decoy": is_ew_bird,
 			"target_missile_id": "",
-			"damage": warhead_dmg,
-			"armor_penetration": armor_pen,
+			"damage": 0.0 if is_ew_bird else warhead_dmg,
+			"armor_penetration": 0.0 if is_ew_bird else armor_pen,
 			"speed_mps": missile_speed_mps,
 			"pn_nav": pn_nav,
 			"max_lat_accel": max_lat_accel,
@@ -719,6 +744,9 @@ func order_strike(
 		"is_tot": is_tot,
 		"flight_profile": salvo.get_profile_name(),
 		"is_feint": is_feint,
+		"has_ew_decoys": salvo.has_ew_decoys,
+		"ew_decoy_count": salvo.ew_decoy_count,
+		"apparent_signatures": salvo.get_apparent_signature_count(),
 		"hit_probability": hit_prob
 	})
 	return {"ok": true, "salvo": salvo}
@@ -753,7 +781,8 @@ func order_counter_missile(launcher_id: String, target_salvo_id: String) -> Dict
 	var cm_speed_mps: float = (float(mdata.speed_c) if mdata != null else 0.54) * LIGHT_SPEED_MPS
 	var base_cm_prob: float = float(mdata.base_hit_probability) if mdata != null else 0.62
 	var active_boost: float = 0.10 if launcher.sensor_mode == CombatUnitRef.SensorMode.ACTIVE else 0.0
-	var cm_hit_prob: float = clampf(base_cm_prob + active_boost, 0.25, 0.80)
+	var ew_conf: float = target_salvo.get_active_ew_confusion()
+	var cm_hit_prob: float = clampf((base_cm_prob + active_boost) * (1.0 - ew_conf), 0.10, 0.80)
 	var pn_nav: float = float(mdata.pn_navigation_constant) if mdata != null else 4.0
 	var max_lat_accel: float = float(mdata.max_lateral_acceleration_mps2) if mdata != null else 600000.0
 	var burn_dur: float = float(mdata.burn_duration_s) if mdata != null else 75.0
@@ -777,8 +806,22 @@ func order_counter_missile(launcher_id: String, target_salvo_id: String) -> Dict
 	cm_salvo.origin_m = PackedFloat64Array([lp[0], lp[1]])
 
 	var cm_count: int = launcher.cm_tubes
+	# Build weighted apparent-signature pool: each Mirage EW decoy projects N× false strike signatures,
+	# luring enemy counter-missiles away from real warheads!
+	var weighted_targets: Array[Dictionary] = []
+	var ghost_mult: int = maxi(1, target_salvo.ew_ghost_multiplier)
+	for tm in active_targets:
+		if bool(tm.get("is_ew_decoy", false)):
+			for _g in range(ghost_mult):
+				weighted_targets.append(tm)
+		else:
+			weighted_targets.append(tm)
 	for i in range(cm_count):
-		var tgt_m: Dictionary = active_targets[i % active_targets.size()]
+		var tgt_m: Dictionary = (
+			weighted_targets[rng.randi() % weighted_targets.size()]
+			if (target_salvo.has_ew_decoys and not weighted_targets.is_empty())
+			else active_targets[i % active_targets.size()]
+		)
 		var tp: PackedFloat64Array = tgt_m["pos_m"]
 		var tv: PackedFloat64Array = tgt_m["vel_m"]
 		var intercept: Dictionary = TacticalMath.solve_intercept(tp, lp, tv, PackedFloat64Array([0.0, 0.0]), cm_speed_mps)
@@ -947,7 +990,9 @@ func _on_before_physics_step() -> void:
 					bool(item.get("allow_roe", false)),
 					int(item.get("flight_profile", CombatSalvoRef.FlightProfile.SPRINT)),
 					false,
-					str(item.get("tot_group_id", ""))
+					str(item.get("tot_group_id", "")),
+					false,
+					bool(item.get("use_ew_mix", false))
 				)
 			else:
 				still_pending.append(item)
@@ -1167,18 +1212,27 @@ func _resolve_strike_impact(salvo, missile: Dictionary, target) -> void:
 		missile["status"] = CombatSalvoRef.MissileStatus.EXPIRED
 		return
 
+	# EW Penetration-Aid decoys (e.g. RANS-EW Mirage) carry no kinetic warhead:
+	# they saturate terminal PD/CM sensors and expend harmlessly at target range.
+	if bool(missile.get("is_ew_decoy", false)):
+		missile["status"] = CombatSalvoRef.MissileStatus.EXPIRED
+		return
+
 	# Layer 1: EW / Lock Hit Probability
 	if rng.randf() > salvo.hit_probability:
 		missile["status"] = CombatSalvoRef.MissileStatus.MISSED
 		return
 
-	# Layer 2: Point Defense (including nearby allied escort PD screen bonus, ToT saturation & Cold Coast surprise)
+	# Layer 2: Point Defense (including nearby allied escort PD screen bonus, ToT saturation, Cold Coast & Mirage EW confusion)
 	var screen_bonus: float = _compute_pd_screen_bonus(target)
 	var pd_evasion: float = float(salvo.missile_data.pd_evasion) if salvo.missile_data != null else 0.0
 	if salvo.flight_profile == CombatSalvoRef.FlightProfile.COLD_COAST:
 		pd_evasion += 0.10
 	if salvo.is_tot or _is_tot_saturated_on_target(salvo, target.unit_id):
 		pd_evasion += 0.20
+	var ew_pd_conf: float = salvo.get_active_ew_confusion()
+	if ew_pd_conf > 0.0:
+		pd_evasion += ew_pd_conf
 	var pd_prob: float = clampf(target.get_effective_pd_probability(screen_bonus) - pd_evasion, 0.0, 0.90)
 	if rng.randf() < pd_prob:
 		missile["status"] = CombatSalvoRef.MissileStatus.PD_KILLED
@@ -1550,6 +1604,9 @@ func get_tactical_picture(observer_unit_id: String) -> Dictionary:
 			"profile_name": s.get_profile_name(),
 			"is_feint": s.is_feint,
 			"is_tot": s.is_tot,
+			"has_ew_decoys": s.has_ew_decoys,
+			"ew_decoy_count": s.ew_decoy_count,
+			"apparent_signatures": s.get_apparent_signature_count(),
 			"revealed_terminal": s.revealed_terminal
 		})
 

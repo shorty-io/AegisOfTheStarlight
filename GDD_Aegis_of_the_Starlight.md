@@ -612,8 +612,49 @@ flowchart LR
   * **Decisive Victory (*RANS Mercury* reaches Ashfall orbit + *BNS Furnace Queen* boarded):** `m06_mercury_arrived = true`, `m06_tender_neutralized = true`, `m06_tender_boarded = true` → **`+1 RANS Sensor/EW`**, **`+1 RANS Political Will`**, **`+1 TDF Political Will`** (proves Vaelor covertly armed the Brotherhood).
   * **Victory (*RANS Mercury* reaches Ashfall orbit + *BNS Furnace Queen* destroyed):** `m06_mercury_arrived = true`, `m06_tender_neutralized = true` → **`+1 RANS Sensor/EW`**, **`+1 RANS Political Will`**.
   * **Defeat (*RANS Mercury* or *RANS Warspite* destroyed):** Mission failed.
+* **Post-Mission 06 Story Event — *The Coup of Ashfall* (`scenes/story_event_cinder.tscn`):**
+  * Automatically triggers when returning to the Sector Map after Mission 06 victory (`cinder_event_pending`) and remains replayable from **Cinder** (`cinder`).
+  * RNI tactical playback combining an animated Cinder Holotank, 3D orbital recon views, 14 voiced radio intercepts (`cinder_01..14.mp3`), and 3 lip-synced subspace videos (`cinder_loyalist_mayday.ogv`, `cinder_kaelen_liberation.ogv`, `cinder_puppet_regime.ogv`) depicting the Brotherhood coup in Caldera City, the Hegemony fleet's sudden invasion inside the `4.6 lm` hyper-limit, and the installation of a Vaelor puppet regime (`+1 VHN Industry`, `-1 TDF Political Will`), triggering the Mutual Defense Clause and unlocking **Mission 07**.
 
-### 8.8 RNI Naval Intelligence Compendium (`NavalIntelDB` & `NavalIntelModal`)
+### 8.9 Mission 07: *Broken Forge* (Act II Ballistic Raid Defense & Pursuit — Implemented)
+* **Launch System & Theater:** Anchored on **Vespera** (`vespera`, unlocked after *The Coup of Ashfall*); tactical engagement unfolds inside Vespera's **`9.2 lm` K1V orange-star hyper-limit** (`StarSystemData.create_vespera_system()`) guarding the Barrow's Drift jump gate and **Vespera II (Aurelia)** orbital industrial belt (`DRIVE_OUT_RAIDERS` victory rule).
+* **Strategic Backdrop:** With Veridian and Cinder occupied and the USF Interstellar Assembly deadlocked, Vespera's orbital factories are Alcyone's industrial lifeline. While Admiral Vance lobbies Parliament for a wartime economy and BuWeaps races to deliver a decisive ordnance breakthrough, Task Force 14.2 patrols Vespera's southeastern jump gate against strikes from Cinder.
+* **Force Composition:**
+  * **Friendly Task Force 14.2 (5 Glaive-armed warships):** *RANS Warspite* (`CL-14`, `8` Glaive / `6` CM salvos), *RANS Valiant* (`CL-18`), *RANS Spitfire* (`DD-42`), *RANS Gallant* (`DD-47`), and *RANS Halcyon* (`DD-51`) (`6` Glaive / `6` CM salvos each).
+  * **Vespera II (Aurelia) Orbital Industrial Belt (3 Stations):** ***Aurelia Forge-1*** (Orbital Foundry), ***Glaive Assembly Ring-2*** (Ordnance Plant), and ***Tartarus Ore Refinery-3*** (Alloy Plant).
+  * **Hostile Force — Vaelor Ballistic Raid Squadron (7 warships, start dark/`OFFLINE`, armed with two-stage *VHN-M2 Scythe* missiles):** *VHN Nightblade* (Raider BC Flagship), *VHN Ashrend* (Raider BC), *VHN Ironfang* (Hammerfall Rearguard BC), and `4` destroyers (*VHN Shadow-1..4*, with *Shadow-3/4* screening *Ironfang*'s rearguard).
+* **Scripted Audio, Visible Orbital Salvos & Tactical Beats:**
+  * **`T+00:20` — Vespera Control Hail (`vespera_control_hail.mp3`):** Routine jump-gate patrol check-in from Aurelia orbital control.
+  * **`T+01:30` — Cold-Coast Ballistic Unmasking (`m07_ballistic_unmask.mp3`):** The 7 raiders drop stealth `5.9 lm` north of Aurelia, immediately launching **7 live *Scythe* salvos** visible on the Holotank toward all three orbital factories before burning northeast for the hyper-limit while *VHN Ironfang* and *Shadow-3/4* fight a rearguard action.
+  * **`T+02:02` – `T+04:52` — Orbital Factory Maydays & Loss:** *Aurelia Forge-1* broadcasts an emergency Mayday (`vespera_factory_mayday.mp3`), followed by expressive factory-loss voice reports (`m07_factory_1_lost.mp3`, `m07_factory_2_lost.mp3`, `m07_factory_3_lost.mp3`) as the ballistic *Scythe* strike overwhelms all three plants—turning the engagement into a desperate high-G pursuit to punish the fleeing raiders before they escape to hyper.
+* **Full-Motion Subspace Briefing & Debriefing:**
+  * **Briefing (`assets/video/briefing_m07.ogv`):** Admiral Alistair Vance details the USF deadlock, Parliament's war-economy debate, and Vespera's patrol orders.
+  * **Debrief (`assets/video/victory_m07.ogv`):** Admiral Vance assesses the ruin of Aurelia's factories, the uproar in the House of Commons, and the Republic's urgent reliance on R&D's breakthrough.
+* **Tiered `DRIVE_OUT_RAIDERS` Outcomes & Campaign Consequences (`CampaignState.record_mission_07_result()`):**
+  * **Bitter Victory — Heavy Retribution (`>= 4/7` raiders neutralized before hyper):** `m07_heavy_retribution = true` → **`-2 RANS Industry`**, **`-1 RANS Political Will`**, **`-1 VHN Political Will`** (proves to the Commons that the Republic still has teeth; unlocks Mission 08).
+  * **Pyrrhic Victory (`PARTIAL_VICTORY` — `< 4/7` raiders neutralized, intruders driven out):** `m07_heavy_retribution = false` → **`-2 RANS Industry`**, **`-2 RANS Political Will`** (Alcyone stands on the brink of surrender; unlocks Mission 08).
+  * **Defeat:** *RANS Warspite* is destroyed.
+
+### 8.10 Mission 08: *The Defense of New Geneva* (Act II Climax — Joint Task Force Fleet Defense — Implemented)
+* **Launch System & Theater:** Anchored on **New Geneva** (`new_geneva`, unlocked after Mission 07); tactical engagement unfolds inside New Geneva's **`10.1 lm` hyper-limit** along the Veridian hyper-boundary defending **New Geneva II (Concord)** (`DEFEND_SYSTEM_INVASION` victory rule, `1.2 lm` orbital breach radius).
+* **Strategic Backdrop:** Alcyone Intelligence intercepts Vaelor's operational plan to seize New Geneva next—severing the Republic's supply lifeline to Caledon and forcing a truce while the Hegemony cements its hold on Veridian and Cinder. With relief forces covering Vespera, Task Force 14.2 deploys alongside sister **Task Force 14.4** to shatter the invasion before Vaelor troopships reach New Geneva II.
+* **Force Composition (10 Friendly Warships vs. 9 Vaelor Invasion Vessels):**
+  * **Task Force 14.2 (5 Glaive-armed warships, `10.2 lm` standoff):** *RANS Warspite* (`CL-14`), *RANS Valiant* (`CL-18`), *RANS Spitfire* (`DD-42`), *RANS Gallant* (`DD-47`), and *RANS Halcyon* (`DD-51`).
+  * **Sister Task Force 14.4 (5 Starlance-only warships, `7.5 lm`, `ALLIED_TASK_FORCE` AI):** ***RANS Sovereign* (`CL-21`, TF 14.4 Flagship)**, *RANS Defiant* (`CL-24`), *RANS Tempest* (`DD-58`), *RANS Sentinel* (`DD-61`), and *RANS Corsair* (`DD-64`) — restricted to single-stage *Mk-14 Starlance* missiles following the destruction of Vespera's Glaive factories.
+  * **Vaelor Two-Pronged Invasion Fleet (9 warships):**
+    * *Northern Feint Vanguard (`T+00:40`):* *VHN Ironclad* (Hammerfall BC, Scythe), *VHN Fang-1* (Raider BC, Scythe), and *VHN Picket-1 & Picket-2* (Raider DDs, Iron Pike).
+    * *Southern Assault Group (`T+02:20`):* **2 × *Dominion*-class LHA Assault Transports** (***VHN Dominion* `LHA-01`** & ***VHN Hegemon* `LHA-02`**, mandatory targets driving on New Geneva II) escorted by *VHN Bastion-1* (Hammerfall BC, Scythe) and *VHN Lancer-1 & Lancer-2* (Escort DDs).
+* **Hybrid Joint Task Force Command Mechanics:**
+  * Players command TF 14.2 directly while coordinating autonomous sister **TF 14.4 (*RANS Sovereign*)** via **`F2`**, clicking *Sovereign* on the Holotank, or **FLAG COMMS**: issue fleet directives (`HOLD_SECTOR`, `INTERCEPT_HOSTILES`, `PINCER_FLANK`, `SUPPORT_FLAGSHIP`), plot custom TF 14.4 Holotank waypoints, and synchronize **Joint Time-on-Target (ToT) Barrages** combining TF 14.2's *Glaives* with TF 14.4's *Starlances*.
+* **Scripted Audio & Full-Motion Videos:**
+  * **7 Expressive Voice Clips:** `m08_sovereign_checkin.mp3` (`T+00:15` check-in), `m08_sovereign_ack.mp3` (directive/waypoint acknowledgments), `m08_northern_feint.mp3` (`T+00:40`), `m08_dominion_invasion.mp3` (`T+02:20`), `m08_lha_down_1.mp3`, `m08_lha_down_2.mp3`, and `m08_sovereign_lost.mp3`.
+  * **Full-Motion Subspace Videos:** Admiral Vance briefing (`assets/video/briefing_m08.ogv`) and victory debrief (`assets/video/victory_m08.ogv`) confirming Vaelor's encirclement strategy is broken.
+* **Tiered `DEFEND_SYSTEM_INVASION` Outcomes & Campaign Consequences (`CampaignState.record_mission_08_result()`):**
+  * **Decisive Victory (Invasion repelled, *RANS Sovereign* survives, `<= 2/5` TF 14.4 losses):** `m08_sovereign_survived = true` → **`+2 RANS Political Will`**, **`+2 TDF Political Will`**, **`-2 VHN Political Will`** (New Geneva held; Vaelor encirclement shattered).
+  * **Costly Victory (`PARTIAL_VICTORY` — New Geneva II saved, but *Sovereign* lost or `> 2/5` TF 14.4 losses):** **`+1 RANS Political Will`**, **`-1 VHN Political Will`** (supply corridor held at heavy allied fleet cost).
+  * **Defeat:** Either *Dominion*-class LHA breaches New Geneva II's `1.2 lm` orbital perimeter, or *RANS Warspite* is destroyed.
+
+### 8.11 RNI Naval Intelligence Compendium (`NavalIntelDB` & `NavalIntelModal`)
 * Reachable from the **Sector Map** header (`RNI INTEL DATABASE`) and contextually from each controlling faction's dossier (`VIEW <FACTION> SHIPS & ORDNANCE INTEL →`).
 * Displays all faction hulls (`ShipData`, including the 3 new `USFN` classes with concept artwork) and weapons (`MissileData`) with concept artwork (`assets/concepts/`), a `COMPARE VS RANS` reference overlay, and a **4-tier progressive intelligence confidence model**:
   * **`CONFIRMED`:** Hard telemetry — strictly granted only for own/friendly factions (`RANS`, `CSDF`, `VSDF`; **`USFN` is explicitly excluded** — USFN hulls start `ESTIMATED`, promote to `PARTIAL` after Mission 05, and reach `CONFIRMED` only via Marine boarding), mission intelligence flags, or **Marine boarding captures** (`boarded_ship_ids` / `boarded_weapon_ids` persisted in `CampaignState`).

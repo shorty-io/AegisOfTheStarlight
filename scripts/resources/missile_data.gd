@@ -5,6 +5,9 @@ extends Resource
 @export var display_name: String = ""
 @export var faction_id: String = "RANS"
 @export var is_counter_missile: bool = false
+@export var is_ew_decoy: bool = false
+@export var decoy_ghost_multiplier: int = 1
+@export var cm_pd_confusion_bonus: float = 0.0
 @export var drive_stages: int = 2
 @export var speed_c: float = 0.4
 @export var max_range_lm: float = 7.5
@@ -32,6 +35,9 @@ static func create(config: Dictionary) -> Resource:
 	data.display_name = config.get("display_name", "")
 	data.faction_id = config.get("faction_id", "RANS")
 	data.is_counter_missile = config.get("is_counter_missile", false)
+	data.is_ew_decoy = config.get("is_ew_decoy", false)
+	data.decoy_ghost_multiplier = config.get("decoy_ghost_multiplier", 1)
+	data.cm_pd_confusion_bonus = config.get("cm_pd_confusion_bonus", 0.0)
 	data.drive_stages = config.get("drive_stages", 2)
 	data.speed_c = config.get("speed_c", 0.4)
 	data.max_range_lm = config.get("max_range_lm", 7.5)
@@ -86,6 +92,27 @@ static func create_catalog() -> Dictionary:
 			"pn_navigation_constant": 3.6,
 			"max_lateral_acceleration_mps2": 500000.0,
 			"salvo_size": 6
+		}),
+		"rans_mirage_ew": create({
+			"missile_id": "rans_mirage_ew",
+			"display_name": "RANS-EW Mirage (Ghost Pen-Aid)",
+			"faction_id": "RANS",
+			"is_ew_decoy": true,
+			"decoy_ghost_multiplier": 4,
+			"cm_pd_confusion_bonus": 0.35,
+			"drive_stages": 2,
+			"speed_c": 0.58,
+			"max_range_lm": 10.2,
+			"burn_duration_s": 285.0,
+			"acceleration_g": 50000.0,
+			"tracking_eccm": 0.96,
+			"base_hit_probability": 0.0,
+			"warhead_damage": 0.0,
+			"armor_penetration": 0.0,
+			"pd_evasion": 0.32,
+			"pn_navigation_constant": 3.6,
+			"max_lateral_acceleration_mps2": 520000.0,
+			"salvo_size": 4
 		}),
 		"rans_sparrow_cm": create({
 			"missile_id": "rans_sparrow_cm",
