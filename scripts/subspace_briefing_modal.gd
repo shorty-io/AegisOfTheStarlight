@@ -254,6 +254,8 @@ func _active_video_path() -> String:
 		return "res://assets/video/briefing_m07.ogv"
 	if mission_id == "mission_08":
 		return "res://assets/video/briefing_m08.ogv"
+	if mission_id == "mission_09":
+		return "res://assets/video/briefing_m09.ogv"
 	return VIDEO_BRIEFING_PATH
 
 
@@ -264,6 +266,33 @@ func _active_subtitle_cues() -> Array[Dictionary]:
 		return [
 			{"t": 0.0, "sub": "[ADM. VANCE] \"Warspite, deploy to neutral New Geneva. Strict rules of engagement—do not fire on unverified civilian or Kagura ships.\""},
 			{"t": 6.5, "sub": "[CMDR. THORNE] \"Move Spectre within four light-minutes to scan each convoy, unmask the blockade runner, and force it to surrender with its nav-core intact.\""}
+		]
+	if mission_id == "mission_09":
+		return [
+			{
+				"t": 0.0,
+				"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+				"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+				"sub": "[ADM. VANCE] \"Commodore. After Vespera burned, Parliament declared war on Vaelor, halted diplomacy, and activated our War Economy.\""
+			},
+			{
+				"t": 10.5,
+				"speaker_1": "FLEET ADMIRAL ALISTAIR VANCE",
+				"speaker_2": "CINC REPUBLIC HOME FLEET  (RANS)",
+				"sub": "[ADM. VANCE] \"With Dauntless and Mirage online, we strike back.\""
+			},
+			{
+				"t": 14.8,
+				"speaker_1": "MAJ. GEN. ELENA MORALES",
+				"speaker_2": "1ST REPUBLIC MARINE EXPEDITIONARY FORCE (RMEF)",
+				"sub": "[GEN. MORALES] \"Commodore. Major General Elena Morales, First Republic Marines. Three task forces hit Cinder from west, north, and south.\""
+			},
+			{
+				"t": 22.8,
+				"speaker_1": "MAJ. GEN. ELENA MORALES",
+				"speaker_2": "1ST REPUBLIC MARINE EXPEDITIONARY FORCE (RMEF)",
+				"sub": "[GEN. MORALES] \"Silence the orbital station so my Marines can breach it and land on Ashfall.\""
+			}
 		]
 	if mission_id == "mission_08":
 		return [
@@ -814,47 +843,34 @@ func _build_ui() -> void:
 	hdr_left.add_theme_constant_override("separation", 2)
 	var camp_node: Node = get_node_or_null("/root/CampaignState")
 	var cmdr = camp_node.get_commander() if (camp_node != null and camp_node.has_method("get_commander")) else null
+	var flagship_name: String = "RANS DAUNTLESS" if mission_id == "mission_09" else "RANS WARSPITE"
 	var recipient_line: String = (
-		"REPUBLIC OF ALCYONE NAVY  ·  EYES-ONLY FOR %s (%s)  ·  RANS WARSPITE" % [cmdr.get_short_title(), cmdr.get_style_title()]
+		"REPUBLIC OF ALCYONE NAVY  ·  EYES-ONLY FOR %s (%s)  ·  %s" % [cmdr.get_short_title(), cmdr.get_style_title(), flagship_name]
 		if cmdr != null
 		else "REPUBLIC OF ALCYONE NAVY  ·  HOME FLEET COMMAND"
 	)
 	hdr_left.add_child(_make_label(recipient_line, 11, COLOR_GHOST))
-	hdr_left.add_child(_make_label(
-		"MISSION 08: THE DEFENSE OF NEW GENEVA  —  EYES-ONLY BRIEFING"
-		if mission_id == "mission_08"
-		else (
-			"MISSION 07: BROKEN FORGE  —  EYES-ONLY BRIEFING"
-			if mission_id == "mission_07"
-			else (
-			"MISSION 06: TWILIGHT ENVOY  —  EYES-ONLY BRIEFING"
-			if mission_id == "mission_06"
-		else (
-			"MISSION 05: SOVEREIGN WITNESS  —  EYES-ONLY BRIEFING"
-			if mission_id == "mission_05"
-			else (
-				"MISSION 04: OPERATION LIFELINE  —  EYES-ONLY BRIEFING"
-				if mission_id == "mission_04"
-				else (
-					"MISSION 03: OPERATION GLAIVE  —  EYES-ONLY BRIEFING"
-					if mission_id == "mission_03"
-					else (
-						"MISSION 02A: OPERATION STARFALL  —  EYES-ONLY BRIEFING"
-						if mission_id == "mission_02a"
-						else (
-							"MISSION 02B: GHOST TRAIL  —  EYES-ONLY BRIEFING"
-							if mission_id == "mission_02b"
-							else "MISSION 01: DIPLOMATIC IMMUNITY  —  EYES-ONLY BRIEFING"
-						)
-					)
-				)
-			)
-		)
-		)
-		),
-		18,
-		COLOR_TEXT
-	))
+	var briefing_title: String = "MISSION 01: DIPLOMATIC IMMUNITY  —  EYES-ONLY BRIEFING"
+	match mission_id:
+		"mission_09":
+			briefing_title = "MISSION 09: OPERATION PHOENIX  —  EYES-ONLY BRIEFING"
+		"mission_08":
+			briefing_title = "MISSION 08: THE DEFENSE OF NEW GENEVA  —  EYES-ONLY BRIEFING"
+		"mission_07":
+			briefing_title = "MISSION 07: BROKEN FORGE  —  EYES-ONLY BRIEFING"
+		"mission_06":
+			briefing_title = "MISSION 06: TWILIGHT ENVOY  —  EYES-ONLY BRIEFING"
+		"mission_05":
+			briefing_title = "MISSION 05: SOVEREIGN WITNESS  —  EYES-ONLY BRIEFING"
+		"mission_04":
+			briefing_title = "MISSION 04: OPERATION LIFELINE  —  EYES-ONLY BRIEFING"
+		"mission_03":
+			briefing_title = "MISSION 03: OPERATION GLAIVE  —  EYES-ONLY BRIEFING"
+		"mission_02a":
+			briefing_title = "MISSION 02A: OPERATION STARFALL  —  EYES-ONLY BRIEFING"
+		"mission_02b":
+			briefing_title = "MISSION 02B: GHOST TRAIL  —  EYES-ONLY BRIEFING"
+	hdr_left.add_child(_make_label(briefing_title, 18, COLOR_TEXT))
 	hdr.add_child(hdr_left)
 
 	var class_badge: PanelContainer = PanelContainer.new()
@@ -942,7 +958,14 @@ func _build_ui() -> void:
 	rcol.add_theme_constant_override("separation", 10)
 	right_panel.add_child(rcol)
 
-	if mission_id == "mission_08":
+	if mission_id == "mission_09":
+		rcol.add_child(_make_label("TACTICAL SUMMARY  ·  CINDER SYSTEM — OPERATION PHOENIX (4.6 LM)", 11, COLOR_GHOST))
+		rcol.add_child(_make_label("TF 14.2 (RANS DAUNTLESS + MIRAGE EW)  +  TF 16.1 (CENTURION)  +  TF 16.2 (BULWARK)", 10, COLOR_MUTED))
+		rcol.add_child(_make_label("• Alcyone has declared war on Vaelor and mobilized its War Economy. Three task forces converge on Cinder from West, North, and South.", 11, COLOR_TEXT, true))
+		rcol.add_child(_make_label("• WEST (PLAYER): Command Fast Intervention Group TF 14.2 aboard RANS Dauntless (BC-22) with Glaives + Project Mirage EW penetration-aid decoys.", 11, COLOR_FRIENDLY, true))
+		rcol.add_child(_make_label("• PHASE 1: Silence Ashfall's Orbital Defense Station (ODP Caldera Watch) so Maj. Gen. Elena Morales's Marines can breach and secure the drop corridor.", 11, COLOR_GOLD, true))
+		rcol.add_child(_make_label("• PHASE 2 & 3: Intercept unexpected Vaelor counterattacks and protect both Marine Landing Ship Carriers (Centurion & Bulwark) until the orbital drop onto Ashfall succeeds!", 11, COLOR_ALERT, true))
+	elif mission_id == "mission_08":
 		rcol.add_child(_make_label("TACTICAL SUMMARY  ·  NEW GENEVA VERIDIAN HYPER-BOUNDARY (10.1 LM)", 11, COLOR_GHOST))
 		rcol.add_child(_make_label("TF 14.2 (WARSPITE — GLAIVE 10.2 LM)  +  TF 14.4 (SOVEREIGN — STARLANCE 7.5 LM)", 10, COLOR_MUTED))
 		rcol.add_child(_make_label("• Alcyone Intelligence intercepted Vaelor's plan to seize New Geneva and starve the Republic into a truce while cementing Veridian and Cinder.", 11, COLOR_TEXT, true))

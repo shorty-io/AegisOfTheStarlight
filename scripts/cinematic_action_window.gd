@@ -342,7 +342,9 @@ enum DirectorScene {
 	ORBITAL_APPROACH,
 	MARINE_BOARDING,
 	CAPITAL_SHOWCASE,
-	AMPHIBIOUS_SHOWCASE
+	AMPHIBIOUS_SHOWCASE,
+	REPUBLIC_MARINE_SHOWCASE,
+	DAUNTLESS_SHOWCASE
 }
 
 var _mission_state
@@ -366,6 +368,18 @@ var _amphibious_deck_light: OmniLight3D = null
 var _amphibious_timer: float = 0.0
 var _amphibious_combat_timer: float = 0.0
 var _amphibious_pd_burst_timer: float = 0.0
+var _rep_marine_showcase_group: Node3D = null
+var _rep_marine_pd_turrets: Array[Node3D] = []
+var _rep_marine_dropships: Array[Node3D] = []
+var _rep_marine_lacs: Array[Node3D] = []
+var _rep_marine_timer: float = 0.0
+var _rep_marine_combat_timer: float = 0.0
+var _rep_marine_pd_burst_timer: float = 0.0
+var _dauntless_showcase_group: Node3D = null
+var _dauntless_pd_turrets: Array[Node3D] = []
+var _dauntless_timer: float = 0.0
+var _dauntless_combat_timer: float = 0.0
+var _dauntless_pd_burst_timer: float = 0.0
 var _amphibious_touchdown_sparks_fired: bool = false
 
 var _warspite_node: Node3D
@@ -782,6 +796,12 @@ func _rebuild_engine_3d_fleet() -> void:
 					built = ShipMeshBuilder.build_republic_battlecruiser("BC-04")
 			elif u.is_flagship or hc == "CL":
 				built = ShipMeshBuilder.build_republic_cruiser("CL-14")
+			elif hc == "LHA":
+				built = ShipMeshBuilder.build_republic_lha("LHA-01")
+			elif hc == "LANDER" or hc == "DROPSHIP":
+				built = ShipMeshBuilder.build_republic_dropship()
+			elif hc == "LAC":
+				built = ShipMeshBuilder.build_republic_lac()
 			elif hc == "PKT":
 				built = ShipMeshBuilder.build_rans_fast_picket("PKT-04")
 			elif hc == "FF":
@@ -796,6 +816,8 @@ func _rebuild_engine_3d_fleet() -> void:
 		elif hc == "STATION":
 			if u.model_id == "gate_bastion_construction":
 				built = ShipMeshBuilder.build_gate_bastion_construction()
+			elif u.model_id == "ods_ironwatch":
+				built = ShipMeshBuilder.build_ods_ironwatch()
 			else:
 				built = ShipMeshBuilder.build_anvil_station()
 		elif hc == "Q-SHIP" or hc == "QSHIP":
@@ -1226,6 +1248,10 @@ func _reset_event_trackers() -> void:
 		_capital_showcase_group.visible = false
 	if is_instance_valid(_amphibious_showcase_group):
 		_amphibious_showcase_group.visible = false
+	if is_instance_valid(_rep_marine_showcase_group):
+		_rep_marine_showcase_group.visible = false
+	if is_instance_valid(_dauntless_showcase_group):
+		_dauntless_showcase_group.visible = false
 	for n in _enemy_dd_nodes:
 		if is_instance_valid(n):
 			n.visible = true
@@ -1698,6 +1724,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				trigger_showcase_scene(DirectorScene.CAPITAL_SHOWCASE)
 			KEY_L:
 				trigger_showcase_scene(DirectorScene.AMPHIBIOUS_SHOWCASE)
+			KEY_P:
+				trigger_showcase_scene(DirectorScene.REPUBLIC_MARINE_SHOWCASE)
+			KEY_D:
+				trigger_showcase_scene(DirectorScene.DAUNTLESS_SHOWCASE)
 
 
 func trigger_showcase_scene(
@@ -1730,6 +1760,10 @@ func trigger_showcase_scene(
 		_capital_showcase_group.visible = (scene_id == DirectorScene.CAPITAL_SHOWCASE)
 	if is_instance_valid(_amphibious_showcase_group):
 		_amphibious_showcase_group.visible = (scene_id == DirectorScene.AMPHIBIOUS_SHOWCASE)
+	if is_instance_valid(_rep_marine_showcase_group):
+		_rep_marine_showcase_group.visible = (scene_id == DirectorScene.REPUBLIC_MARINE_SHOWCASE)
+	if is_instance_valid(_dauntless_showcase_group):
+		_dauntless_showcase_group.visible = (scene_id == DirectorScene.DAUNTLESS_SHOWCASE)
 	for n in _enemy_dd_nodes:
 		if is_instance_valid(n):
 			n.visible = true
@@ -1842,6 +1876,22 @@ func trigger_showcase_scene(
 			_amphibious_pd_burst_timer = 0.0
 			_amphibious_touchdown_sparks_fired = false
 			_spawn_amphibious_combat_wave()
+		DirectorScene.REPUBLIC_MARINE_SHOWCASE:
+			_ensure_rep_marine_showcase_built()
+			if is_instance_valid(_rep_marine_showcase_group):
+				_rep_marine_showcase_group.visible = true
+			_rep_marine_timer = 0.0
+			_rep_marine_combat_timer = 0.0
+			_rep_marine_pd_burst_timer = 0.0
+			_spawn_rep_marine_combat_wave()
+		DirectorScene.DAUNTLESS_SHOWCASE:
+			_ensure_dauntless_showcase_built()
+			if is_instance_valid(_dauntless_showcase_group):
+				_dauntless_showcase_group.visible = true
+			_dauntless_timer = 0.0
+			_dauntless_combat_timer = 0.0
+			_dauntless_pd_burst_timer = 0.0
+			_spawn_dauntless_combat_wave()
 
 
 func _ensure_capital_showcase_built() -> void:
@@ -1919,6 +1969,139 @@ func _ensure_amphibious_showcase_built() -> void:
 		lander_root.position = off
 		_amphibious_showcase_group.add_child(lander_root)
 		_amphibious_escort_landers.append(lander_root)
+
+
+func _ensure_rep_marine_showcase_built() -> void:
+	if is_instance_valid(_rep_marine_showcase_group):
+		return
+	_rep_marine_showcase_group = Node3D.new()
+	_rep_marine_showcase_group.name = "RepublicMarineShowcaseGroup"
+	_rep_marine_showcase_group.position = Vector3(0.0, 0.0, -700.0)
+	_scene_root.add_child(_rep_marine_showcase_group)
+
+	var lha: Dictionary = ShipMeshBuilder.build_republic_lha("LHA-01")
+	var lha_root: Node3D = lha["root"]
+	lha_root.position = Vector3(0.0, 0.0, 0.0)
+	_rep_marine_showcase_group.add_child(lha_root)
+	_rep_marine_pd_turrets.clear()
+	for pt in lha.get("pd_turrets", []):
+		if pt is Node3D and is_instance_valid(pt):
+			_rep_marine_pd_turrets.append(pt)
+
+	# 2 Alcyone Marine Assault Dropships flanking the LHA bays
+	_rep_marine_dropships.clear()
+	var drop_offsets: Array[Vector3] = [
+		Vector3(8.5, -2.6, 14.5),
+		Vector3(2.5, -3.2, -15.0)
+	]
+	for off in drop_offsets:
+		var drop: Dictionary = ShipMeshBuilder.build_republic_dropship()
+		var drop_root: Node3D = drop["root"]
+		drop_root.position = off
+		_rep_marine_showcase_group.add_child(drop_root)
+		_rep_marine_dropships.append(drop_root)
+
+	# 2 Kestrel-class Republic LACs escorting off the dorsal launch trench
+	_rep_marine_lacs.clear()
+	var lac_offsets: Array[Vector3] = [
+		Vector3(14.5, 4.8, -12.5),
+		Vector3(-4.0, 5.8, 15.5)
+	]
+	for off in lac_offsets:
+		var lac: Dictionary = ShipMeshBuilder.build_republic_lac()
+		var lac_root: Node3D = lac["root"]
+		lac_root.position = off
+		_rep_marine_showcase_group.add_child(lac_root)
+		_rep_marine_lacs.append(lac_root)
+		for lpt in lac.get("pd_turrets", []):
+			if lpt is Node3D and is_instance_valid(lpt):
+				_rep_marine_pd_turrets.append(lpt)
+
+
+func _spawn_rep_marine_combat_wave() -> void:
+	var r_base: Vector3 = Vector3(0.0, 0.0, -700.0)
+	_spawn_3d_missiles(r_base + Vector3(56.0, 14.0, -24.0), r_base + Vector3(2.0, 1.2, -1.5), "VAELOR_SCYTHE_STAGE2", 4, false, 44.0, "PD_KILL")
+	_spawn_3d_missiles(r_base + Vector3(4.0, 1.8, -4.0), r_base + Vector3(54.0, 12.0, -22.0), "REPUBLIC_CM", 4, false, 52.0, "PD_KILL")
+	_add_camera_shake(0.14)
+
+
+func _update_rep_marine_showcase(delta: float) -> void:
+	if _current_scene != DirectorScene.REPUBLIC_MARINE_SHOWCASE or not is_instance_valid(_rep_marine_showcase_group):
+		return
+	var r_base: Vector3 = _rep_marine_showcase_group.global_position
+	_rep_marine_timer += delta
+	_rep_marine_combat_timer += delta
+	_rep_marine_pd_burst_timer -= delta
+
+	if _rep_marine_combat_timer >= 4.2:
+		_rep_marine_combat_timer = 0.0
+		_spawn_rep_marine_combat_wave()
+
+	_recover_turret_recoil(_rep_marine_pd_turrets, delta)
+	if _rep_marine_pd_burst_timer <= 0.0 and not _rep_marine_pd_turrets.is_empty():
+		_rep_marine_pd_burst_timer = 0.05
+		var live_threat: Vector3 = _find_nearest_active_missile_to(r_base, r_base + Vector3(36.0, 10.0, -16.0))
+		_fire_turret_burst(_rep_marine_pd_turrets, live_threat, Color(0.38, 0.92, 1.0), 1.3)
+
+	for i in range(_rep_marine_dropships.size()):
+		var d: Node3D = _rep_marine_dropships[i]
+		if is_instance_valid(d):
+			var ph: float = _rep_marine_timer * 0.7 + float(i) * 1.9
+			d.position.y = (-1.2 if i == 0 else -2.0) + sin(ph) * 0.55
+			d.rotation_degrees = Vector3(sin(ph * 0.8) * 3.5, sin(ph * 0.5) * 4.0, cos(ph * 0.7) * 5.0)
+
+	for i in range(_rep_marine_lacs.size()):
+		var l: Node3D = _rep_marine_lacs[i]
+		if is_instance_valid(l):
+			var ph: float = _rep_marine_timer * 1.15 + float(i) * 2.4
+			l.position.y = (5.4 if i == 0 else 6.2) + sin(ph) * 0.85
+			l.rotation_degrees = Vector3(sin(ph) * 5.0, cos(ph * 0.6) * 6.0, sin(ph * 0.9) * 12.0)
+
+
+func _ensure_dauntless_showcase_built() -> void:
+	if is_instance_valid(_dauntless_showcase_group):
+		return
+	_dauntless_showcase_group = Node3D.new()
+	_dauntless_showcase_group.name = "DauntlessShowcaseGroup"
+	_dauntless_showcase_group.position = Vector3(0.0, 0.0, -840.0)
+	_scene_root.add_child(_dauntless_showcase_group)
+
+	var daunt: Dictionary = ShipMeshBuilder.build_republic_dauntless("BC-22")
+	var daunt_root: Node3D = daunt["root"]
+	daunt_root.position = Vector3.ZERO
+	_dauntless_showcase_group.add_child(daunt_root)
+	_dauntless_pd_turrets.clear()
+	for pt in daunt.get("pd_turrets", []):
+		if pt is Node3D and is_instance_valid(pt):
+			_dauntless_pd_turrets.append(pt)
+
+
+func _spawn_dauntless_combat_wave() -> void:
+	var d_base: Vector3 = Vector3(0.0, 0.0, -840.0)
+	# Mixed Glaive + Mirage EW broadside salvo firing starboard + incoming Vaelor Scythe threat for PDS
+	_spawn_3d_missiles(d_base + Vector3(1.5, 0.4, 4.2), d_base + Vector3(52.0, 8.0, 32.0), "REPUBLIC_GLAIVE", 4, false, 48.0, "HULL_HIT")
+	_spawn_3d_missiles(d_base + Vector3(-1.5, -0.4, 4.2), d_base + Vector3(54.0, 6.0, 30.0), "REPUBLIC_MIRAGE", 3, false, 50.0, "PD_KILL")
+	_spawn_3d_missiles(d_base + Vector3(54.0, 12.0, -24.0), d_base + Vector3(1.0, 1.0, -1.0), "VAELOR_SCYTHE_STAGE2", 4, false, 44.0, "PD_KILL")
+	_add_camera_shake(0.16)
+
+
+func _update_dauntless_showcase(delta: float) -> void:
+	if _current_scene != DirectorScene.DAUNTLESS_SHOWCASE or not is_instance_valid(_dauntless_showcase_group):
+		return
+	var d_base: Vector3 = _dauntless_showcase_group.global_position
+	_dauntless_timer += delta
+	_dauntless_combat_timer += delta
+	_dauntless_pd_burst_timer -= delta
+
+	if _dauntless_combat_timer >= 4.0:
+		_dauntless_combat_timer = 0.0
+		_spawn_dauntless_combat_wave()
+
+	_recover_turret_recoil(_dauntless_pd_turrets, delta)
+	if _dauntless_pd_burst_timer <= 0.0 and not _dauntless_pd_turrets.is_empty():
+		_dauntless_pd_burst_timer = 0.05
+		var live_threat: Vector3 = _find_nearest_active_missile_to(d_base, d_base + Vector3(36.0, 9.0, -16.0))
+		_fire_turret_burst(_dauntless_pd_turrets, live_threat, Color(0.38, 0.92, 1.0), 1.3)
 
 
 func _spawn_amphibious_combat_wave() -> void:
@@ -2172,6 +2355,8 @@ func _process(delta: float) -> void:
 		_process_pending_events(delta)
 		_update_3d_ships(delta)
 	_update_amphibious_showcase(delta)
+	_update_rep_marine_showcase(delta)
+	_update_dauntless_showcase(delta)
 	_update_pd_railguns(delta)
 	_update_fx(delta)
 	_update_camera(delta)
@@ -4567,6 +4752,66 @@ func _update_camera(delta: float) -> void:
 					target_pos = a_base + Vector3(2.0, 1.0, 0.0)
 					desired_cam = a_base + Vector3(13.0 - t_pan * 1.4, 8.5, 13.5)
 					desired_fov = 36.0
+		DirectorScene.REPUBLIC_MARINE_SHOWCASE:
+			var r_base: Vector3 = Vector3(0.0, 0.0, -700.0)
+			var r_ang: float = _camera_orbit_angle * 0.45
+			var drop_focus: Vector3 = r_base + (
+				_rep_marine_dropships[0].position
+				if (not _rep_marine_dropships.is_empty() and is_instance_valid(_rep_marine_dropships[0]))
+				else Vector3(12.0, -1.5, 11.0)
+			)
+			var lac_focus: Vector3 = r_base + (
+				_rep_marine_lacs[0].position
+				if (not _rep_marine_lacs.is_empty() and is_instance_valid(_rep_marine_lacs[0]))
+				else Vector3(10.0, 5.5, -10.0)
+			)
+			match _shot_variant:
+				0:
+					_shot_label = "RANS CENTURION (LHA-01), DROPSHIPS & KESTREL LACS"
+					target_pos = r_base + Vector3(2.0, -0.5, 0.0)
+					desired_cam = target_pos + Vector3(cos(r_ang) * 48.0, 16.5, sin(r_ang) * 48.0)
+					desired_fov = 40.0
+					desired_roll = 0.02
+				1:
+					_shot_label = "ALCYONE MARINE ASSAULT DROPSHIP CLOSE-UP"
+					target_pos = drop_focus
+					desired_cam = drop_focus + Vector3(cos(r_ang * 1.2) * 5.2, 1.6, sin(r_ang * 1.2) * 5.2)
+					desired_fov = 35.0
+				2:
+					_shot_label = "KESTREL-CLASS REPUBLIC LAC & DORSAL PDS"
+					target_pos = lac_focus
+					desired_cam = lac_focus + Vector3(cos(r_ang * 1.2) * 7.8, 2.5, sin(r_ang * 1.2) * 7.8)
+					desired_fov = 36.0
+				_:
+					_shot_label = "CENTURION QUAD DRIVES & FITTED HEAVY PDS DECK"
+					target_pos = r_base + Vector3(-4.0, -1.0, 0.0)
+					desired_cam = r_base + Vector3(-34.0, 6.5, 19.0 + sin(r_ang) * 6.0)
+					desired_fov = 38.0
+		DirectorScene.DAUNTLESS_SHOWCASE:
+			var d_base: Vector3 = Vector3(0.0, 0.0, -840.0)
+			var d_ang: float = _camera_orbit_angle * 0.48
+			match _shot_variant:
+				0:
+					_shot_label = "RANS DAUNTLESS (BC-22) — GLAIVE & MIRAGE BROADSIDE"
+					target_pos = d_base + Vector3(1.0, 0.4, 0.0)
+					desired_cam = target_pos + Vector3(cos(d_ang) * 32.0, 10.5, sin(d_ang) * 32.0)
+					desired_fov = 40.0
+					desired_roll = 0.02
+				1:
+					_shot_label = "TRIPLE-TIERED 12-TUBE BROADSIDE BANK CLOSE-UP"
+					target_pos = d_base + Vector3(3.0, 0.0, 1.5)
+					desired_cam = d_base + Vector3(14.5, 3.2, 14.0 + sin(d_ang) * 3.0)
+					desired_fov = 36.0
+				2:
+					_shot_label = "480 G QUAD/SIX-NOZZLE STERN DRIVE ARRAY"
+					target_pos = d_base + Vector3(-11.0, -0.3, 0.0)
+					desired_cam = d_base + Vector3(-24.0, 4.2, 12.5 + sin(d_ang) * 4.5)
+					desired_fov = 38.0
+				_:
+					_shot_label = "DAUNTLESS HEAVY PDS TURRET DECK"
+					target_pos = d_base + Vector3(0.5, 1.8, 0.0)
+					desired_cam = d_base + Vector3(10.0 - t_pan * 1.2, 8.2, -12.5)
+					desired_fov = 36.0
 
 	_camera.far = 1200.0 if _current_scene == DirectorScene.ORBITAL_APPROACH else 900.0
 	_camera.fov = lerpf(_camera.fov, desired_fov, minf(1.0, delta * 4.5))
@@ -4682,6 +4927,12 @@ func _update_hud_labels() -> void:
 		DirectorScene.AMPHIBIOUS_SHOWCASE:
 			_hud_scene_label.text = "AMPHIBIOUS ASSAULT — VHN DOMINION (LHA-01) & ASSAULT LANDERS"
 			_hud_detail_label.text = "Dominion-class flat-top assault carrier with 4 heavy VHN PDS turrets deploying orbital troop dropships."
+		DirectorScene.REPUBLIC_MARINE_SHOWCASE:
+			_hud_scene_label.text = "OPERATION PHOENIX — RANS CENTURION (LHA-01), MARINE DROPSHIPS & KESTREL LACS"
+			_hud_detail_label.text = "Alcyone Marine Landing Ship Carrier (4 fitted heavy Republic PDS turrets), Atmospheric Dropships & Kestrel LACs (press C for close-ups)."
+		DirectorScene.DAUNTLESS_SHOWCASE:
+			_hud_scene_label.text = "FAST BATTLECRUISER — RANS DAUNTLESS (BC-22) & PROJECT MIRAGE"
+			_hud_detail_label.text = "480 G fast battlecruiser with 12-tube triple-tiered broadsides, mixed Glaive + Mirage EW salvos, and 4 heavy Republic PDS turrets (press C for close-ups)."
 
 
 # ---------------------------------------------------------------------------

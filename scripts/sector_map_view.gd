@@ -31,7 +31,13 @@ var _sys_mission_banner: PanelContainer
 var _sys_mission_label: Label
 var _sys_mission_desc_label: Label
 var _sys_launch_button: Button
+var _sys_history_button: Button
 var _selected_mission_id: String = ""
+var _historical_missions: Array[Dictionary] = []
+var _history_modal: Control
+var _history_title_label: Label
+var _history_subtitle_label: Label
+var _history_list_box: VBoxContainer
 var _sys_star_label: Label
 var _sys_hyper_label: Label
 var _sys_planets_box: VBoxContainer
@@ -395,7 +401,14 @@ func set_active_mission_system(system_id: String) -> void:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not visible or not _overlay_mode:
+	if not visible:
+		return
+	if is_instance_valid(_history_modal) and _history_modal.visible:
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+			_close_history_modal()
+			get_viewport().set_input_as_handled()
+		return
+	if not _overlay_mode:
 		return
 	if is_instance_valid(_intel_modal) and _intel_modal.visible:
 		return
@@ -584,6 +597,11 @@ func _build_ui() -> void:
 	_sys_launch_button.visible = false
 	_sys_launch_button.pressed.connect(_on_launch_mission_pressed)
 	mbox.add_child(_sys_launch_button)
+	_sys_history_button = _make_button("HISTORICAL MISSIONS →", COLOR_GOLD)
+	_sys_history_button.visible = false
+	_sys_history_button.tooltip_text = "Open older missions and story events in this star system for replay."
+	_sys_history_button.pressed.connect(_open_history_modal)
+	mbox.add_child(_sys_history_button)
 	_sys_mission_banner.add_child(mbox)
 	dcol.add_child(_sys_mission_banner)
 
@@ -657,6 +675,8 @@ func _build_ui() -> void:
 	_intel_modal.visible = false
 	add_child(_intel_modal)
 
+	_build_history_modal()
+
 
 func _open_intel_database(faction_id: String = "ALL") -> void:
 	if is_instance_valid(_intel_modal):
@@ -703,7 +723,8 @@ func _select_system(system_id: String) -> void:
 	var camp: Node = _get_campaign()
 	var fid: String = sys.get("faction_id", "")
 	var veridian_fallen: bool = (system_id == "veridian" and camp != null and bool(camp.get("veridian_event_seen")))
-	var cinder_fallen: bool = (system_id == "cinder" and camp != null and bool(camp.get("cinder_event_seen")))
+	var cinder_lib: bool = (system_id == "cinder" and camp != null and bool(camp.get("cinder_liberated")))
+	var cinder_fallen: bool = (system_id == "cinder" and camp != null and bool(camp.get("cinder_event_seen")) and not cinder_lib)
 	if veridian_fallen or cinder_fallen:
 		fid = "VHN"
 	var fac: Resource = _sector_data.factions.get(fid, null)
@@ -713,6 +734,8 @@ func _select_system(system_id: String) -> void:
 	var status_str: String = sys.get("status_tag", "")
 	if veridian_fallen:
 		status_str = "VHN OCCUPIED — ARMISTICE LINE FALLEN"
+	elif cinder_lib:
+		status_str = "LIBERATED BY 1ST RMEF — OPERATION PHOENIX"
 	elif cinder_fallen:
 		status_str = "VHN OCCUPIED — PUPPET REGIME INSTALLED"
 	_sys_faction_label.text = "%s  ·  %s" % [
@@ -721,7 +744,18 @@ func _select_system(system_id: String) -> void:
 	]
 	_sys_faction_label.add_theme_color_override("font_color", f_col)
 
-	var camp_mission: Dictionary = camp.get_mission_for_system(system_id) if camp != null else {}
+	var system_missions: Array[Dictionary] = []
+	if camp != null and camp.has_method("get_missions_for_system"):
+		system_missions = camp.get_missions_for_system(system_id)
+	var camp_mission: Dictionary = (
+		system_missions[0]
+		if not system_missions.is_empty()
+		else (camp.get_mission_for_system(system_id) if camp != null else {})
+	)
+	_historical_missions.clear()
+	for i in range(1, system_missions.size()):
+		_historical_missions.append(system_missions[i])
+
 	var m_tag: String = sys.get("mission_tag", "")
 	_selected_mission_id = ""
 	if not camp_mission.is_empty():
@@ -739,15 +773,12 @@ func _select_system(system_id: String) -> void:
 		_sys_mission_desc_label.visible = true
 		_sys_launch_button.visible = true
 		var playable: bool = bool(camp_mission.get("playable", false))
-		var is_story: bool = bool(camp_mission.get("is_story_event", false))
 		_sys_launch_button.disabled = not playable
-		_sys_launch_button.text = (
-			"REPLAY STORY EVENT" if (playable and is_story)
-			else (
-				("REPLAY " + camp_mission["title"].split(":")[0]) if (playable and is_done)
-				else (("LAUNCH " + camp_mission["title"].split(":")[0]) if playable else "UNLOCKED — NEXT IN DEVELOPMENT")
-			)
-		)
+		_sys_launch_button.text = _format_mission_action_label(camp_mission, is_done)
+		if is_instance_valid(_sys_history_button):
+			_sys_history_button.visible = not _historical_missions.is_empty()
+			if not _historical_missions.is_empty():
+				_sys_history_button.text = "HISTORICAL MISSIONS (%d) →" % _historical_missions.size()
 	elif not m_tag.is_empty():
 		var is_active: bool = (system_id == _active_mission_system_id)
 		var b_col: Color = Color(0.32, 0.94, 0.72) if is_active else COLOR_GOLD
@@ -757,10 +788,14 @@ func _select_system(system_id: String) -> void:
 		_sys_mission_label.add_theme_color_override("font_color", b_col)
 		_sys_mission_desc_label.visible = false
 		_sys_launch_button.visible = false
+		if is_instance_valid(_sys_history_button):
+			_sys_history_button.visible = false
 	else:
 		_sys_mission_banner.visible = false
 		_sys_mission_desc_label.visible = false
 		_sys_launch_button.visible = false
+		if is_instance_valid(_sys_history_button):
+			_sys_history_button.visible = false
 
 	_sys_star_label.text = "Primary Star: %s — %s" % [sys.get("star_name", ""), sys.get("spectral_class", "")]
 	_sys_hyper_label.text = "Hyper-Limit Radius: %.1f light-minutes  (%.2f AU)" % [
@@ -853,19 +888,173 @@ func _select_system(system_id: String) -> void:
 			_fac_stats_box.add_child(rbox)
 
 
+func _format_mission_action_label(mdef: Dictionary, is_done: bool) -> String:
+	var playable: bool = bool(mdef.get("playable", false))
+	var is_story: bool = bool(mdef.get("is_story_event", false))
+	var short_title: String = str(mdef.get("title", "MISSION")).split(":")[0]
+	if playable and is_story:
+		return "REPLAY STORY EVENT"
+	if playable and is_done:
+		return "REPLAY " + short_title
+	if playable:
+		return "LAUNCH " + short_title
+	return "UNLOCKED — NEXT IN DEVELOPMENT"
+
+
+func _build_history_modal() -> void:
+	_history_modal = Control.new()
+	_history_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_history_modal.mouse_filter = Control.MOUSE_FILTER_STOP
+	_history_modal.visible = false
+	add_child(_history_modal)
+
+	var backdrop: ColorRect = ColorRect.new()
+	backdrop.color = Color(0.012, 0.022, 0.038, 0.88)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backdrop.gui_input.connect(
+		func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+				_close_history_modal()
+	)
+	_history_modal.add_child(backdrop)
+
+	var frame: PanelContainer = PanelContainer.new()
+	frame.anchor_left = 0.18
+	frame.anchor_top = 0.14
+	frame.anchor_right = 0.82
+	frame.anchor_bottom = 0.86
+	frame.mouse_filter = Control.MOUSE_FILTER_STOP
+	frame.add_theme_stylebox_override("panel", _make_style(COLOR_PANEL, COLOR_GOLD, 8, 14))
+	_history_modal.add_child(frame)
+
+	var root_col: VBoxContainer = VBoxContainer.new()
+	root_col.add_theme_constant_override("separation", 10)
+	frame.add_child(root_col)
+
+	var header: HBoxContainer = HBoxContainer.new()
+	header.add_theme_constant_override("separation", 10)
+	root_col.add_child(header)
+
+	var title_box: VBoxContainer = VBoxContainer.new()
+	title_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_box.add_theme_constant_override("separation", 2)
+	_history_title_label = _make_label("HISTORICAL MISSIONS", 15, COLOR_TEXT)
+	title_box.add_child(_history_title_label)
+	_history_subtitle_label = _make_label("SELECT ANY PRIOR OPERATION OR STORY PLAYBACK IN THIS SYSTEM TO REPLAY", 10, COLOR_MUTED)
+	title_box.add_child(_history_subtitle_label)
+	header.add_child(title_box)
+
+	var close_btn: Button = _make_button("CLOSE (ESC)", COLOR_GOLD)
+	close_btn.custom_minimum_size = Vector2(116.0, 30.0)
+	close_btn.pressed.connect(_close_history_modal)
+	header.add_child(close_btn)
+
+	root_col.add_child(HSeparator.new())
+
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root_col.add_child(scroll)
+
+	_history_list_box = VBoxContainer.new()
+	_history_list_box.add_theme_constant_override("separation", 10)
+	_history_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_history_list_box)
+
+
+func _open_history_modal() -> void:
+	if _historical_missions.is_empty() or not is_instance_valid(_history_modal):
+		return
+	var camp: Node = _get_campaign()
+	var sys: Dictionary = _sector_data.get_system(_selected_system_id) if _sector_data != null else {}
+	var sys_name: String = str(sys.get("name", _selected_system_id)).to_upper()
+	_history_title_label.text = "%s — HISTORICAL MISSIONS (%d)" % [sys_name, _historical_missions.size()]
+	_history_subtitle_label.text = "PRIOR OPERATIONS & STORY PLAYBACKS ARCHIVED FOR %s" % sys_name
+
+	for c in _history_list_box.get_children():
+		c.queue_free()
+
+	for mdef in _historical_missions:
+		var mid: String = str(mdef.get("id", ""))
+		var is_done: bool = camp != null and camp.is_mission_completed(mid)
+		var is_alt: bool = bool(mdef.get("alternate", false))
+		var is_story: bool = bool(mdef.get("is_story_event", false))
+		var playable: bool = bool(mdef.get("playable", false))
+		var accent: Color = COLOR_ACCENT if is_story else COLOR_GOLD
+
+		var card: PanelContainer = PanelContainer.new()
+		card.add_theme_stylebox_override("panel", _make_style(Color(0.030, 0.052, 0.084, 0.96), accent, 6, 10))
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+		var card_col: VBoxContainer = VBoxContainer.new()
+		card_col.add_theme_constant_override("separation", 6)
+		card.add_child(card_col)
+
+		var top_row: HBoxContainer = HBoxContainer.new()
+		top_row.add_theme_constant_override("separation", 10)
+		card_col.add_child(top_row)
+
+		var meta_col: VBoxContainer = VBoxContainer.new()
+		meta_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		meta_col.add_theme_constant_override("separation", 2)
+
+		var status_suffix: String = (
+			"  [◇ ALTERNATE BRANCH]" if is_alt
+			else ("  [◈ STORY PLAYBACK]" if is_story else ("  [✓ CLEARED]" if is_done else "  [★ UNLOCKED]"))
+		)
+		meta_col.add_child(_make_label(str(mdef.get("title", mid)) + status_suffix, 12, accent, true))
+		meta_col.add_child(_make_label(str(mdef.get("branch_label", "")), 10, COLOR_MUTED, true))
+
+		if is_done and camp != null and camp.completed_missions.has(mid):
+			var rec: Dictionary = camp.completed_missions.get(mid, {})
+			var outcome_str: String = str(rec.get("outcome", "")).replace("_", " ")
+			if not outcome_str.is_empty():
+				meta_col.add_child(_make_label("RECORDED OUTCOME: " + outcome_str, 10, Color(0.32, 0.94, 0.72)))
+
+		top_row.add_child(meta_col)
+
+		var launch_btn: Button = _make_button(_format_mission_action_label(mdef, is_done), Color(0.32, 0.94, 0.72) if playable else COLOR_EDGE)
+		launch_btn.custom_minimum_size = Vector2(168.0, 32.0)
+		launch_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		launch_btn.disabled = not playable
+		launch_btn.pressed.connect(_on_historical_mission_launch.bind(mid))
+		top_row.add_child(launch_btn)
+
+		card_col.add_child(_make_label(str(mdef.get("summary", "")), 10, COLOR_TEXT, true))
+		_history_list_box.add_child(card)
+
+	_history_modal.visible = true
+	_history_modal.move_to_front()
+
+
+func _close_history_modal() -> void:
+	if is_instance_valid(_history_modal):
+		_history_modal.visible = false
+
+
+func _on_historical_mission_launch(mission_id: String) -> void:
+	_close_history_modal()
+	_launch_mission(mission_id)
+
+
 func _on_launch_mission_pressed() -> void:
-	if _selected_mission_id.is_empty():
+	_launch_mission(_selected_mission_id)
+
+
+func _launch_mission(mission_id: String) -> void:
+	if mission_id.is_empty():
 		return
 	var camp: Node = _get_campaign()
 	if camp == null:
 		return
-	var mdef: Dictionary = camp.get_mission_definition(_selected_mission_id)
+	var mdef: Dictionary = camp.get_mission_definition(mission_id)
 	if not bool(mdef.get("playable", false)):
 		return
 	if not bool(mdef.get("is_story_event", false)):
-		camp.active_mission_id = _selected_mission_id
+		camp.active_mission_id = mission_id
 	if _overlay_mode:
-		mission_launch_requested.emit(_selected_mission_id)
+		mission_launch_requested.emit(mission_id)
 	else:
 		var spath: String = str(mdef.get("scene_path", ""))
 		if not spath.is_empty():

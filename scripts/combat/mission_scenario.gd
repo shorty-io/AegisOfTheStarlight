@@ -3165,3 +3165,774 @@ static func create_mission_08(glaive_salvos: int = 10):
 		"orbit_body_name": "NEW GENEVA II (CONCORD)"
 	}
 	return s
+
+
+static func create_mission_09(glaive_salvos: int = 10):
+	var s = new()
+	s.mission_id = "M09"
+	s.mission_title = "MISSION 09: OPERATION PHOENIX"
+	s.flagship_id = "dauntless"
+	s.star_system_data = StarSystemData.create_cinder_system()
+	var salvos_flag: int = clampi(glaive_salvos, 8, 12)
+	var salvos_esc: int = clampi(glaive_salvos - 2, 6, 8)
+	var ashfall_pos: Vector2 = Vector2(3.8, 0.5)
+	var odp_pos: Vector2 = Vector2(3.15, 0.72)
+
+	# Cinder Three-Pronged Planetary Assault Geometry (4.6 lm hyper-limit; Ashfall at (3.8, 0.5)):
+	# - West Vector (TF 14.2 Fast Intervention Group — Player): RANS Dauntless (BC-22) + Warspite + Spectre + 2 DD at (-0.35, 0.45)
+	# - North Vector (TF 16.1 Hammer North — Gen. Morales): RANS Centurion (LHA-01) + Valiant + DD + 2 Kestrel LACs at (3.40, 4.35)
+	# - South Vector (TF 16.2 Hammer South): RANS Bulwark (LHA-02) + Defiant + DD + 2 Kestrel LACs at (3.60, -3.45)
+	# - Ashfall Orbital Defense Station: ODP Caldera Watch at (3.15, 0.72) + VHN garrison cruisers/DDs/LACs
+	# - Phase 2 Counterattack (T+02:20): Hidden VHN QRF Flotilla breaks out from East at (7.30, -1.55) diving on TF 16.2!
+	s.unit_specs = [
+		# --- WEST VECTOR: TF 14.2 Fast Intervention Group (Player Flagship RANS Dauntless) ---
+		{
+			"unit_id": "dauntless",
+			"ship_key": "rans_dauntless_bc",
+			"pos_lm": Vector2(-0.35, 0.45),
+			"vel_c": Vector2(0.012, 0.0),
+			"config": {
+				"display_name": "RANS Dauntless (BC-22)",
+				"is_flagship": true,
+				"task_group_id": "TF 14.2",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.PLAYER_CONTROLLED,
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": salvos_flag,
+				"strike_salvos_remaining": salvos_flag,
+				"ew_missile_id": "rans_mirage_ew",
+				"ew_decoy_salvos_max": 6,
+				"ew_decoy_salvos_remaining": 6,
+				"ew_decoy_mix_ratio": 0.33,
+				"cm_salvos_max": 10,
+				"cm_salvos_remaining": 10,
+				"max_acceleration_mps2": 64000.0,
+				"max_speed_c": 0.16,
+				"ew_decoy_charges": 4
+			}
+		},
+		{
+			"unit_id": "warspite",
+			"ship_key": "rans_warspite_cl",
+			"pos_lm": Vector2(-0.65, 0.80),
+			"vel_c": Vector2(0.012, 0.0),
+			"config": {
+				"display_name": "RANS Warspite (CL-14)",
+				"task_group_id": "TF 14.2",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "dauntless",
+				"formation_offset_lm": Vector2(-0.30, 0.35),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": salvos_esc,
+				"strike_salvos_remaining": salvos_esc,
+				"ew_missile_id": "rans_mirage_ew",
+				"ew_decoy_salvos_max": 4,
+				"ew_decoy_salvos_remaining": 4,
+				"ew_decoy_mix_ratio": 0.33,
+				"cm_salvos_max": 8,
+				"cm_salvos_remaining": 8,
+				"max_acceleration_mps2": 58000.0,
+				"max_speed_c": 0.15
+			}
+		},
+		{
+			"unit_id": "spectre",
+			"ship_key": "rans_spectre_ff",
+			"pos_lm": Vector2(-0.10, 0.10),
+			"vel_c": Vector2(0.012, 0.0),
+			"config": {
+				"display_name": "RANS Spectre (FF-19)",
+				"task_group_id": "TF 14.2",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "dauntless",
+				"formation_offset_lm": Vector2(0.25, -0.35),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": 6,
+				"strike_salvos_remaining": 6,
+				"cm_salvos_max": 6,
+				"cm_salvos_remaining": 6,
+				"ew_decoy_charges": 4,
+				"ew_decoy_strength": 16.0,
+				"max_acceleration_mps2": 66000.0,
+				"max_speed_c": 0.16
+			}
+		},
+		{
+			"unit_id": "spitfire",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(-0.60, 0.12),
+			"vel_c": Vector2(0.012, 0.0),
+			"config": {
+				"display_name": "RANS Spitfire (DD-42)",
+				"task_group_id": "TF 14.2",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "dauntless",
+				"formation_offset_lm": Vector2(-0.25, -0.33),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": salvos_esc,
+				"strike_salvos_remaining": salvos_esc,
+				"cm_salvos_max": 6,
+				"cm_salvos_remaining": 6,
+				"max_acceleration_mps2": 64000.0,
+				"max_speed_c": 0.16
+			}
+		},
+		{
+			"unit_id": "gallant",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(-0.12, 0.82),
+			"vel_c": Vector2(0.012, 0.0),
+			"config": {
+				"display_name": "RANS Gallant (DD-47)",
+				"task_group_id": "TF 14.2",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "dauntless",
+				"formation_offset_lm": Vector2(0.23, 0.37),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": salvos_esc,
+				"strike_salvos_remaining": salvos_esc,
+				"cm_salvos_max": 6,
+				"cm_salvos_remaining": 6,
+				"max_acceleration_mps2": 64000.0,
+				"max_speed_c": 0.16
+			}
+		},
+
+		# --- NORTH VECTOR: TF 16.1 "Hammer North" (Marine LHA Centurion + Gen. Elena Morales) ---
+		{
+			"unit_id": "centurion",
+			"ship_key": "rans_lha_centurion",
+			"pos_lm": Vector2(3.40, 4.35),
+			"vel_c": Vector2(0.0, -0.008),
+			"config": {
+				"display_name": "RANS Centurion (LHA-01 · Gen. Morales)",
+				"task_group_id": "TF 16.1",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.CONVOY_TRANSIT,
+				"waypoint_lm": Vector2(3.55, 1.55),
+				"max_acceleration_mps2": 18000.0,
+				"max_speed_c": 0.052,
+				"strike_missile_id": "rans_starlance",
+				"strike_salvos_max": 6,
+				"strike_salvos_remaining": 6,
+				"cm_salvos_max": 10,
+				"cm_salvos_remaining": 10,
+				"can_hyper": false
+			}
+		},
+		{
+			"unit_id": "valiant",
+			"ship_key": "rans_warspite_cl",
+			"pos_lm": Vector2(3.05, 4.10),
+			"vel_c": Vector2(0.0, -0.008),
+			"config": {
+				"display_name": "RANS Valiant (CL-18 · TF 16.1)",
+				"task_group_id": "TF 16.1",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "centurion",
+				"formation_offset_lm": Vector2(-0.35, -0.25),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": 6,
+				"strike_salvos_remaining": 6,
+				"cm_salvos_max": 6,
+				"cm_salvos_remaining": 6
+			}
+		},
+		{
+			"unit_id": "vanguard_n1",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(3.75, 4.10),
+			"vel_c": Vector2(0.0, -0.008),
+			"config": {
+				"display_name": "RANS Halcyon (DD-51 · TF 16.1)",
+				"task_group_id": "TF 16.1",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "centurion",
+				"formation_offset_lm": Vector2(0.35, -0.25),
+				"strike_missile_id": "rans_starlance",
+				"strike_salvos_max": 6,
+				"strike_salvos_remaining": 6,
+				"cm_salvos_max": 6,
+				"cm_salvos_remaining": 6
+			}
+		},
+		{
+			"unit_id": "kestrel_n1",
+			"ship_key": "rans_lac_kestrel",
+			"pos_lm": Vector2(3.22, 3.88),
+			"vel_c": Vector2(0.0, -0.012),
+			"config": {
+				"display_name": "Kestrel-1 (RANS LAC · TF 16.1)",
+				"task_group_id": "TF 16.1",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "centurion",
+				"formation_offset_lm": Vector2(-0.18, -0.47),
+				"strike_missile_id": "rans_starlance",
+				"strike_salvos_max": 4,
+				"strike_salvos_remaining": 4,
+				"cm_salvos_max": 4,
+				"cm_salvos_remaining": 4
+			}
+		},
+		{
+			"unit_id": "kestrel_n2",
+			"ship_key": "rans_lac_kestrel",
+			"pos_lm": Vector2(3.58, 3.88),
+			"vel_c": Vector2(0.0, -0.012),
+			"config": {
+				"display_name": "Kestrel-2 (RANS LAC · TF 16.1)",
+				"task_group_id": "TF 16.1",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "centurion",
+				"formation_offset_lm": Vector2(0.18, -0.47),
+				"strike_missile_id": "rans_starlance",
+				"strike_salvos_max": 4,
+				"strike_salvos_remaining": 4,
+				"cm_salvos_max": 4,
+				"cm_salvos_remaining": 4
+			}
+		},
+
+		# --- SOUTH VECTOR: TF 16.2 "Hammer South" (Marine LHA Bulwark) ---
+		{
+			"unit_id": "bulwark",
+			"ship_key": "rans_lha_centurion",
+			"pos_lm": Vector2(3.60, -3.45),
+			"vel_c": Vector2(0.0, 0.008),
+			"config": {
+				"display_name": "RANS Bulwark (LHA-02 · Marine Carrier)",
+				"task_group_id": "TF 16.2",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.CONVOY_TRANSIT,
+				"waypoint_lm": Vector2(3.75, -0.60),
+				"max_acceleration_mps2": 18000.0,
+				"max_speed_c": 0.052,
+				"strike_missile_id": "rans_starlance",
+				"strike_salvos_max": 6,
+				"strike_salvos_remaining": 6,
+				"cm_salvos_max": 10,
+				"cm_salvos_remaining": 10,
+				"can_hyper": false
+			}
+		},
+		{
+			"unit_id": "defiant",
+			"ship_key": "rans_warspite_cl",
+			"pos_lm": Vector2(3.25, -3.18),
+			"vel_c": Vector2(0.0, 0.008),
+			"config": {
+				"display_name": "RANS Defiant (CL-19 · TF 16.2)",
+				"task_group_id": "TF 16.2",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "bulwark",
+				"formation_offset_lm": Vector2(-0.35, 0.27),
+				"strike_missile_id": "rans_glaive",
+				"strike_salvos_max": 6,
+				"strike_salvos_remaining": 6,
+				"cm_salvos_max": 6,
+				"cm_salvos_remaining": 6
+			}
+		},
+		{
+			"unit_id": "vanguard_s1",
+			"ship_key": "rans_destroyer",
+			"pos_lm": Vector2(3.95, -3.18),
+			"vel_c": Vector2(0.0, 0.008),
+			"config": {
+				"display_name": "RANS Sentinel (DD-54 · TF 16.2)",
+				"task_group_id": "TF 16.2",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "bulwark",
+				"formation_offset_lm": Vector2(0.35, 0.27),
+				"strike_missile_id": "rans_starlance",
+				"strike_salvos_max": 6,
+				"strike_salvos_remaining": 6,
+				"cm_salvos_max": 6,
+				"cm_salvos_remaining": 6
+			}
+		},
+		{
+			"unit_id": "kestrel_s1",
+			"ship_key": "rans_lac_kestrel",
+			"pos_lm": Vector2(3.42, -2.98),
+			"vel_c": Vector2(0.0, 0.012),
+			"config": {
+				"display_name": "Kestrel-3 (RANS LAC · TF 16.2)",
+				"task_group_id": "TF 16.2",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "bulwark",
+				"formation_offset_lm": Vector2(-0.18, 0.47),
+				"strike_missile_id": "rans_starlance",
+				"strike_salvos_max": 4,
+				"strike_salvos_remaining": 4,
+				"cm_salvos_max": 4,
+				"cm_salvos_remaining": 4
+			}
+		},
+		{
+			"unit_id": "kestrel_s2",
+			"ship_key": "rans_lac_kestrel",
+			"pos_lm": Vector2(3.78, -2.98),
+			"vel_c": Vector2(0.0, 0.012),
+			"config": {
+				"display_name": "Kestrel-4 (RANS LAC · TF 16.2)",
+				"task_group_id": "TF 16.2",
+				"iff": CombatUnitRef.IFF.FRIENDLY,
+				"ai_behavior": CombatUnitRef.AIBehavior.FORMATION_ESCORT,
+				"follow_leader_id": "bulwark",
+				"formation_offset_lm": Vector2(0.18, 0.47),
+				"strike_missile_id": "rans_starlance",
+				"strike_salvos_max": 4,
+				"strike_salvos_remaining": 4,
+				"cm_salvos_max": 4,
+				"cm_salvos_remaining": 4
+			}
+		},
+
+		# --- ASHFALL ORBITAL DEFENSE STATION (Must be silenced & boarded by Marines!) ---
+		{
+			"unit_id": "odp_caldera",
+			"ship_key": "vhn_hammerfall_ca",
+			"pos_lm": odp_pos,
+			"vel_c": Vector2.ZERO,
+			"config": {
+				"display_name": "ODP Caldera Watch (Ashfall Defense Station)",
+				"faction_id": "VHN",
+				"hull_class": "STATION",
+				"model_id": "ods_ironwatch",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.STATIONARY_DEFENSE,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": true,
+				"max_hull_hp": 220.0,
+				"max_sidewall_hp": 140.0,
+				"strike_missile_id": "vhn_scythe",
+				"strike_salvos_max": 5,
+				"strike_salvos_remaining": 5,
+				"cm_salvos_max": 8,
+				"cm_salvos_remaining": 8,
+				"surrender_hull_ratio": 0.42,
+				"can_hyper": false
+			}
+		},
+
+		# --- INITIAL VAELOR ORBITAL GARRISON & BROTHERHOOD LAC SCREEN ---
+		{
+			"unit_id": "vhn_warden_1",
+			"ship_key": "vhn_raider_bc",
+			"pos_lm": Vector2(2.65, 1.35),
+			"vel_c": Vector2(-0.004, 0.002),
+			"config": {
+				"display_name": "VHN Warden-1 (Garrison Cruiser)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.RAIDER_CRUISER,
+				"strike_missile_id": "vhn_scythe",
+				"strike_salvos_max": 4,
+				"strike_salvos_remaining": 4,
+				"cm_salvos_max": 4,
+				"cm_salvos_remaining": 4,
+				"disengage_hull_ratio": 0.25
+			}
+		},
+		{
+			"unit_id": "vhn_warden_2",
+			"ship_key": "vhn_raider_bc",
+			"pos_lm": Vector2(2.90, -0.45),
+			"vel_c": Vector2(-0.004, -0.002),
+			"config": {
+				"display_name": "VHN Warden-2 (Garrison Cruiser)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.RAIDER_CRUISER,
+				"strike_missile_id": "vhn_scythe",
+				"strike_salvos_max": 4,
+				"strike_salvos_remaining": 4,
+				"cm_salvos_max": 4,
+				"cm_salvos_remaining": 4,
+				"disengage_hull_ratio": 0.25
+			}
+		},
+		{
+			"unit_id": "vhn_picket_c1",
+			"ship_key": "vhn_raider_dd",
+			"pos_lm": Vector2(2.30, 1.75),
+			"vel_c": Vector2(-0.005, 0.003),
+			"config": {
+				"display_name": "VHN Picket-1 (Garrison DD)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER,
+				"strike_missile_id": "vhn_iron_pike",
+				"strike_salvos_max": 3,
+				"strike_salvos_remaining": 3,
+				"cm_salvos_max": 2,
+				"cm_salvos_remaining": 2
+			}
+		},
+		{
+			"unit_id": "vhn_picket_c2",
+			"ship_key": "vhn_raider_dd",
+			"pos_lm": Vector2(2.50, -0.90),
+			"vel_c": Vector2(-0.005, -0.003),
+			"config": {
+				"display_name": "VHN Picket-2 (Garrison DD)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER,
+				"strike_missile_id": "vhn_iron_pike",
+				"strike_salvos_max": 3,
+				"strike_salvos_remaining": 3,
+				"cm_salvos_max": 2,
+				"cm_salvos_remaining": 2
+			}
+		},
+		{
+			"unit_id": "bns_wasp_1",
+			"ship_key": "tdf_lac",
+			"pos_lm": Vector2(3.35, 1.80),
+			"vel_c": Vector2(0.0, 0.010),
+			"config": {
+				"display_name": "Ash-Wasp 1 (Puppet LAC)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER,
+				"strike_missile_id": "tdf_frontier",
+				"strike_salvos_max": 2,
+				"strike_salvos_remaining": 2
+			}
+		},
+		{
+			"unit_id": "bns_wasp_2",
+			"ship_key": "tdf_lac",
+			"pos_lm": Vector2(3.65, 1.65),
+			"vel_c": Vector2(0.0, 0.010),
+			"config": {
+				"display_name": "Ash-Wasp 2 (Puppet LAC)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER,
+				"strike_missile_id": "tdf_frontier",
+				"strike_salvos_max": 2,
+				"strike_salvos_remaining": 2
+			}
+		},
+		{
+			"unit_id": "bns_wasp_3",
+			"ship_key": "tdf_lac",
+			"pos_lm": Vector2(3.55, -0.35),
+			"vel_c": Vector2(0.0, -0.010),
+			"config": {
+				"display_name": "Ash-Wasp 3 (Puppet LAC)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER,
+				"strike_missile_id": "tdf_frontier",
+				"strike_salvos_max": 2,
+				"strike_salvos_remaining": 2
+			}
+		},
+
+		# --- PHASE 2 UNEXPECTED COUNTERATTACK: Hidden Vaelor QRF Flotilla (East Vector, T+02:20) ---
+		{
+			"unit_id": "vhn_ironspire",
+			"ship_key": "vhn_hammerfall_bc",
+			"pos_lm": Vector2(7.30, -1.55),
+			"vel_c": Vector2(-0.014, -0.004),
+			"config": {
+				"display_name": "VHN Ironspire (Hammerfall BC · QRF)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.RAIDER_CRUISER,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"strike_missile_id": "vhn_scythe",
+				"strike_salvos_max": 4,
+				"strike_salvos_remaining": 4,
+				"cm_salvos_max": 4,
+				"cm_salvos_remaining": 4,
+				"disengage_hull_ratio": 0.25
+			}
+		},
+		{
+			"unit_id": "vhn_reaver_1",
+			"ship_key": "vhn_raider_bc",
+			"pos_lm": Vector2(7.05, -1.95),
+			"vel_c": Vector2(-0.014, -0.004),
+			"config": {
+				"display_name": "VHN Reaver-1 (QRF Cruiser)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.RAIDER_CRUISER,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"strike_missile_id": "vhn_scythe",
+				"strike_salvos_max": 3,
+				"strike_salvos_remaining": 3,
+				"cm_salvos_max": 3,
+				"cm_salvos_remaining": 3
+			}
+		},
+		{
+			"unit_id": "vhn_reaver_2",
+			"ship_key": "vhn_raider_bc",
+			"pos_lm": Vector2(7.55, -1.20),
+			"vel_c": Vector2(-0.014, -0.004),
+			"config": {
+				"display_name": "VHN Reaver-2 (QRF Cruiser)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.RAIDER_CRUISER,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"strike_missile_id": "vhn_scythe",
+				"strike_salvos_max": 3,
+				"strike_salvos_remaining": 3,
+				"cm_salvos_max": 3,
+				"cm_salvos_remaining": 3
+			}
+		},
+		{
+			"unit_id": "vhn_hound_1",
+			"ship_key": "vhn_raider_dd",
+			"pos_lm": Vector2(6.85, -1.65),
+			"vel_c": Vector2(-0.016, -0.004),
+			"config": {
+				"display_name": "VHN Hound-1 (QRF DD)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"strike_missile_id": "vhn_iron_pike",
+				"strike_salvos_max": 3,
+				"strike_salvos_remaining": 3,
+				"cm_salvos_max": 2,
+				"cm_salvos_remaining": 2
+			}
+		},
+		{
+			"unit_id": "vhn_hound_2",
+			"ship_key": "vhn_raider_dd",
+			"pos_lm": Vector2(7.15, -2.25),
+			"vel_c": Vector2(-0.016, -0.004),
+			"config": {
+				"display_name": "VHN Hound-2 (QRF DD)",
+				"faction_id": "VHN",
+				"iff": CombatUnitRef.IFF.HOSTILE,
+				"ai_behavior": CombatUnitRef.AIBehavior.PICKET_DESTROYER,
+				"drive_state": CombatUnitRef.DriveState.OFFLINE,
+				"visible_on_sensors": false,
+				"strike_missile_id": "vhn_iron_pike",
+				"strike_salvos_max": 3,
+				"strike_salvos_remaining": 3,
+				"cm_salvos_max": 2,
+				"cm_salvos_remaining": 2
+			}
+		}
+	]
+
+	s.triggers = [
+		{
+			"id": "m09_morales_checkin",
+			"time_gte": 12.0,
+			"actions": [
+				{"type": "set_flag", "flag": "m09_morales_checked_in"},
+				{
+					"type": "log_event",
+					"event": "GHOST_SIGNAL_ALERT",
+					"data": {
+						"speaker": "MAJ. GEN. ELENA MORALES (RANS CENTURION)",
+						"urgent": false,
+						"portrait_path": "res://assets/portraits/elena_morales.jpg",
+						"text": "Dauntless, General Morales aboard Centurion. Hammer North and Hammer South are inside Cinder's hyper-limit with Kestrel LAC screens deployed. Silence ODP Caldera Watch with your Mirage salvos so my Marines can breach the station and clear our drop corridors!"
+					}
+				}
+			]
+		},
+		{
+			"id": "m09_station_breach_event",
+			"unit_status": {"unit_id": "odp_caldera", "status": "NEUTRALIZED"},
+			"forbids_flags": ["m09_station_breach_played"],
+			"actions": [
+				{"type": "set_flag", "flag": "m09_station_breach_played"},
+				{"type": "set_waypoint", "unit": "centurion", "pos_lm": Vector2(3.65, 1.05)},
+				{"type": "set_waypoint", "unit": "bulwark", "pos_lm": Vector2(3.85, -0.05)},
+				{
+					"type": "log_event",
+					"event": "MID_BATTLE_VIDEO_EVENT",
+					"data": {
+						"video_id": "m09_station_breach",
+						"video_path": "res://assets/video/m09_station_breach.ogv",
+						"title": "OPERATION PHOENIX — STATION BREACH",
+						"subtitle": "1ST REPUBLIC MARINE EXPEDITIONARY FORCE  ·  ODP CALDERA WATCH AIRLOCK",
+						"speaker": "MAJ. GEN. ELENA MORALES",
+						"portrait_path": "res://assets/portraits/elena_morales.jpg",
+						"caption": "\"ODP Caldera Watch's batteries are dark! First Platoon is blowing the docking collar right now — armored Marines inside the command ring! Both LHAs, push to Ashfall drop orbit!\""
+					}
+				}
+			]
+		},
+		{
+			"id": "m09_vaelor_counterattack",
+			"time_gte": 140.0,
+			"actions": [
+				{"type": "set_flag", "flag": "m09_counterattack_revealed"},
+				{
+					"type": "reveal_units",
+					"units": ["vhn_ironspire", "vhn_reaver_1", "vhn_reaver_2", "vhn_hound_1", "vhn_hound_2"],
+					"unmask": true,
+					"fire_delay": {"base": 28.0, "step": 12.0, "modulo": 3}
+				},
+				{
+					"type": "log_event",
+					"event": "GHOST_SIGNAL_ALERT",
+					"data": {
+						"speaker": "RANS BULWARK (TF 16.2) — AMBUSH ALERT!",
+						"urgent": true,
+						"text": "DAUNTLESS, UNEXPECTED CONTACTS EAST! A hidden Vaelor Battlecruiser flotilla just broke out from the Tarsis vector—five warships diving straight at Bulwark! Fast Intervention Group, we need you south NOW!"
+					}
+				}
+			]
+		},
+		{
+			"id": "m09_atmospheric_drop_event",
+			"flag_set": "m09_drop_ready",
+			"forbids_flags": ["m09_drop_launched"],
+			"actions": [
+				{"type": "set_flag", "flag": "m09_drop_launched"},
+				{
+					"type": "spawn_unit",
+					"unit_id": "drop_alpha_1",
+					"ship_key": "rans_marine_dropship",
+					"anchor": "centurion",
+					"offset_lm": Vector2(0.08, -0.18),
+					"vel_c": Vector2(0.004, -0.015),
+					"skip_if_exists": true,
+					"config": {
+						"display_name": "Phoenix Drop-1 (1st RMEF)",
+						"task_group_id": "TF 16.1",
+						"iff": CombatUnitRef.IFF.FRIENDLY,
+						"ai_behavior": CombatUnitRef.AIBehavior.CONVOY_TRANSIT,
+						"waypoint_lm": ashfall_pos
+					}
+				},
+				{
+					"type": "spawn_unit",
+					"unit_id": "drop_alpha_2",
+					"ship_key": "rans_marine_dropship",
+					"anchor": "centurion",
+					"offset_lm": Vector2(-0.08, -0.18),
+					"vel_c": Vector2(0.004, -0.015),
+					"skip_if_exists": true,
+					"config": {
+						"display_name": "Phoenix Drop-2 (1st RMEF)",
+						"task_group_id": "TF 16.1",
+						"iff": CombatUnitRef.IFF.FRIENDLY,
+						"ai_behavior": CombatUnitRef.AIBehavior.CONVOY_TRANSIT,
+						"waypoint_lm": ashfall_pos
+					}
+				},
+				{
+					"type": "spawn_unit",
+					"unit_id": "drop_bravo_1",
+					"ship_key": "rans_marine_dropship",
+					"anchor": "bulwark",
+					"offset_lm": Vector2(0.08, 0.18),
+					"vel_c": Vector2(-0.004, 0.015),
+					"skip_if_exists": true,
+					"config": {
+						"display_name": "Phoenix Drop-3 (1st RMEF)",
+						"task_group_id": "TF 16.2",
+						"iff": CombatUnitRef.IFF.FRIENDLY,
+						"ai_behavior": CombatUnitRef.AIBehavior.CONVOY_TRANSIT,
+						"waypoint_lm": ashfall_pos
+					}
+				},
+				{
+					"type": "spawn_unit",
+					"unit_id": "drop_bravo_2",
+					"ship_key": "rans_marine_dropship",
+					"anchor": "bulwark",
+					"offset_lm": Vector2(-0.08, 0.18),
+					"vel_c": Vector2(-0.004, 0.015),
+					"skip_if_exists": true,
+					"config": {
+						"display_name": "Phoenix Drop-4 (1st RMEF)",
+						"task_group_id": "TF 16.2",
+						"iff": CombatUnitRef.IFF.FRIENDLY,
+						"ai_behavior": CombatUnitRef.AIBehavior.CONVOY_TRANSIT,
+						"waypoint_lm": ashfall_pos
+					}
+				},
+				{
+					"type": "log_event",
+					"event": "MID_BATTLE_VIDEO_EVENT",
+					"data": {
+						"video_id": "m09_atmospheric_drop",
+						"video_path": "res://assets/video/m09_atmospheric_drop.ogv",
+						"title": "OPERATION PHOENIX — ATMOSPHERIC DROP",
+						"subtitle": "1ST REPUBLIC MARINE EXPEDITIONARY FORCE  ·  ASHFALL ENTRY CORRIDOR",
+						"speaker": "MAJ. GEN. ELENA MORALES",
+						"portrait_path": "res://assets/portraits/elena_morales.jpg",
+						"caption": "\"ALL DROPSHIPS — GREEN LIGHT! CHECK VISORS, LOCK HARNESSES, WEAPONS HOT! We are punching through Ashfall's twilight deck into Caldera City — DROP! DROP! DROP!\""
+					}
+				}
+			]
+		},
+		{
+			"id": "m09_centurion_lost",
+			"on_event": "UNIT_DESTROYED",
+			"event_match": {"unit_id": "centurion"},
+			"actions": [
+				{
+					"type": "log_event",
+					"event": "GHOST_SIGNAL_ALERT",
+					"data": {
+						"speaker": "FLAG COMMS — LHA CENTURION LOST!",
+						"urgent": true,
+						"text": "RANS Centurion is breaking apart! Cover RANS Bulwark at all costs — she is our last Marine Landing Ship Carrier!"
+					}
+				}
+			]
+		},
+		{
+			"id": "m09_bulwark_lost",
+			"on_event": "UNIT_DESTROYED",
+			"event_match": {"unit_id": "bulwark"},
+			"actions": [
+				{
+					"type": "log_event",
+					"event": "GHOST_SIGNAL_ALERT",
+					"data": {
+						"speaker": "FLAG COMMS — LHA BULWARK LOST!",
+						"urgent": true,
+						"text": "RANS Bulwark just went dark! Protect RANS Centurion at all costs — if we lose both Marine carriers, Operation Phoenix fails!"
+					}
+				}
+			]
+		}
+	]
+
+	s.victory_rules = {
+		"type": "PLANETARY_ASSAULT_DROP",
+		"station_id": "odp_caldera",
+		"lha_unit_ids": ["centurion", "bulwark"],
+		"drop_point_lm": ashfall_pos,
+		"drop_radius_lm": 1.45,
+		"counterattack_flag": "m09_counterattack_revealed",
+		"orbit_body_id": "cinder_i",
+		"orbit_body_name": "CINDER I (ASHFALL)"
+	}
+	return s

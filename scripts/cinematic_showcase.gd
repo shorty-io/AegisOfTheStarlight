@@ -76,7 +76,9 @@ func _build_ui() -> void:
 		{"label": "O · Caledon Prime Orbital Approach", "scene": CinematicActionWindow.DirectorScene.ORBITAL_APPROACH, "energy": false, "cruisers": true},
 		{"label": "M · Marine Boarding & Airlock Dock", "scene": CinematicActionWindow.DirectorScene.MARINE_BOARDING, "energy": false, "cruisers": true},
 		{"label": "B · Capital Wall-of-Battle (Tempest vs Tyrant)", "scene": CinematicActionWindow.DirectorScene.CAPITAL_SHOWCASE, "energy": false, "cruisers": true},
-		{"label": "L · VHN Dominion LHA & Assault Landers", "scene": CinematicActionWindow.DirectorScene.AMPHIBIOUS_SHOWCASE, "energy": false, "cruisers": true}
+		{"label": "L · VHN Dominion LHA & Assault Landers", "scene": CinematicActionWindow.DirectorScene.AMPHIBIOUS_SHOWCASE, "energy": false, "cruisers": true},
+		{"label": "P · Alcyone Marines (Centurion LHA, Dropships & Kestrel LACs)", "scene": CinematicActionWindow.DirectorScene.REPUBLIC_MARINE_SHOWCASE, "energy": false, "cruisers": true},
+		{"label": "D · RANS Dauntless (BC-22) & Mirage EW Broadside", "scene": CinematicActionWindow.DirectorScene.DAUNTLESS_SHOWCASE, "energy": false, "cruisers": true}
 	]
 
 	for spec in buttons:

@@ -93,6 +93,15 @@ var _map_mode_button: Button
 var _briefing_overlay: Control
 var _debriefing_overlay: Control
 var _victory_comm_overlay: Control
+var _mid_battle_video_overlay: Control
+var _mid_battle_video_player: VideoStreamPlayer
+var _mid_battle_video_title: Label
+var _mid_battle_video_subtitle: Label
+var _mid_battle_video_caption: Label
+var _mid_battle_video_speaker: Label
+var _mid_battle_video_portrait: TextureRect
+var _mid_battle_video_status: Label
+var _mid_battle_video_paused_sim: bool = false
 var _debrief_title_label: Label
 var _debrief_body_label: Label
 var _mission_clock_label: Label
@@ -113,6 +122,8 @@ var _prototype_tag_label: Label
 func _create_active_scenario():
 	var MissionScenarioRef = preload("res://scripts/combat/mission_scenario.gd")
 	var camp: Node = get_node_or_null("/root/CampaignState")
+	if camp != null and camp.active_mission_id == "mission_09":
+		return MissionScenarioRef.create_mission_09(10)
 	if camp != null and camp.active_mission_id == "mission_08":
 		return MissionScenarioRef.create_mission_08(7)
 	if camp != null and camp.active_mission_id == "mission_07":
@@ -606,6 +617,8 @@ func _handle_combat_engine_alerts(fresh_events: Array[Dictionary]) -> void:
 			var rw_rem: int = int(float(d2.get("eta_remaining_s", 300.0)))
 			_show_officer_callout("SENSORS", "OVERWHELMING VHN MAIN FLEET INBOUND — INTERCEPT IN %02d:%02d! EXTRACT NOW!" % [rw_rem / 60, rw_rem % 60], COLOR_ALERT)
 			_set_status("WARNING · VHN MAIN FLEET INBOUND (%02d:%02d) — HYPER OUT!" % [rw_rem / 60, rw_rem % 60], COLOR_ALERT)
+		elif et2 == "MID_BATTLE_VIDEO_EVENT":
+			_open_mid_battle_video_event(d2)
 		elif et2 == "GHOST_SIGNAL_ALERT":
 			var g_speaker: String = str(d2.get("speaker", "SENSORS")).to_upper()
 			var g_text: String = str(d2.get("text", "Ghost gravitic transient detected!"))
@@ -1167,8 +1180,142 @@ func _on_sector_mission_launch(mission_id: String) -> void:
 	if camp != null:
 		camp.active_mission_id = mission_id
 	_close_sector_map()
-	if mission_id == "mission_01" or mission_id == "mission_02a" or mission_id == "mission_02b" or mission_id == "mission_03" or mission_id == "mission_04" or mission_id == "mission_05" or mission_id == "mission_06" or mission_id == "mission_07" or mission_id == "mission_08":
+	if mission_id == "mission_01" or mission_id == "mission_02a" or mission_id == "mission_02b" or mission_id == "mission_03" or mission_id == "mission_04" or mission_id == "mission_05" or mission_id == "mission_06" or mission_id == "mission_07" or mission_id == "mission_08" or mission_id == "mission_09":
 		_restart_mission()
+
+
+func _ensure_mid_battle_video_overlay() -> void:
+	if is_instance_valid(_mid_battle_video_overlay):
+		return
+	_mid_battle_video_overlay = Control.new()
+	_mid_battle_video_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_mid_battle_video_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_mid_battle_video_overlay.visible = false
+	add_child(_mid_battle_video_overlay)
+
+	var bg := ColorRect.new()
+	bg.color = Color(0.01, 0.018, 0.032, 0.92)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_mid_battle_video_overlay.add_child(bg)
+
+	var frame := PanelContainer.new()
+	frame.anchor_left = 0.08
+	frame.anchor_top = 0.07
+	frame.anchor_right = 0.92
+	frame.anchor_bottom = 0.93
+	frame.add_theme_stylebox_override("panel", _make_style(Color(0.028, 0.052, 0.088, 0.98), Color(0.98, 0.82, 0.36, 0.95), 8, 14))
+	_mid_battle_video_overlay.add_child(frame)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 10)
+	frame.add_child(col)
+
+	var hrow := HBoxContainer.new()
+	hrow.add_theme_constant_override("separation", 10)
+	col.add_child(hrow)
+
+	var tbox := VBoxContainer.new()
+	tbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tbox.add_theme_constant_override("separation", 2)
+	_mid_battle_video_title = _make_label("TACTICAL VIDEO FEED", 16, Color(0.98, 0.82, 0.36))
+	tbox.add_child(_mid_battle_video_title)
+	_mid_battle_video_subtitle = _make_label("LIVE IN-BATTLE TRANSMISSION", 10, COLOR_MUTED)
+	tbox.add_child(_mid_battle_video_subtitle)
+	hrow.add_child(tbox)
+
+	var skip_btn: Button = _make_button("RETURN TO BRIDGE (ESC)", Color(0.98, 0.82, 0.36))
+	skip_btn.custom_minimum_size = Vector2(180.0, 32.0)
+	skip_btn.pressed.connect(_close_mid_battle_video_event)
+	hrow.add_child(skip_btn)
+
+	var stage := PanelContainer.new()
+	stage.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stage.add_theme_stylebox_override("panel", _make_style(Color(0.012, 0.022, 0.04, 1.0), Color(0.18, 0.36, 0.52, 0.92), 6, 4))
+	col.add_child(stage)
+
+	_mid_battle_video_player = VideoStreamPlayer.new()
+	_mid_battle_video_player.expand = true
+	_mid_battle_video_player.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mid_battle_video_player.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_mid_battle_video_player.finished.connect(_close_mid_battle_video_event)
+	stage.add_child(_mid_battle_video_player)
+
+	_mid_battle_video_portrait = TextureRect.new()
+	_mid_battle_video_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_mid_battle_video_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_mid_battle_video_portrait.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mid_battle_video_portrait.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_mid_battle_video_portrait.visible = false
+	stage.add_child(_mid_battle_video_portrait)
+
+	var fbox := VBoxContainer.new()
+	fbox.add_theme_constant_override("separation", 4)
+	col.add_child(fbox)
+
+	_mid_battle_video_speaker = _make_label("", 11, Color(0.32, 0.88, 1.0))
+	fbox.add_child(_mid_battle_video_speaker)
+	_mid_battle_video_caption = _make_label("", 13, COLOR_TEXT)
+	_mid_battle_video_caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	fbox.add_child(_mid_battle_video_caption)
+	_mid_battle_video_status = _make_label("", 10, COLOR_MUTED)
+	fbox.add_child(_mid_battle_video_status)
+
+
+func _open_mid_battle_video_event(data: Dictionary) -> void:
+	_ensure_mid_battle_video_overlay()
+	_mid_battle_video_paused_sim = not _paused
+	if not _paused:
+		_paused = true
+		if is_instance_valid(_pause_button):
+			_pause_button.text = "RESUME"
+	_mid_battle_video_title.text = str(data.get("title", "IN-BATTLE VIDEO EVENT"))
+	_mid_battle_video_subtitle.text = str(data.get("subtitle", "LIVE TACTICAL FEED"))
+	_mid_battle_video_speaker.text = str(data.get("speaker", "CIC COMMAND"))
+	_mid_battle_video_caption.text = str(data.get("caption", ""))
+
+	var vpath: String = str(data.get("video_path", ""))
+	var has_vid: bool = not vpath.is_empty() and (ResourceLoader.exists(vpath) or FileAccess.file_exists(ProjectSettings.globalize_path(vpath)))
+	var ppath: String = str(data.get("portrait_path", ""))
+
+	if has_vid:
+		_mid_battle_video_portrait.visible = false
+		_mid_battle_video_player.visible = true
+		var stream := VideoStreamTheora.new()
+		stream.file = vpath
+		_mid_battle_video_player.stream = stream
+		_mid_battle_video_player.volume_db = -80.0 if (_audio != null and _audio.is_muted()) else 1.5
+		_mid_battle_video_player.play()
+		_mid_battle_video_status.text = "PLAYING IN-BATTLE FEED  ·  SIMULATION PAUSED"
+	else:
+		_mid_battle_video_player.stop()
+		_mid_battle_video_player.visible = false
+		var tex: Texture2D = null
+		if not ppath.is_empty():
+			if ResourceLoader.exists(ppath):
+				tex = ResourceLoader.load(ppath) as Texture2D
+			elif FileAccess.file_exists(ProjectSettings.globalize_path(ppath)):
+				var img := Image.new()
+				if img.load(ProjectSettings.globalize_path(ppath)) == OK:
+					tex = ImageTexture.create_from_image(img)
+		_mid_battle_video_portrait.texture = tex
+		_mid_battle_video_portrait.visible = tex != null
+		_mid_battle_video_status.text = "TACTICAL COMMS FEED  ·  SIMULATION PAUSED (CLICK RETURN TO BRIDGE TO RESUME)"
+
+	_mid_battle_video_overlay.visible = true
+	_mid_battle_video_overlay.move_to_front()
+
+
+func _close_mid_battle_video_event() -> void:
+	if is_instance_valid(_mid_battle_video_player):
+		_mid_battle_video_player.stop()
+	if is_instance_valid(_mid_battle_video_overlay):
+		_mid_battle_video_overlay.visible = false
+	if _mid_battle_video_paused_sim:
+		_paused = false
+		if is_instance_valid(_pause_button):
+			_pause_button.text = "PAUSE"
+		_mid_battle_video_paused_sim = false
 
 
 func _close_sector_map() -> void:
@@ -1705,7 +1852,16 @@ func _show_debriefing() -> void:
 						str(ub.ship_data.counter_missile_id)
 					)
 		var rec_out: String = "VICTORY" if (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY") else out_str
-		if _combat_controller.mission_id == "M08":
+		if _combat_controller.mission_id == "M09":
+			var st_u9 = _combat_controller.engine.get_unit("odp_caldera")
+			var st_cap9: bool = st_u9 != null and (st_u9.boarded or st_u9.get_status_name() == "SURRENDERED")
+			var lhas_alive9: int = 0
+			for lid9 in ["centurion", "bulwark"]:
+				var lu9 = _combat_controller.engine.get_unit(lid9)
+				if lu9 != null and lu9.is_alive():
+					lhas_alive9 += 1
+			camp_c.record_mission_09_result(out_str, st_cap9, lhas_alive9, float(sim_s))
+		elif _combat_controller.mission_id == "M08":
 			var sov_u = _combat_controller.engine.get_unit("sovereign")
 			var sov_alive: bool = sov_u != null and sov_u.is_alive()
 			var tf144_lost: int = 0
@@ -1810,7 +1966,17 @@ func _show_debriefing() -> void:
 	_debrief_body_label.text = summary_txt
 	var is_muted: bool = _audio != null and _audio.is_muted()
 	if (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY" or out_str == "ESCAPED") and is_instance_valid(_victory_comm_overlay):
-		if _combat_controller.mission_id == "M08" and (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY") and _victory_comm_overlay.has_method("start_new_geneva_debrief_call"):
+		if _combat_controller.mission_id == "M09" and (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY") and _victory_comm_overlay.has_method("start_phoenix_debrief_call"):
+			var st_u9d = _combat_controller.engine.get_unit("odp_caldera")
+			var st_cap9d: bool = st_u9d != null and (st_u9d.boarded or st_u9d.get_status_name() == "SURRENDERED")
+			var lhas_alive9d: int = 0
+			for lid9d in ["centurion", "bulwark"]:
+				var lu9d = _combat_controller.engine.get_unit(lid9d)
+				if lu9d != null and lu9d.is_alive():
+					lhas_alive9d += 1
+			_victory_comm_overlay.start_phoenix_debrief_call(out_str == "VICTORY", st_cap9d, lhas_alive9d, summary_txt, is_muted)
+			return
+		elif _combat_controller.mission_id == "M08" and (out_str == "VICTORY" or out_str == "PARTIAL_VICTORY") and _victory_comm_overlay.has_method("start_new_geneva_debrief_call"):
 			var tf144_lost_d: int = 0
 			for tf_uid_d in ["sovereign", "defiant", "tempest", "sentinel", "corsair"]:
 				var tfu_d = _combat_controller.engine.get_unit(tf_uid_d)
@@ -1883,6 +2049,8 @@ func _get_loaded_campaign_mission_id() -> String:
 				return "mission_07"
 			"M08":
 				return "mission_08"
+			"M09":
+				return "mission_09"
 	var camp: Node = get_node_or_null("/root/CampaignState")
 	return str(camp.active_mission_id) if camp != null else "mission_01"
 

@@ -27,11 +27,13 @@ func _init() -> void:
 		"CAPTURE_OR_NEUTRALIZE_TARGET": _eval_capture_or_neutralize,
 		"NEUTRALIZE_ALL_HOSTILES": _eval_neutralize_all_hostiles,
 		"DRIVE_OUT_RAIDERS": _eval_drive_out_raiders,
-		"DEFEND_SYSTEM_INVASION": _eval_defend_system_invasion
+		"DEFEND_SYSTEM_INVASION": _eval_defend_system_invasion,
+		"PLANETARY_ASSAULT_DROP": _eval_planetary_assault_drop
 	}
 	updaters = {
 		"ESCORT_CONVOY": _update_escort_convoy,
-		"NEUTRALIZE_ALL_HOSTILES": _update_neutralize_all_hostiles
+		"NEUTRALIZE_ALL_HOSTILES": _update_neutralize_all_hostiles,
+		"PLANETARY_ASSAULT_DROP": _update_planetary_assault_drop
 	}
 	hyper_out_evaluators = {
 		"DESTROY_AND_HYPER_OUT": _hyper_destroy_and_hyper_out
@@ -310,3 +312,60 @@ func _eval_defend_system_invasion(ctrl, rules: Dictionary) -> Dictionary:
 	if tf_leader_alive and tf_lost <= max_losses:
 		return _result("VICTORY", "DECISIVE VICTORY — NEW GENEVA HELD: Both Vaelor Dominion assault transports were destroyed and the Veridian invasion shattered with Task Force 14.4 intact! Alcyone's supply lifeline holds!")
 	return _result("PARTIAL_VICTORY", "COSTLY VICTORY — NEW GENEVA SAVED: The Vaelor invasion was broken before reaching %s, but Task Force 14.4 suffered heavy losses (%d/%d lost)." % [defense_name, tf_lost, maxi(1, tf_units.size())])
+
+
+func _update_planetary_assault_drop(ctrl, rules: Dictionary) -> void:
+	var engine = ctrl.engine
+	if ctrl.has_mission_flag("m09_drop_ready"):
+		return
+	var station_id: String = str(rules.get("station_id", "odp_caldera"))
+	var st_u = engine.get_unit(station_id)
+	var station_neutralized: bool = st_u == null or st_u.is_neutralized()
+	if not station_neutralized:
+		return
+	var drop_pt: Vector2 = rules.get("drop_point_lm", Vector2(3.8, 0.5))
+	var drop_r: float = float(rules.get("drop_radius_lm", 1.45))
+	var lha_ids: Array = rules.get("lha_unit_ids", ["centurion", "bulwark"])
+	var any_lha_in_range: bool = false
+	var any_lha_alive: bool = false
+	for lid in lha_ids:
+		var lu = engine.get_unit(str(lid))
+		if lu != null and lu.is_alive():
+			any_lha_alive = true
+			if engine.get_unit_position_lm(str(lid)).distance_to(drop_pt) <= drop_r:
+				any_lha_in_range = true
+	var active_hostiles: int = _count_hostiles(engine, func(_uid, u): return u.is_alive())
+	var qrf_flag: String = str(rules.get("counterattack_flag", "m09_counterattack_revealed"))
+	var qrf_done: bool = qrf_flag.is_empty() or ctrl.has_mission_flag(qrf_flag)
+	if any_lha_alive and (any_lha_in_range or (qrf_done and active_hostiles == 0)):
+		ctrl.set_mission_flag("m09_drop_ready", true)
+
+
+func _eval_planetary_assault_drop(ctrl, rules: Dictionary) -> Dictionary:
+	var engine = ctrl.engine
+	var lha_ids: Array = rules.get("lha_unit_ids", ["centurion", "bulwark"])
+	var lhas_alive: int = 0
+	for lid in lha_ids:
+		var lu = engine.get_unit(str(lid))
+		if lu != null and lu.is_alive():
+			lhas_alive += 1
+	if lhas_alive == 0:
+		return _result("FAILED", "OPERATION PHOENIX FAILED: Both Alcyone Marine Landing Ship Carriers were destroyed — planetary assault on Ashfall aborted.")
+
+	var qrf_flag: String = str(rules.get("counterattack_flag", "m09_counterattack_revealed"))
+	if not qrf_flag.is_empty() and not ctrl.has_mission_flag(qrf_flag):
+		return {}
+	var station_id: String = str(rules.get("station_id", "odp_caldera"))
+	var st_u = engine.get_unit(station_id)
+	if st_u != null and not st_u.is_neutralized():
+		return {}
+	var active_hostiles: int = _count_hostiles(engine, func(_uid, u): return u.is_alive())
+	if active_hostiles > 0:
+		return {}
+	if not ctrl.has_mission_flag("m09_drop_launched"):
+		return {}
+
+	var station_captured: bool = st_u != null and (st_u.boarded or st_u.status == CombatUnitRef.Status.SURRENDERED)
+	if lhas_alive >= 2 and station_captured:
+		return _result("VICTORY", "DECISIVE VICTORY — OPERATION PHOENIX: ODP Caldera Watch captured by Republic Marines and both Landing Ship Carriers completed full drops onto Ashfall! Cinder is liberated!")
+	return _result("PARTIAL_VICTORY", "COSTLY VICTORY — BEACHHEAD ESTABLISHED: Maj. Gen. Elena Morales's Marines landed on Ashfall (%d/2 LHAs intact; ODP Caldera Watch %s). Cinder is liberated!" % [lhas_alive, "captured" if station_captured else "destroyed"])

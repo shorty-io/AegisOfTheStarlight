@@ -3,6 +3,7 @@ extends RefCounted
 static var _missile_glb_cache: Dictionary = {}
 static var _turret_glb_cache: Dictionary = {}
 static var _ship_glb_cache: Dictionary = {}
+static var _marines_stencil_tex: ImageTexture = null
 
 
 static func clear_caches() -> void:
@@ -99,7 +100,8 @@ static func build_republic_battleship(hull_number: String = "BB-01") -> Dictiona
 
 
 static func build_republic_dauntless(hull_number: String = "BC-22") -> Dictionary:
-	# RANS Dauntless-class Fast Battlecruiser (BC-22) — Blade-hull high-G striker with triple-tiered broadside tube banks
+	# RANS Dauntless-class Fast Battlecruiser (BC-22) — Blade-hull high-G striker with triple-tiered broadside tube banks;
+	# hardwired dorsal cannons flattened and replaced by live animated heavy Republic PDS turrets on the exact hardpoints
 	var glb_result: Dictionary = _try_load_glb_ship(
 		"res://assets/models/rans_dauntless.glb",
 		26.5,
@@ -119,20 +121,136 @@ static func build_republic_dauntless(hull_number: String = "BC-22") -> Dictionar
 		hull_number,
 		false,
 		[
-			Vector2(2.8, -1.4),
-			Vector2(2.8, 1.4),
-			Vector2(-2.2, -1.6),
-			Vector2(-2.2, 1.6)
+			Vector2(1.6, 0.0),
+			Vector2(-0.4, -1.05),
+			Vector2(-0.4, 1.05),
+			Vector2(-2.4, -1.20),
+			Vector2(-2.4, 1.20)
 		],
 		false,
 		false,
-		0.72,
+		0.56,
 		true,
-		180.0
+		180.0,
+		"",
+		[
+			{"x": 1.6, "z": 0.0, "r": 0.85, "y": 0.88},
+			{"x": -0.4, "z": -1.05, "r": 0.80, "y": 0.98},
+			{"x": -0.4, "z": 1.05, "r": 0.80, "y": 0.98},
+			{"x": -2.4, "z": -1.20, "r": 0.80, "y": 0.98},
+			{"x": -2.4, "z": 1.20, "r": 0.80, "y": 0.98}
+		]
 	)
 	if not glb_result.is_empty():
 		return glb_result
 	return build_republic_battlecruiser(hull_number)
+
+
+static func build_republic_lha(hull_number: String = "LHA-01") -> Dictionary:
+	# RANS Centurion-class Marine Landing Ship Carrier (LHA) — 42u capital assault carrier (16x dropship length),
+	# calibrated quad stern plumes, baked Meshy turrets flattened and replaced by 4 animated heavy Republic PDS turrets
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/rans_lha_centurion.glb",
+		42.0,
+		Color(0.88, 0.98, 1.0, 1.0),
+		Color(0.18, 0.74, 1.0, 0.92),
+		Color(0.45, 0.95, 1.0),
+		true,
+		[
+			Vector3(-20.95, -1.32, -4.50),
+			Vector3(-20.95, -1.32, 4.50),
+			Vector3(-20.95, -4.85, -4.45),
+			Vector3(-20.95, -4.85, 4.45)
+		],
+		0.95,
+		hull_number,
+		false,
+		[
+			Vector2(5.0, -7.0),
+			Vector2(5.0, 7.0),
+			Vector2(-8.5, -7.0),
+			Vector2(-8.5, 7.0)
+		],
+		false,
+		false,
+		0.95,
+		true,
+		180.0,
+		"",
+		[
+			{"x": 5.0, "z": -7.0, "r": 2.8, "y": -1.25},
+			{"x": 5.0, "z": 7.0, "r": 2.8, "y": -1.25},
+			{"x": -8.5, "z": -7.0, "r": 2.8, "y": -1.25},
+			{"x": -8.5, "z": 7.0, "r": 2.8, "y": -1.25}
+		]
+	)
+	if not glb_result.is_empty():
+		return glb_result
+	return build_republic_battlecruiser(hull_number)
+
+
+static func build_republic_dropship() -> Dictionary:
+	# Alcyone Marine Atmospheric Assault Dropship — 2.6u armored lander sized to fit inside Centurion LHA flank bays
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/rans_marine_dropship.glb",
+		2.6,
+		Color(0.88, 0.98, 1.0, 1.0),
+		Color(0.22, 0.78, 1.0, 0.94),
+		Color(0.45, 0.95, 1.0),
+		false,
+		[
+			Vector3(-1.28, 0.21, -0.30),
+			Vector3(-1.28, 0.21, 0.30)
+		],
+		0.11,
+		"",
+		false,
+		[],
+		true,
+		false,
+		0.0,
+		false,
+		180.0
+	)
+	if not glb_result.is_empty():
+		_apply_marines_decals_dropship(glb_result["root"])
+		return glb_result
+	return build_marine_boarding_shuttle()
+
+
+static func build_republic_lac() -> Dictionary:
+	# Kestrel-class Republic Light Attack Craft (LAC) — 4.6u gunboat; baked dorsal cannon flattened & replaced with live Republic PDS turret
+	var glb_result: Dictionary = _try_load_glb_ship(
+		"res://assets/models/rans_lac_kestrel.glb",
+		4.6,
+		Color(0.88, 0.98, 1.0, 1.0),
+		Color(0.20, 0.76, 1.0, 0.95),
+		Color(0.45, 0.95, 1.0),
+		false,
+		[
+			Vector3(-2.26, 0.02, -0.50),
+			Vector3(-2.26, 0.02, 0.50)
+		],
+		0.22,
+		"",
+		false,
+		[
+			Vector2(-0.22, 0.0)
+		],
+		false,
+		false,
+		0.30,
+		false,
+		180.0,
+		"",
+		[
+			{"x": -0.22, "z": 0.0, "r": 0.62, "y": 0.37}
+		]
+	)
+	if not glb_result.is_empty():
+		_apply_marines_decals_lac(glb_result["root"])
+		return glb_result
+	return build_republic_destroyer("LAC")
 
 
 static func build_republic_battlecruiser(hull_number: String = "BC-04") -> Dictionary:
@@ -1267,6 +1385,7 @@ static func build_vaelor_assault_lander() -> Dictionary:
 		180.0
 	)
 	if not glb_result.is_empty():
+		_apply_marines_decals_dropship(glb_result["root"])
 		return glb_result
 	return build_marine_boarding_shuttle()
 
@@ -1818,12 +1937,13 @@ static func _try_load_glb_ship(
 	turret_scale_override: float = 0.0,
 	use_heavy_pd_turrets: bool = false,
 	yaw_override_deg: float = -999.0,
-	custom_turret_path: String = ""
+	custom_turret_path: String = "",
+	flatten_pads: Array = []
 ) -> Dictionary:
 	var model_3d: Node3D = null
 	var aabb: AABB = AABB()
 	var hull_verts: PackedVector3Array = PackedVector3Array()
-	var cache_key: String = "%s|%.2f|%.1f|%s" % [res_path, target_length, yaw_override_deg, str(keep_largest_island)]
+	var cache_key: String = "%s|%.2f|%.1f|%s|%d" % [res_path, target_length, yaw_override_deg, str(keep_largest_island), flatten_pads.size()]
 	var cached_entry: Dictionary = _ship_glb_cache.get(cache_key, {})
 	if not cached_entry.is_empty() and is_instance_valid(cached_entry.get("template", null)):
 		model_3d = (cached_entry["template"] as Node3D).duplicate() as Node3D
@@ -1863,6 +1983,8 @@ static func _try_load_glb_ship(
 			template_3d.rotation_degrees = Vector3(0.0, yaw_t, 0.0)
 			var rot_c: Vector3 = Basis(Vector3.UP, deg_to_rad(yaw_t)) * (aabb.get_center() * sf_t)
 			template_3d.position = -rot_c
+		if not flatten_pads.is_empty():
+			_flatten_baked_turret_pads(template_3d, template_3d.transform, flatten_pads)
 		if not skip_pd_turrets:
 			_collect_mesh_vertices(template_3d, template_3d.transform, hull_verts)
 		_ship_glb_cache[cache_key] = {
@@ -1966,6 +2088,75 @@ static func _try_load_glb_ship(
 	}
 
 
+static func _create_marines_stencil_texture() -> ImageTexture:
+	if _marines_stencil_tex != null:
+		return _marines_stencil_tex
+	var glyphs: Dictionary = {
+		"M": ["10001", "11011", "10101", "10001", "10001", "10001", "10001"],
+		"A": ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
+		"R": ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
+		"I": ["11111", "00100", "00100", "00100", "00100", "00100", "11111"],
+		"N": ["10001", "11001", "10101", "10011", "10001", "10001", "10001"],
+		"E": ["11111", "10000", "10000", "11110", "10000", "10000", "11111"],
+		"S": ["01111", "10000", "10000", "01110", "00001", "00001", "11110"]
+	}
+	var word: String = "MARINES"
+	var scale: int = 8
+	var pad_x: int = 24
+	var pad_y: int = 16
+	var letter_w: int = 5 * scale
+	var gap_x: int = 2 * scale
+	var w: int = pad_x * 2 + word.length() * letter_w + (word.length() - 1) * gap_x
+	var h: int = pad_y * 2 + 7 * scale
+	var img: Image = Image.create(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	var col: Color = Color(0.03, 0.035, 0.045, 0.96)
+
+	var cursor_x: int = pad_x
+	for idx in range(word.length()):
+		var ch: String = word.substr(idx, 1)
+		var rows: Array = glyphs[ch]
+		for r in range(rows.size()):
+			var row_str: String = rows[r]
+			for c in range(row_str.length()):
+				if row_str.substr(c, 1) == "1":
+					for py in range(scale):
+						for px in range(scale):
+							img.set_pixel(cursor_x + c * scale + px, pad_y + r * scale + py, col)
+		cursor_x += letter_w + gap_x
+
+	_marines_stencil_tex = ImageTexture.create_from_image(img)
+	return _marines_stencil_tex
+
+
+static func _apply_marines_decals_dropship(root: Node3D) -> void:
+	var tex: ImageTexture = _create_marines_stencil_texture()
+	# Port & Starboard hull flanks (projects inward along Z onto the armored side plating)
+	for z_sign in [-1.0, 1.0]:
+		var side_d: Decal = Decal.new()
+		side_d.texture_albedo = tex
+		side_d.upper_fade = 0.08
+		side_d.lower_fade = 0.08
+		side_d.size = Vector3(0.72, 0.36, 0.22)
+		side_d.position = Vector3(-0.08, 0.02, z_sign * 0.42)
+		side_d.rotation_degrees = Vector3(90.0 if z_sign > 0.0 else -90.0, 0.0 if z_sign > 0.0 else 180.0, 0.0)
+		root.add_child(side_d)
+
+
+static func _apply_marines_decals_lac(root: Node3D) -> void:
+	var tex: ImageTexture = _create_marines_stencil_texture()
+	# Outer port & starboard cheek sponson flanks
+	for z_sign in [-1.0, 1.0]:
+		var side_d: Decal = Decal.new()
+		side_d.texture_albedo = tex
+		side_d.upper_fade = 0.08
+		side_d.lower_fade = 0.08
+		side_d.size = Vector3(0.92, 0.35, 0.24)
+		side_d.position = Vector3(0.35, -0.02, z_sign * 0.72)
+		side_d.rotation_degrees = Vector3(90.0 if z_sign > 0.0 else -90.0, 0.0 if z_sign > 0.0 else 180.0, 0.0)
+		root.add_child(side_d)
+
+
 static func _apply_republic_glb_decals(
 	root: Node3D,
 	hull_number: String,
@@ -1989,6 +2180,11 @@ static func _apply_republic_glb_decals(
 		var sy: float = _sample_hull_surface_y(hull_tris, hull_verts, 6.5, 0.0, 1.17, 0.2, 0.5)
 		dorsal.size = Vector3(6.2, 2.8, 1.85)
 		dorsal.position = Vector3(6.5, sy, 0.0)
+	elif hull_number == "BC-22":
+		# RANS Dauntless-class Fast Battlecruiser (BC-22): place forward on the sleek bow deck, clear of the x=1.6 PDS
+		var sy_d: float = _sample_hull_surface_y(hull_tris, hull_verts, 6.2, 0.0, 0.65, 0.2, 0.4)
+		dorsal.size = Vector3(3.8, 2.2, 1.15)
+		dorsal.position = Vector3(6.2, sy_d, 0.0)
 	elif target_length >= 22.0:
 		# RANS Aegis-class Battlecruiser (BC-04): flat forward dorsal deck
 		var sy: float = _sample_hull_surface_y(hull_tris, hull_verts, 2.5, 0.0, 1.61, 0.2, 0.4)
@@ -2110,6 +2306,48 @@ static func _add_plume_only(
 	plume.position = Vector3(-plume_length * 0.5, 0.0, 0.0)
 	plume_pivot.add_child(plume)
 	return plume_pivot
+
+
+static func _flatten_baked_turret_pads(node: Node, xform: Transform3D, pads: Array) -> void:
+	# Flattens hardwired/baked Meshy turret bumps down to their deck pad height (pad.y)
+	# inside each (pad.x, pad.z, pad.r) cylinder so animated Republic PDS turrets replace them cleanly.
+	if node is MeshInstance3D:
+		var mi: MeshInstance3D = node as MeshInstance3D
+		if mi.mesh != null:
+			var inv_xf: Transform3D = xform.affine_inverse()
+			var new_mesh: ArrayMesh = ArrayMesh.new()
+			var modified_any: bool = false
+			for s in range(mi.mesh.get_surface_count()):
+				var arr: Array = mi.mesh.surface_get_arrays(s)
+				var mat: Material = mi.mesh.surface_get_material(s)
+				var prim: Mesh.PrimitiveType = mi.mesh.surface_get_primitive_type(s)
+				if arr.size() > Mesh.ARRAY_VERTEX and arr[Mesh.ARRAY_VERTEX] is PackedVector3Array:
+					var verts: PackedVector3Array = (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).duplicate()
+					for i in range(verts.size()):
+						var sv: Vector3 = xform * verts[i]
+						for pad in pads:
+							var px: float = float(pad.get("x", 0.0))
+							var pz: float = float(pad.get("z", 0.0))
+							var pr: float = float(pad.get("r", 1.0))
+							var py: float = float(pad.get("y", 0.0))
+							var dx: float = sv.x - px
+							var dz: float = sv.z - pz
+							if (dx * dx + dz * dz) <= (pr * pr) and sv.y > py:
+								sv.y = py
+								verts[i] = inv_xf * sv
+								modified_any = true
+								break
+					arr[Mesh.ARRAY_VERTEX] = verts
+				new_mesh.add_surface_from_arrays(prim, arr)
+				if mat != null:
+					new_mesh.surface_set_material(s, mat)
+			if modified_any:
+				mi.mesh = new_mesh
+	for child in node.get_children():
+		if child is Node3D:
+			_flatten_baked_turret_pads(child, xform * (child as Node3D).transform, pads)
+		else:
+			_flatten_baked_turret_pads(child, xform, pads)
 
 
 static func _collect_mesh_vertices(node: Node, xform: Transform3D, out: PackedVector3Array) -> void:

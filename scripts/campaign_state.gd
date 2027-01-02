@@ -32,6 +32,10 @@ var m07_raiders_neutralized: int = 0
 var m07_heavy_retribution: bool = false
 var m08_sovereign_survived: bool = false
 var m08_tf144_losses: int = 0
+var m09_station_captured: bool = false
+var m09_lhas_survived: int = 0
+var war_economy_active: bool = false
+var cinder_liberated: bool = false
 var veridian_event_pending: bool = false
 var veridian_event_seen: bool = false
 var concordia_event_pending: bool = false
@@ -167,6 +171,15 @@ const MISSION_CATALOG: Dictionary = {
 		"scene_path": "res://scenes/story_event_dauntless.tscn",
 		"playable": true,
 		"is_story_event": true
+	},
+	"mission_09": {
+		"id": "mission_09",
+		"title": "MISSION 09: OPERATION PHOENIX",
+		"system_id": "cinder",
+		"branch_label": "ACT III OPENING — THREE-PRONGED MARINE ASSAULT ON ASHFALL",
+		"summary": "Following Alcyone's formal declaration of war and Parliament's War Economy mobilization, lead Fast Intervention Group TF 14.2 aboard RANS Dauntless (Glaives + Mirage EW decoys) from the West while Maj. Gen. Elena Morales's Marine Landing Ship Carriers (TF 16.1 North & TF 16.2 South) converge on Cinder I (Ashfall). Silence and board ODP Caldera Watch, crush Vaelor's counterattack, and cover the Marine orbital drop.",
+		"scene_path": "res://scenes/bridge_ui.tscn",
+		"playable": true
 	}
 }
 
@@ -209,6 +222,10 @@ func set_commander_profile(profile: Resource, reset_progress: bool = false) -> v
 		m07_heavy_retribution = false
 		m08_sovereign_survived = false
 		m08_tf144_losses = 0
+		m09_station_captured = false
+		m09_lhas_survived = 0
+		war_economy_active = false
+		cinder_liberated = false
 		veridian_event_pending = false
 		veridian_event_seen = false
 		concordia_event_pending = false
@@ -244,26 +261,42 @@ func get_mission_definition(mission_id: String) -> Dictionary:
 const ACT1_BRANCH_MISSIONS: Array[String] = ["mission_02a", "mission_02b"]
 
 
-func get_mission_for_system(system_id: String) -> Dictionary:
+func get_missions_for_system(system_id: String) -> Array[Dictionary]:
+	var results: Array[Dictionary] = []
+	var seen_ids: Dictionary = {}
 	# Prioritize the currently active mission if it lives on this system (e.g. mission_03 over story_veridian on Veridian)
 	if unlocked_missions.has(active_mission_id):
 		var active_def: Dictionary = MISSION_CATALOG.get(active_mission_id, {})
 		if active_def.get("system_id", "") == system_id:
-			return active_def
-	for mid in unlocked_missions:
+			results.append(active_def)
+			seen_ids[active_mission_id] = true
+	# Include remaining unlocked missions on this system, most recently unlocked first
+	for i in range(unlocked_missions.size() - 1, -1, -1):
+		var mid: String = unlocked_missions[i]
+		if seen_ids.has(mid):
+			continue
 		var mdef: Dictionary = MISSION_CATALOG.get(mid, {})
 		if mdef.get("system_id", "") == system_id:
-			return mdef
+			results.append(mdef)
+			seen_ids[mid] = true
 	# Once Mission 01 is cleared, the road not taken stays replayable as an ALTERNATE BRANCH (no campaign effect)
 	if completed_missions.has("mission_01"):
 		for alt_id in ACT1_BRANCH_MISSIONS:
+			if seen_ids.has(alt_id):
+				continue
 			var alt_def: Dictionary = MISSION_CATALOG.get(alt_id, {})
 			if alt_def.get("system_id", "") == system_id and not unlocked_missions.has(alt_id):
 				var alt_copy: Dictionary = alt_def.duplicate(true)
 				alt_copy["alternate"] = true
 				alt_copy["branch_label"] = str(alt_def.get("branch_label", "")) + "  ·  ALTERNATE BRANCH REPLAY (NO CAMPAIGN EFFECT)"
-				return alt_copy
-	return {}
+				results.append(alt_copy)
+				seen_ids[alt_id] = true
+	return results
+
+
+func get_mission_for_system(system_id: String) -> Dictionary:
+	var missions: Array[Dictionary] = get_missions_for_system(system_id)
+	return missions[0] if not missions.is_empty() else {}
 
 
 func is_alternate_branch(mission_id: String) -> bool:
@@ -665,8 +698,12 @@ func mark_dauntless_event_seen() -> void:
 	var first_seen: bool = not dauntless_event_seen
 	dauntless_event_pending = false
 	dauntless_event_seen = true
+	war_economy_active = true
 	flagship_ship_id = "rans_dauntless_bc"
 	_unlock_mission("story_dauntless")
+	_unlock_mission("mission_09")
+	if active_mission_id == "mission_08" or active_mission_id == "story_dauntless":
+		active_mission_id = "mission_09"
 	var prof = get_commander()
 	if prof != null and str(prof.get("rank")) != "Commodore":
 		prof.set("rank", "Commodore")
@@ -674,7 +711,42 @@ func mark_dauntless_event_seen() -> void:
 		add_faction_modifier("RANS", "rd_tier", 1)
 		add_faction_modifier("RANS", "sensor_ew", 1)
 		add_faction_modifier("RANS", "political_will", 1)
-		_add_log("COMMISSIONING OF RANS DAUNTLESS: %s promoted to Commodore and assumes command of fast battlecruiser RANS Dauntless (BC-22) armed with RANS-EW Mirage decoy missiles (+1 RANS R&D, +1 RANS Sensor/EW, +1 RANS Will)." % (prof.get_full_title() if prof != null and prof.has_method("get_full_title") else "Commodore"))
+		add_faction_modifier("RANS", "industry", 2)
+		_add_log("DECLARATION OF WAR & WAR ECONOMY: Parliament formally declares war on the Vaelor Hegemony, halts all diplomatic channels, issues war bonds, and mobilizes Alcyone's industry (+2 RANS Industry).")
+		_add_log("COMMISSIONING OF RANS DAUNTLESS: %s promoted to Commodore and assumes command of fast battlecruiser RANS Dauntless (BC-22) armed with RANS-EW Mirage decoy missiles (+1 RANS R&D, +1 RANS Sensor/EW, +1 RANS Will). Operation Phoenix unlocked in Cinder!" % (prof.get_full_title() if prof != null and prof.has_method("get_full_title") else "Commodore"))
+	save_campaign()
+	campaign_updated.emit()
+
+
+func record_mission_09_result(
+	outcome: String,
+	station_captured: bool,
+	lhas_survived: int,
+	sim_time_seconds: float = 0.0
+) -> void:
+	if outcome != "VICTORY" and outcome != "PARTIAL_VICTORY":
+		return
+	completed_missions["mission_09"] = {
+		"outcome": outcome,
+		"station_captured": station_captured,
+		"lhas_survived": lhas_survived,
+		"sim_time_seconds": sim_time_seconds
+	}
+	m09_station_captured = station_captured
+	m09_lhas_survived = clampi(lhas_survived, 0, 2)
+	cinder_liberated = true
+	if outcome == "VICTORY":
+		add_faction_modifier("RANS", "industry", 1)
+		add_faction_modifier("RANS", "political_will", 2)
+		add_faction_modifier("TDF", "political_will", 2)
+		add_faction_modifier("VHN", "industry", -1)
+		add_faction_modifier("VHN", "political_will", -2)
+		_add_log("M09 DECISIVE VICTORY (OPERATION PHOENIX): ODP Caldera Watch captured and Maj. Gen. Elena Morales's 1st RMEF landed from both Marine carriers (%d/2 LHAs intact)! Cinder liberated and Ashfall's superconductor supply restored (+1 RANS Industry, +2 RANS Will, +2 TDF Will, -1 VHN Industry, -2 VHN Will)." % m09_lhas_survived)
+	else:
+		add_faction_modifier("RANS", "political_will", 1)
+		add_faction_modifier("TDF", "political_will", 1)
+		add_faction_modifier("VHN", "political_will", -1)
+		_add_log("M09 COSTLY VICTORY (OPERATION PHOENIX): Maj. Gen. Elena Morales established a Marine beachhead on Ashfall (%d/2 LHAs survived; station %s). Cinder liberated at heavy cost (+1 RANS Will, +1 TDF Will, -1 VHN Will)." % [m09_lhas_survived, "captured" if station_captured else "destroyed"])
 	save_campaign()
 	campaign_updated.emit()
 
@@ -752,6 +824,20 @@ func get_mission_consequence_lines(mission_id: String, outcome: String) -> Array
 			"• WARNING: Depot 09 survived intact — Vaelor accelerates the Veridian offensive at full logistical strength.",
 			"• Rushed Prototype Penalty: Warspite receives only an emergency Glaive batch (%d salvos) in Mission 03." % m03_glaive_salvo_allocation,
 			"• VHN Hammerfall remains operational for Act II; Strategic shift: +1 VHN Political Will, -1 RANS Political Will."
+		]
+	elif mid == "m09" or mid == "mission_09":
+		if outcome == "VICTORY":
+			return [
+				"• DECISIVE VICTORY — OPERATION PHOENIX: ODP Caldera Watch captured intact and both Marine Landing Carriers completed full drops onto Ashfall!",
+				"• Maj. Gen. Elena Morales's 1st RMEF secures Caldera City — Cinder liberated and superconductor mines restored to Alcyone's War Economy (+1 RANS Industry, +2 RANS Will, +2 TDF Will, -1 VHN Industry, -2 VHN Will)."
+			]
+		elif outcome == "PARTIAL_VICTORY":
+			return [
+				"• COSTLY VICTORY — BEACHHEAD ESTABLISHED: Maj. Gen. Elena Morales's Marines landed on Ashfall (%d/2 LHAs survived; ODP Caldera Watch %s)." % [m09_lhas_survived, "captured" if m09_station_captured else "destroyed"],
+				"• Cinder liberated, but orbital losses delay superconductor shipments (+1 RANS Will, +1 TDF Will, -1 VHN Will)."
+			]
+		return [
+			"• DEFEAT: Operation Phoenix stalled in Cinder orbit — Ashfall remains under Vaelor occupation."
 		]
 	elif mid == "m08" or mid == "mission_08":
 		if outcome == "VICTORY":
@@ -889,6 +975,10 @@ func reset_campaign(keep_commander: bool = false) -> void:
 	m07_heavy_retribution = false
 	m08_sovereign_survived = false
 	m08_tf144_losses = 0
+	m09_station_captured = false
+	m09_lhas_survived = 0
+	war_economy_active = false
+	cinder_liberated = false
 	veridian_event_pending = false
 	veridian_event_seen = false
 	concordia_event_pending = false
@@ -944,6 +1034,10 @@ func to_dict() -> Dictionary:
 		"m07_heavy_retribution": m07_heavy_retribution,
 		"m08_sovereign_survived": m08_sovereign_survived,
 		"m08_tf144_losses": m08_tf144_losses,
+		"m09_station_captured": m09_station_captured,
+		"m09_lhas_survived": m09_lhas_survived,
+		"war_economy_active": war_economy_active,
+		"cinder_liberated": cinder_liberated,
 		"veridian_event_pending": veridian_event_pending,
 		"veridian_event_seen": veridian_event_seen,
 		"concordia_event_pending": concordia_event_pending,
@@ -997,6 +1091,10 @@ func from_dict(data: Dictionary) -> void:
 	m07_heavy_retribution = bool(data.get("m07_heavy_retribution", false))
 	m08_sovereign_survived = bool(data.get("m08_sovereign_survived", false))
 	m08_tf144_losses = int(data.get("m08_tf144_losses", 0))
+	m09_station_captured = bool(data.get("m09_station_captured", false))
+	m09_lhas_survived = int(data.get("m09_lhas_survived", 0))
+	war_economy_active = bool(data.get("war_economy_active", false))
+	cinder_liberated = bool(data.get("cinder_liberated", false))
 	veridian_event_pending = bool(data.get("veridian_event_pending", false))
 	veridian_event_seen = bool(data.get("veridian_event_seen", false))
 	concordia_event_pending = bool(data.get("concordia_event_pending", false))
@@ -1025,6 +1123,8 @@ func from_dict(data: Dictionary) -> void:
 		_unlock_mission("mission_08")
 	if completed_missions.has("mission_08"):
 		_unlock_mission("story_dauntless")
+		if dauntless_event_seen:
+			_unlock_mission("mission_09")
 	faction_modifiers = data.get("faction_modifiers", {}).duplicate(true)
 	boarded_ship_ids.clear()
 	for bsid in data.get("boarded_ship_ids", []):

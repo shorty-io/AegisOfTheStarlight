@@ -29,6 +29,7 @@ const VIDEO_M05_VICTORY_PATH: String = "res://assets/video/victory_m05.ogv"
 const VIDEO_M06_VICTORY_PATH: String = "res://assets/video/victory_m06.ogv"
 const VIDEO_M07_VICTORY_PATH: String = "res://assets/video/victory_m07.ogv"
 const VIDEO_M08_VICTORY_PATH: String = "res://assets/video/victory_m08.ogv"
+const VIDEO_M09_VICTORY_PATH: String = "res://assets/video/victory_m09.ogv"
 
 const CUES_INTEL: Array[Dictionary] = [
 	{"t": 0.0, "sub": "[MACALLISTER] \"Welcome to Caledon Prime orbit, Warspite. Please accept our deepest apologies that our pickets failed to detect and pursue those raiders ourselves.\""},
@@ -145,6 +146,7 @@ var _stream_m05_victory: VideoStreamTheora
 var _stream_m06_victory: VideoStreamTheora
 var _stream_m07_victory: VideoStreamTheora
 var _stream_m08_victory: VideoStreamTheora
+var _stream_m09_victory: VideoStreamTheora
 var _feed_overlay: CaledonFeedOverlay
 var _header_sub_label: Label
 var _header_title_label: Label
@@ -772,6 +774,49 @@ func start_new_geneva_debrief_call(decisive: bool, tf144_losses: int, summary_te
 		_stream_m08_victory = VideoStreamTheora.new()
 		_stream_m08_victory.file = VIDEO_M08_VICTORY_PATH
 	_start_stream(_stream_m08_victory, "INCOMING HIGHGATE DEBRIEF — FLEET ADMIRAL ALISTAIR VANCE")
+
+
+func start_phoenix_debrief_call(decisive: bool, station_captured: bool, lhas_survived: int, summary_text: String, muted: bool = false) -> void:
+	_new_geneva_mode = false
+	_broken_forge_mode = false
+	_twilight_mode = false
+	_witness_mode = false
+	_lifeline_mode = false
+	_glaive_mode = false
+	_starfall_mode = false
+	_ghost_trail_mode = false
+	_intel_captured = false
+	_muted = muted
+	_summary_label.text = summary_text
+	if _header_sub_label != null:
+		_header_sub_label.text = "ASHFALL SURFACE COMMAND  ·  MAJ. GEN. ELENA MORALES (1ST RMEF)"
+	if _header_title_label != null:
+		_header_title_label.text = (
+			"OPERATION PHOENIX — CINDER LIBERATED (DECISIVE VICTORY)"
+			if decisive
+			else "OPERATION PHOENIX — ASHFALL BEACHHEAD SECURED"
+		)
+		_header_title_label.add_theme_color_override("font_color", COLOR_GOLD if decisive else Color(0.95, 0.78, 0.34))
+	if _replay_btn != null:
+		_replay_btn.text = "REPLAY M09"
+	if _intel_badge_label != null:
+		_intel_badge_label.text = (
+			"ODP CALDERA WATCH CAPTURED · %d/2 MARINE CARRIERS INTACT · SUPERCONDUCTORS RESTORED" % lhas_survived
+			if decisive
+			else "MARINE BEACHHEAD ESTABLISHED · %d/2 LHAs SURVIVED · STATION %s" % [lhas_survived, "CAPTURED" if station_captured else "DESTROYED"]
+		)
+		_intel_badge_label.add_theme_color_override("font_color", COLOR_GOLD if decisive else Color(0.95, 0.78, 0.34))
+	if _feed_overlay != null:
+		_feed_overlay.relay_live_text = "ORBITAL RELAY  ·  CALDERA CITY LZ (ASHFALL)"
+		_feed_overlay.relay_end_text = "TRANSMISSION ENDED  ·  1ST RMEF HOLDS CINDER I"
+		_feed_overlay.channel_text = "PHOENIX // VICTORY"
+		_feed_overlay.speaker_line_1 = "MAJ. GEN. ELENA MORALES"
+		_feed_overlay.speaker_line_2 = "1ST REPUBLIC MARINE EXPEDITIONARY FORCE  ·  ASHFALL"
+	_load_portrait("res://assets/portraits/elena_morales.jpg")
+	if _stream_m09_victory == null and (ResourceLoader.exists(VIDEO_M09_VICTORY_PATH) or FileAccess.file_exists(ProjectSettings.globalize_path(VIDEO_M09_VICTORY_PATH))):
+		_stream_m09_victory = VideoStreamTheora.new()
+		_stream_m09_victory.file = VIDEO_M09_VICTORY_PATH
+	_start_stream(_stream_m09_victory, "INCOMING SURFACE DEBRIEF — MAJ. GEN. ELENA MORALES")
 
 
 func _start_stream(active_stream: VideoStreamTheora, status_txt: String) -> void:
